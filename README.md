@@ -12,7 +12,7 @@
     <a href="#核心特性">核心特性</a> ·
     <a href="#界面预览">界面预览</a> ·
     <a href="#快捷键">快捷键</a> ·
-    <a href="#从源码构建">从源码构建</a> ·
+    <a href="#安装与构建">安装与构建</a> ·
     <a href="#当前状态">当前状态</a> ·
     <a href="#文档索引">文档索引</a>
   </p>
@@ -74,14 +74,22 @@
 | 播放器 | `E` / `[` / `]` | 选集列表 / 上一集 / 下一集 |
 | 播放器 | `F` / `I` / `Esc` | 全屏 / 播放诊断 / 收起浮层或最小化到迷你播控 |
 
-## 从源码构建
+## 安装与构建
 
-### 环境要求
+### 下载预览版
+
+前往 [GitHub Releases](https://github.com/joyin-frog/vesper/releases) 下载 `Vesper-*-macos-universal.dmg`（或 `.zip`）并拖入 `Applications`。
+
+> 当前预览构建采用 ad-hoc 签名，尚未完成 Apple Developer ID 签名与公证。首次打开若被 macOS Gatekeeper 拦截，可在终端执行 `xattr -dr com.apple.quarantine /Applications/Vesper.app`，或在「系统设置 → 隐私与安全性」点击「仍要打开」。
+
+### 从源码构建
+
+#### 环境要求
 - **当前验证环境**：macOS 27.0（Apple Silicon）、Xcode 27.0、Swift 6
 - **工程部署目标**：macOS 14.0+（Release 支持构建 `arm64 + x86_64` 通用二进制）
 - **网络要求**：首次构建需联网由 SPM 下载锁定版本的 `MPVKit 1.0.0` XCFramework（体积较大）
 
-### 使用 Xcode 运行
+#### 使用 Xcode 运行
 
 ```sh
 git clone https://github.com/joyin-frog/vesper.git
@@ -122,7 +130,7 @@ bash tools/ci/verify-macos.sh
 
 ## 当前状态
 
-- **开发预览阶段**：当前代码基线为 **0.2.2 / Build 3**（由 [Config/Version.xcconfig](Config/Version.xcconfig) 统一管理），尚未提供经 Developer ID 签名与公证的公开安装包，目前仅支持源码构建（ad-hoc 签名）。
+- **开发预览阶段**：当前代码基线为 **0.2.2 / Build 3**（由 [Config/Version.xcconfig](Config/Version.xcconfig) 统一管理），GitHub Releases 提供 CI 自动打包的 ad-hoc 签名通用预览构建（尚未完成 Developer ID 签名与公证）。
 - **兼容与实机验收边界**：54 项自动化测试与 `arm64 + x86_64` 通用构建已通过；macOS 14 低版本、Intel 实机、真实高码率 NAS 长片与 HDR10 / Dolby Vision 色彩输出仍在实机验证中，详见 [验证与兼容边界](docs/03-engineering/VALIDATION.md)。
 - **演示素材说明**：「预览片库」中的演示数据与部分历史评审素材的再分发核查仍在进行，详见 [公开前待决事项](docs/04-release/OPEN_SOURCE_DECISIONS.md)。
 

@@ -12,8 +12,8 @@
 - [x] 运行仓库检查、`verify-macos.sh`（54 项测试全通）及 arm64 + x86_64 通用 Release 构建（复用本地已下载的依赖制品缓存）。
 - [ ] 从 Git 干净克隆验证首次联网下载与构建。
 - [x] 对当前文件与 Git 历史运行秘密扫描，并整理为使用 `gyro` noreply 身份的干净初始提交。
-- [ ] 配置 GitHub 私密漏洞报告或专用安全邮箱，验证 SECURITY 中的入口。
-- [ ] 在远端首次执行 CI 并确认通过；配置必需检查与分支保护。
+- [x] 在远端首次执行 CI 并确认通过（`ubuntu-24.04` 仓库检查与 `xcode-27` 测试/通用 Release 构建均绿）；仍待配置必需检查与分支保护。
+- [x] 配置 GitHub 私密漏洞报告入口，同步更新 SECURITY.md。
 
 ## 创建公开版本前
 
@@ -31,4 +31,4 @@
 - [ ] 完成 Developer ID 签名、公证、staple 与独立机器安装/启动检查。
 - [ ] 生成并校验安装包校验值，验证包中没有私人配置、凭证或开发日志。
 
-CI 当前只上传日志，不自动上传 Vesper.app、安装包或创建 Release。许可证与素材待决事项见[决策表](OPEN_SOURCE_DECISIONS.md)。
+CI 工作流只上传日志；推送 `v*` tag 时由 `.github/workflows/release.yml` 自动打包通用 `.dmg`/`.zip` 及 `SHA256SUMS.txt` 并发布 GitHub Release（含 `-` 后缀的 tag 自动标记为 Pre-release）。许可证与素材待决事项见[决策表](OPEN_SOURCE_DECISIONS.md)。

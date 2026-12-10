@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test, build and publish macOS Release
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run repository and script checks
+        run: |
+          python3 tools/check-repository.py
+          bash -n tools/ci/verify-macos.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
+
+      - name: Resolve locked dependencies, run tests and build universal Release
+        env:
+          VESPER_DERIVED_DATA_PATH: ${{ runner.temp }}/vesper-derived-data
+          VESPER_PACKAGES_PATH: ${{ runner.temp }}/vesper-source-packages
+          VESPER_REPORTS_PATH: ${{ runner.temp }}/vesper-ci
+        run: bash tools/ci/verify-macos.sh
+
+      - name: Package DMG, ZIP and SHA-256 checksums
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          VESPER_DERIVED_DATA_PATH: ${{ runner.temp }}/vesper-derived-data
+          OUTPUT_DIR: ${{ runner.temp }}/vesper-release
+        run: bash tools/ci/package-macos-release.sh "$TAG_NAME" "$VESPER_DERIVED_DATA_PATH" "$OUTPUT_DIR"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          OUTPUT_DIR: ${{ runner.temp }}/vesper-release
+        run: |
+          extra_args=()
+          if [[ "$TAG_NAME" == *-* ]]; then
+            extra_args+=(--prerelease)
+          fi
+          gh release create "$TAG_NAME" \
+            "$OUTPUT_DIR/Vesper-${TAG_NAME}-macos-universal.dmg" \
+            "$OUTPUT_DIR/Vesper-${TAG_NAME}-macos-universal.zip" \
+            "$OUTPUT_DIR/SHA256SUMS.txt" \
+            --verify-tag \
+            --title "Vesper ${TAG_NAME}" \
+            --notes-file "$OUTPUT_DIR/RELEASE_NOTES.md" \
+            "${extra_args[@]}"

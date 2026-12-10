@@ -24,7 +24,7 @@ jobs:
       - name: Check documentation, version configuration and dependency lock
         run: python3 tools/check-repository.py
       - name: Check shell syntax
-        run: bash -n tools/ci/verify-macos.sh tools/player-lab/verify-decode.sh
+        run: bash -n tools/ci/verify-macos.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
 
   macos:
     name: Xcode 27 tests and universal Release build

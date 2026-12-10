@@ -4,9 +4,9 @@
 
 ## 私密报告渠道
 
-**公开前仍需维护者配置并验证报告入口。** 若未来仓库启用 GitHub Private vulnerability reporting，请使用 Security 页的私密报告功能；当前本地仓库没有配置 remote，本文不声称该入口已经可用。维护者也可以选择一个专门的安全邮箱，确认后在此公布。
+本仓库已启用 GitHub **Private vulnerability reporting**，请通过 [GitHub Security Advisories](https://github.com/joyin-frog/vesper/security/advisories/new) 私密提交安全漏洞报告。
 
-在私密入口完成配置之前，不要在公开 Issue 上传漏洞利用细节、账号密码、Token 或私人服务器地址。常规缺陷可以提供无敏感信息的最小复现。
+请不要在公开 Issue 或 PR 中上传漏洞利用细节、账号密码、Token 或私人服务器地址。常规缺陷可以提供无敏感信息的最小复现。
 
 建议报告包含受影响版本/commit、系统版本、复现步骤、预期与实际行为及脱敏材料。维护者尚未承诺响应时限，不应在外部宣传未建立的保障。
 
