@@ -24,13 +24,19 @@ bash tools/ci/verify-macos.sh
 
 > `PrivateCinema.xcodeproj` 使用文件夹同步组（`PBXFileSystemSynchronizedRootGroup`），新增 Swift 文件放在对应目录下即可被工程识别。
 
+## 分支与 PR 流程
+
+- `main` 已开启保护，**禁止直接推送 `main` 或强推**；所有改动从最新 `main` 切短期分支（`feat/`、`fix/`、`docs/`、`ci/`、`chore/`）。
+- 提交并推送分支后提 PR（`gh pr create --fill`），等待 `Repository checks` 与 `Xcode 27 tests and universal Release build` 两项 CI 绿灯后以 **Squash** 方式合并（`gh pr merge --auto --squash --delete-branch`）。
+
 ## 发版步骤
 
-1. 在 [Config/Version.xcconfig](Config/Version.xcconfig) 更新 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`，同步更新 [CHANGELOG.md](CHANGELOG.md)。
-2. 运行上方验证命令，确认全部测试与通用 Release 构建通过后提交并推送 `main`。
-3. 打注解标签并推送（tag 基础版本号必须与 `MARKETING_VERSION` 一致；含 `-` 后缀如 `-preview.1` / `-beta.1` 会自动标记为 Pre-release）：
+1. 切出 `chore/release-<version>` 分支，在 [Config/Version.xcconfig](Config/Version.xcconfig) 更新 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`，同步更新 [CHANGELOG.md](CHANGELOG.md)。
+2. 运行上方验证命令，提 PR 并等 CI 绿灯后合并入 `main`。
+3. 切回 `main` 拉取最新提交，打注解标签并推送（tag 基础版本号必须与 `MARKETING_VERSION` 一致；含 `-` 后缀如 `-preview.1` / `-beta.1` 会自动标记为 Pre-release；`v*` 标签受保护，推送后不可删除或覆写）：
 
 ```sh
+git switch main && git pull
 git tag -a v0.2.3 -m "Vesper v0.2.3"
 git push origin v0.2.3
 ```
