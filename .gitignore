@@ -1,0 +1,9 @@
+.DS_Store
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad
+*.moved-aside
+.build/
+.env
+.env.*

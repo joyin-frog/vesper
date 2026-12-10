@@ -1,0 +1,5 @@
+# Official hosted image, listed in actions/runner-images. actionlint 1.7.12
+# predates this label; this allowlist does not turn the job into self-hosted CI.
+self-hosted-runner:
+  labels:
+    - xcode-27

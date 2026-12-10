@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vesper for macOS — Obsidian Ambient Cinema 重构原型</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .mac-font {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Ultra-subtle macOS overlay scrollbars */
+    .mac-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .mac-scroll::-webkit-scrollbar-track { background: transparent; }
+    .mac-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 999px; }
+    .mac-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.26); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Scoped macOS Window Theme Tokens (Achromatic Obsidian + Luminous White + Dynamic Ambient Tint) */
+    .app-window[data-appearance="cinema"] {
+      --win-bg: #090A0D;
+      --win-sidebar: rgba(18, 19, 24, 0.86);
+      --win-surface: #13141A;
+      --win-surface-2: #1A1C24;
+      --win-tonal: rgba(255, 255, 255, 0.06);
+      --win-tonal-hover: rgba(255, 255, 255, 0.11);
+      --win-specular: inset 0 1px 0 rgba(255, 255, 255, 0.075);
+      --win-text: #F6F7F9;
+      --win-text-2: #A0A5B1;
+      --win-text-3: #686E7D;
+      --win-focus: #D6E4FF;
+      --win-shadow: 0 36px 100px rgba(0, 0, 0, 0.72);
+    }
+    .app-window[data-appearance="vibrancy"] {
+      --win-bg: #101218;
+      --win-sidebar: rgba(30, 33, 42, 0.62);
+      --win-surface: #181B23;
+      --win-surface-2: #212530;
+      --win-tonal: rgba(255, 255, 255, 0.075);
+      --win-tonal-hover: rgba(255, 255, 255, 0.13);
+      --win-specular: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+      --win-text: #F8F9FB;
+      --win-text-2: #B0B6C4;
+      --win-text-3: #7A8191;
+      --win-focus: #E2ECFF;
+      --win-shadow: 0 36px 100px rgba(0, 0, 0, 0.56);
+    }
+
+    .glass-bar {
+      backdrop-filter: blur(26px) saturate(165%);
+      -webkit-backdrop-filter: blur(26px) saturate(165%);
+    }
+    .tonal-surface {
+      background: var(--win-tonal);
+      box-shadow: var(--win-specular);
+    }
+    .tonal-surface:hover { background: var(--win-tonal-hover); }
+
+    .cinema-card {
+      background: var(--win-surface);
+      box-shadow: var(--win-specular), 0 12px 28px rgba(0, 0, 0, 0.42);
+      transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 240ms ease;
+    }
+    .poster-card:hover .cinema-card {
+      transform: translateY(-4px) scale(1.015);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 20px 40px rgba(0, 0, 0, 0.58);
+    }
+    .poster-card:focus-visible .cinema-card,
+    .cw-card:focus-visible .cinema-card {
+      outline: 2px solid var(--win-focus);
+      outline-offset: 3px;
+    }
+
+    /* Scroll-aware glass header states */
+    .top-bar-clear {
+      background: linear-gradient(to bottom, rgba(9, 10, 13, 0.62) 0%, rgba(9, 10, 13, 0) 100%);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .top-bar-frosted {
+      background: rgba(13, 15, 20, 0.78);
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    @keyframes stageFade {
+      from { opacity: 0.35; transform: scale(1.018); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .stage-fade { animation: stageFade 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton-shimmer {
+      background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.03) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.8s infinite linear;
+    }
+  </style>
+  <style>
+    :root {
+      --background: #090A0D;
+      --content: #111319;
+      --card: #15171F;
+      --border: rgba(255, 255, 255, 0.10);
+      --card-border: rgba(255, 255, 255, 0.10);
+      --foreground: #F6F7F9;
+      --muted-foreground: #A0A5B1;
+      --primary: #FFFFFF;
+      --primary-foreground: #090A0D;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen mac-font">
+
+  <div class="max-w-[1480px] mx-auto px-3 sm:px-6 py-4 space-y-4">
+
+    <!-- Outer Reviewer Header (Host-Theme Aware) -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 shrink-0">
+          <svg viewBox="0 0 240 240" class="w-full h-full">
+            <defs>
+              <linearGradient id="hdr-bg" x1="0" y1="0" x2="0.8" y2="1"><stop offset="0%" stop-color="#1C2030"/><stop offset="55%" stop-color="#11131C"/><stop offset="100%" stop-color="#090A0F"/></linearGradient>
+              <radialGradient id="hdr-glow" cx="58%" cy="50%" r="46%"><stop offset="0%" stop-color="#93C5FD" stop-opacity="0.22"/><stop offset="100%" stop-color="#000000" stop-opacity="0"/></radialGradient>
+              <linearGradient id="hdr-tri" x1="0.2" y1="0" x2="0.9" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="68%" stop-color="#E6ECF7"/><stop offset="100%" stop-color="#B8C4DC"/></linearGradient>
+              <mask id="hdr-eclipse"><rect width="240" height="240" fill="white"/><circle cx="52" cy="120" r="56" fill="black"/></mask>
+            </defs>
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#hdr-bg)"/>
+            <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#hdr-glow)"/>
+            <path d="M84 64 C84 55 94 50 102 55 L178 108 C186 113.5 186 126.5 178 132 L102 185 C94 190 84 185 84 176 Z" fill="url(#hdr-tri)" mask="url(#hdr-eclipse)"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">Vesper for macOS · 私人影院重构版</h1>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--primary)]/15 text-[var(--primary)] font-medium">Obsidian Ambient v2</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] truncate">无色相暗房架构 · 动态电影环境光 · 放映舞台×继续观看一体化 · 真页面栈（电影/剧集详情） · 亮场/终幕 OSD</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-xl p-1 bg-[var(--content)] border border-[var(--border)] text-xs">
+          <button id="mode-app" onclick="switchTopMode('app')" class="px-3 py-1.5 rounded-lg font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]">交互客户端</button>
+          <button id="mode-spec" onclick="switchTopMode('spec')" class="px-3 py-1.5 rounded-lg font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]">设计规范 v2</button>
+        </div>
+        <button onclick="openCommandSearch()" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">⌘K 搜索</button>
+        <button onclick="openPlayer(DATA.continueWatching[state.stageIdx])" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">▶ 播放器 OSD</button>
+        <button onclick="openSettings()" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">⚙ 设置 ⌘,</button>
+      </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 1: INTERACTIVE MACOS CLIENT                          -->
+    <!-- ========================================================= -->
+    <section id="view-app">
+      <div id="app-window" data-appearance="cinema"
+           class="app-window relative rounded-[24px] overflow-hidden flex flex-col md:flex-row min-h-[790px] max-h-[880px] transition-all duration-300"
+           style="background: var(--win-bg); color: var(--win-text); box-shadow: var(--win-shadow);">
+
+        <!-- Dynamic Ambient Film Glow Layer (Subtle color bleed from active cinema still) -->
+        <div id="ambient-glow" class="pointer-events-none absolute inset-0 z-0 transition-all duration-700 opacity-55"></div>
+
+        <!-- LEFT: Collapsible Concentric Floating Sidebar (5 Core Destinations, Zero Debug Clutter) -->
+        <aside id="mac-sidebar"
+               class="w-full md:w-[216px] md:my-2.5 md:ml-2.5 md:rounded-[14px] shrink-0 flex flex-col justify-between glass-bar z-30 transition-all duration-300"
+               style="background: var(--win-sidebar); box-shadow: var(--win-specular), 0 16px 40px rgba(0,0,0,0.38);">
+
+          <div>
+            <!-- Traffic Lights + Minimal Brand Mark -->
+            <div class="h-[46px] px-4 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-[#FF5F57] inline-block"></span>
+                <span class="w-3 h-3 rounded-full bg-[#FEBC2E] inline-block"></span>
+                <span class="w-3 h-3 rounded-full bg-[#28C840] inline-block"></span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <svg viewBox="0 0 240 240" class="w-[18px] h-[18px] shrink-0">
+                  <defs>
+                    <linearGradient id="sb-bg" x1="0" y1="0" x2="0.8" y2="1"><stop offset="0%" stop-color="#1C2030"/><stop offset="55%" stop-color="#11131C"/><stop offset="100%" stop-color="#090A0F"/></linearGradient>
+                    <linearGradient id="sb-tri" x1="0.2" y1="0" x2="0.9" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="68%" stop-color="#E6ECF7"/><stop offset="100%" stop-color="#B8C4DC"/></linearGradient>
+                    <mask id="sb-eclipse"><rect width="240" height="240" fill="white"/><circle cx="52" cy="120" r="56" fill="black"/></mask>
+                  </defs>
+                  <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#sb-bg)"/>
+                  <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="2"/>
+                  <path d="M84 64 C84 55 94 50 102 55 L178 108 C186 113.5 186 126.5 178 132 L102 185 C94 190 84 185 84 176 Z" fill="url(#sb-tri)" mask="url(#sb-eclipse)"/>
+                </svg>
+                <span class="text-[13px] font-semibold tracking-tight text-white/90">Vesper</span>
+              </div>
+            </div>
+
+            <!-- 5 Clean Navigation Items (Zero clutter, zero redundant sections) -->
+            <nav class="px-2.5 pt-3 space-y-5">
+              <div class="space-y-0.5" id="nav-primary"></div>
+              <div>
+                <div class="px-2.5 pb-1.5 text-[11px] font-medium tracking-wider" style="color: var(--win-text-3);">媒体库</div>
+                <div class="space-y-0.5" id="nav-library"></div>
+              </div>
+              <div>
+                <div class="px-2.5 pb-1.5 text-[11px] font-medium tracking-wider" style="color: var(--win-text-3);">本地</div>
+                <div class="space-y-0.5" id="nav-local"></div>
+              </div>
+            </nav>
+          </div>
+
+          <!-- Bottom Account & Server Capsule (Clean, zero debug switches) -->
+          <div class="p-2.5">
+            <button onclick="toggleServerPopover()" class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] transition tonal-surface text-left">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="relative shrink-0">
+                  <div class="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center text-xs font-semibold text-white">G</div>
+                  <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#14151B]"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-medium truncate">Demo Server</div>
+                  <div class="text-[11px] truncate" style="color: var(--win-text-2);">Demo · 已连接</div>
+                </div>
+              </div>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--win-text-3);"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </aside>
+
+        <!-- RIGHT: Main Viewport + Scroll-Aware Glass Header -->
+        <div class="flex-1 flex flex-col min-w-0 relative overflow-hidden z-10">
+
+          <!-- Scroll-Aware Transparent -> Frosted Toolbar -->
+          <header id="top-toolbar" class="h-[56px] px-5 flex items-center justify-between gap-3 absolute top-0 inset-x-0 z-20 transition-all duration-200 top-bar-clear">
+            <div class="flex items-center gap-2 min-w-0">
+              <!-- Sidebar Collapse Toggle (⌃⌘S) -->
+              <button onclick="toggleSidebar()" title="显示/隐藏侧边栏 (⌃⌘S)" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition text-white/80">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+              </button>
+
+              <!-- Navigation Stack Back / Forward -->
+              <div class="flex items-center gap-0.5">
+                <button onclick="navHistory(-1)" id="btn-back" title="返回" class="w-7 h-7 rounded-full flex items-center justify-center transition hover:bg-white/10 disabled:opacity-25">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <button onclick="navHistory(1)" id="btn-fwd" title="前进" class="w-7 h-7 rounded-full flex items-center justify-center transition hover:bg-white/10 disabled:opacity-25">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+              </div>
+
+              <!-- Dynamic Title (Hidden at top of Home/Detail so cinema art breathes; fades in on scroll or library pages) -->
+              <h2 id="page-title" class="text-[14px] font-semibold tracking-tight truncate ml-1 transition-opacity duration-200 opacity-0"></h2>
+            </div>
+
+            <!-- Right: Ultra-clean Search Pill + Local File Open -->
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openCommandSearch()" class="h-8 pl-3 pr-3.5 rounded-full flex items-center gap-2 text-xs transition backdrop-blur-md tonal-surface min-w-[165px] sm:min-w-[220px] justify-between"
+                      style="color: var(--win-text-2);">
+                <span class="flex items-center gap-1.5">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <span>搜索片名、演职员…</span>
+                </span>
+                <span class="text-[11px] font-mono opacity-50">⌘K</span>
+              </button>
+
+              <button onclick="showToast('已打开本地视频选择器（⌘O 可免登录直播本地文件）')" title="打开本地文件 (⌘O)"
+                      class="w-8 h-8 rounded-full flex items-center justify-center transition backdrop-blur-md tonal-surface text-white/75 hover:text-white">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <!-- Main Scrollable Content Stack -->
+          <main id="main-scroll" onscroll="handleMainScroll(this)" class="flex-1 overflow-y-auto mac-scroll pb-16"></main>
+
+          <!-- ON-DEMAND Mini-Player (HIDDEN BY DEFAULT! Appears ONLY when user collapses active player, with ✕ close) -->
+          <div id="mini-player" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[520px] h-[54px] rounded-full pl-2.5 pr-2.5 flex items-center justify-between gap-3 glass-bar z-20 overflow-hidden"
+               style="background: rgba(20, 22, 28, 0.88); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 20px 48px rgba(0,0,0,0.68);">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer" onclick="openPlayer(state.miniItem)">
+              <div id="mini-thumb" class="w-10 h-8 rounded-[10px] overflow-hidden shrink-0"></div>
+              <div class="min-w-0">
+                <div id="mini-title" class="text-[13px] font-semibold truncate leading-tight">沙丘 2</div>
+                <div id="mini-sub" class="text-[11px] tabular truncate leading-tight mt-0.5 text-white/55">剩 1 小时 33 分</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button onclick="seekMini(-15)" title="后退 15 秒" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition text-white/75">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="7" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></svg>
+              </button>
+              <button onclick="toggleMiniPlay()" id="mini-play-btn" class="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.15] hover:bg-white/[0.25] text-white transition">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </button>
+              <button onclick="seekMini(15)" title="快进 15 秒" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition text-white/75">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="7" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></svg>
+              </button>
+            </div>
+            <div class="flex items-center gap-0.5 shrink-0">
+              <button onclick="openPlayer(state.miniItem)" title="恢复播放窗口" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition text-white/85">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+              <button onclick="dismissMiniPlayer()" title="关闭播放" class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/10 transition text-white/50 hover:text-white text-xs">✕</button>
+            </div>
+            <div class="pointer-events-none absolute inset-x-5 bottom-0 h-[2px] bg-white/10 overflow-hidden rounded-full">
+              <div id="mini-progress" class="h-full bg-white/90 rounded-full transition-all" style="width: 44%;"></div>
+            </div>
+          </div>
+
+          <!-- Contextual Batch Action Bar (Appears only on ⌘+Click or Right-click Select) -->
+          <div id="batch-bar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[460px] h-[50px] rounded-full px-4 flex items-center justify-between gap-3 glass-bar z-30"
+               style="background: rgba(22, 24, 30, 0.94); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 18px 42px rgba(0,0,0,0.68);">
+            <span id="batch-count" class="text-xs font-semibold text-white tabular">已选 1 项</span>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button onclick="batchMarkWatched()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 transition">标为已看</button>
+              <button onclick="showToast('已加入离线缓存'); exitSelectMode()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 transition">离线缓存</button>
+              <button onclick="exitSelectMode()" class="px-3.5 py-1.5 rounded-full bg-white text-[#090A0D] font-semibold transition">完成</button>
+            </div>
+          </div>
+
+          <!-- Toast -->
+          <div id="app-toast" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute top-16 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full text-xs font-medium glass-bar z-40"
+               style="background: rgba(24,26,32,0.94); box-shadow: var(--win-specular), 0 14px 32px rgba(0,0,0,0.5); color: var(--win-text);"></div>
+
+          <!-- Server & Preferences Popover -->
+          <div id="server-popover" class="hidden absolute bottom-16 left-3 w-64 rounded-[16px] p-2.5 glass-bar z-30 space-y-1.5"
+               style="background: rgba(22, 24, 30, 0.96); box-shadow: inset 0 1px 0 rgba(255,255,255,0.11), 0 22px 48px rgba(0,0,0,0.65);">
+            <div class="px-2 py-1 text-[11px] font-medium text-white/45">当前服务器</div>
+            <div class="p-2.5 rounded-[10px] flex items-center justify-between bg-white/[0.08] text-xs">
+              <div><div class="font-medium">Demo Server</div><div class="text-[11px] text-white/55">内网直连 · 4ms</div></div>
+              <span class="text-emerald-400 text-[11px]">● 在线</span>
+            </div>
+            <button onclick="showToast('已切换远程节点：CloudRelay'); toggleServerPopover();" class="w-full p-2.5 rounded-[10px] flex items-center justify-between hover:bg-white/[0.06] text-left text-xs transition">
+              <div><div class="font-medium text-white/85">CloudRelay</div><div class="text-[11px] text-white/45">远程备用节点</div></div>
+              <span class="text-white/45 text-[11px]">切换</span>
+            </button>
+            <div class="pt-1 border-t border-white/[0.07]">
+              <button onclick="toggleServerPopover(); openSettings('general')" class="w-full px-2.5 py-2 rounded-[10px] hover:bg-white/[0.08] flex items-center justify-between text-xs text-white/85 transition">
+                <span>偏好设置…</span><span class="font-mono text-[11px] text-white/45">⌘,</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Right-Click macOS Context Menu -->
+          <div id="context-menu" class="hidden fixed w-48 rounded-[13px] p-1.5 glass-bar z-50 text-xs"
+               style="background: rgba(24, 26, 32, 0.96); box-shadow: inset 0 1px 0 rgba(255,255,255,0.11), 0 22px 50px rgba(0,0,0,0.65); color: #F6F7F9;">
+            <button onclick="ctxAction('play')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 flex items-center justify-between text-left"><span>▶ 立即播放</span><span class="opacity-45">↵</span></button>
+            <button onclick="ctxAction('detail')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 flex items-center justify-between text-left"><span>查看详情</span><span class="opacity-45">Space</span></button>
+            <div class="my-1 border-t border-white/[0.08]"></div>
+            <button onclick="ctxAction('watched')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 text-left">✓ 切换已观看状态</button>
+            <button onclick="ctxAction('favorite')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 text-left">♡ 收藏 / 取消收藏</button>
+            <button onclick="ctxAction('download')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 text-left">↓ 缓存到 MacBook</button>
+            <div class="my-1 border-t border-white/[0.08]"></div>
+            <button onclick="ctxAction('select')" class="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-white/15 flex items-center justify-between text-left"><span>批量选择…</span><span class="opacity-45">⌘点击</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VIEW 2: OBSIDIAN AMBIENT DESIGN SPEC V2                   -->
+    <!-- ========================================================= -->
+    <section id="view-spec" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">1. 无色相影院卡片规范（零杂色贴纸 · 动态环境光）</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">移除绿底「已看」、蓝点与编码参数贴纸；采用克制的柔光白与半透明磨砂标记，把色彩完全还给电影海报</p>
+            </div>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-white/10 font-medium">Achromatic Obsidian</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-1">
+            <div class="space-y-2">
+              <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative bg-[#13141A]" id="spec-poster-1"></div>
+              <div class="text-xs font-medium">默认态 Normal</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">零文字贴纸，仅顶部 1px 受光高光</div>
+            </div>
+            <div class="space-y-2">
+              <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative bg-[#13141A] -translate-y-1 shadow-2xl" id="spec-poster-2">
+                <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent flex items-center justify-center">
+                  <div class="w-10 h-10 rounded-full bg-white/95 text-[#090A0D] flex items-center justify-center shadow-xl">▶</div>
+                </div>
+              </div>
+              <div class="text-xs font-medium">悬停态 Hover</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">仅呈现居中播放键与右上 •••，零教学文案</div>
+            </div>
+            <div class="space-y-2">
+              <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative bg-[#13141A] ring-2 ring-[#D6E4FF] ring-offset-2 ring-offset-[var(--card)]" id="spec-poster-3"></div>
+              <div class="text-xs font-medium">键盘焦点 Focus</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">2pt 柔光白外扩环，与多选严格分离</div>
+            </div>
+            <div class="space-y-2">
+              <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative bg-[#13141A] ring-2 ring-white" id="spec-poster-4">
+                <div class="absolute inset-0 bg-white/15"></div>
+                <span class="absolute top-2 right-2 w-5 h-5 rounded-full bg-white text-[#090A0D] flex items-center justify-center text-xs font-bold shadow">✓</span>
+              </div>
+              <div class="text-xs font-medium">批量选中 Selected</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">仅 ⌘+点击触发，底部弹出临时操作胶囊</div>
+            </div>
+            <div class="space-y-2">
+              <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative bg-[#13141A]" id="spec-poster-5">
+                <span class="absolute top-2 right-2 w-5 h-5 rounded-full bg-black/55 backdrop-blur-md text-white/90 flex items-center justify-center text-[10px]">✓</span>
+              </div>
+              <div class="text-xs font-medium">已观看 Watched</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">克制的半透明暗玻璃细圆勾，绝不抢戏</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+          <h2 class="text-sm font-semibold">2. 色彩与同心圆角令牌</h2>
+          <div class="grid grid-cols-4 gap-2 text-[11px] tabular">
+            <div class="space-y-1"><div class="h-8 rounded-lg bg-[#090A0D] border border-white/15"></div><div class="font-medium">Obsidian</div><div class="text-[var(--muted-foreground)]">#090A0D</div></div>
+            <div class="space-y-1"><div class="h-8 rounded-lg bg-[#13141A] border border-white/15"></div><div class="font-medium">Surface</div><div class="text-[var(--muted-foreground)]">#13141A</div></div>
+            <div class="space-y-1"><div class="h-8 rounded-lg bg-[#F6F7F9]"></div><div class="font-medium">Luminous</div><div class="text-[var(--muted-foreground)]">#F6F7F9</div></div>
+            <div class="space-y-1"><div class="h-8 rounded-lg bg-gradient-to-br from-amber-400/70 via-sky-400/50 to-indigo-500/70"></div><div class="font-medium">Ambient</div><div class="text-[var(--muted-foreground)]">随片取色</div></div>
+          </div>
+          <div class="space-y-2 text-xs pt-1">
+            <div class="flex justify-between py-1 border-b border-[var(--border)]"><span>外窗口 / 悬浮侧栏 / 内部卡片</span><span class="tabular text-[var(--muted-foreground)]">24 / 14 / 10 pt</span></div>
+            <div class="flex justify-between py-1 border-b border-[var(--border)]"><span>电影 / 剧集详情</span><span class="text-[var(--muted-foreground)]">主窗推入栈（非弹窗）</span></div>
+            <div class="flex justify-between py-1"><span>迷你播控出现策略</span><span class="text-[var(--muted-foreground)]">按需触发 · 可随时关闭</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- SPOTLIGHT COMMAND PALETTE (⌘K)                            -->
+  <!-- ========================================================= -->
+  <div id="cmd-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-start justify-center pt-20 p-4" onclick="if(event.target===this) closeCommandSearch()">
+    <div class="w-full max-w-xl rounded-[18px] overflow-hidden bg-[#14161D]/95 text-[#F6F7F9] glass-bar"
+         style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), 0 30px 76px rgba(0,0,0,0.78);">
+      <div class="px-4 py-3.5 flex items-center gap-3 bg-white/[0.02]">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="text-white/75"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="cmd-input" type="text" placeholder="搜索片名、导演、演员或类型…"
+               oninput="renderCommandResults(this.value)"
+               class="flex-1 bg-transparent outline-none text-sm placeholder:text-white/35" />
+        <button onclick="closeCommandSearch()" class="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] text-white/60">ESC</button>
+      </div>
+      <div id="cmd-results" class="max-h-80 overflow-y-auto mac-scroll p-2 space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- CINEMA VIDEO PLAYER OSD (Bright-Frame Guard + Finale Mode) -->
+  <!-- ========================================================= -->
+  <div id="player-modal" class="hidden fixed inset-0 z-50 bg-black text-white flex flex-col justify-between select-none overflow-hidden">
+    <!-- Cinema Frame Backdrop (Supports Dark vs Bright Snow Test) -->
+    <div id="player-backdrop" class="absolute inset-0 transition-all duration-500"></div>
+    <div id="player-bright-layer" class="hidden absolute inset-0" style="background: linear-gradient(135deg, #E2E8F0 0%, #F8FAFC 45%, #CBD5E1 100%);">
+      <div class="absolute inset-0 flex items-center justify-center text-slate-500/50 text-sm tracking-widest uppercase">BRIGHT SNOW SCENE CONTRAST TEST</div>
+    </div>
+    <!-- Subtle Edge Scrims (Ensure legibility even in bright snow scenes) -->
+    <div class="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/65 to-transparent pointer-events-none"></div>
+    <div class="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/75 to-transparent pointer-events-none"></div>
+
+    <!-- Top OSD -->
+    <div class="relative z-10 px-6 py-5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <button onclick="minimizePlayer()" title="收起为迷你播控" class="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md flex items-center justify-center transition">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div class="min-w-0">
+          <div id="player-title" class="text-[15px] font-semibold tracking-tight truncate drop-shadow">沙丘 2</div>
+          <div id="player-meta" class="text-[11px] text-white/75 truncate drop-shadow">2024 · 科幻 / 冒险</div>
+        </div>
+      </div>
+
+      <!-- Reviewer Test Controls inside Player (Bright Scene / Next Episode Finale / Telemetry HUD) -->
+      <div class="flex items-center gap-1.5 text-xs shrink-0">
+        <button onclick="toggleBrightScene(this)" class="px-3 py-1.5 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white/85 transition">亮场对比</button>
+        <button onclick="toggleFinaleOverlay()" class="px-3 py-1.5 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white/85 transition">预览终幕</button>
+        <button onclick="togglePlayerStats()" class="px-3 py-1.5 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white/85 transition">统计 ⌘I</button>
+        <button onclick="closePlayerCompletely()" title="退出播放" class="w-8 h-8 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md flex items-center justify-center text-white/80">✕</button>
+      </div>
+    </div>
+
+    <!-- Optional Telemetry HUD (⌘I) -->
+    <div id="player-hud" class="hidden relative z-10 mx-6 w-80 rounded-[16px] p-4 bg-black/78 backdrop-blur-xl text-xs space-y-1.5 tabular"
+         style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 16px 40px rgba(0,0,0,0.55);">
+      <div class="font-semibold text-white">Playback Diagnostics</div>
+      <div class="flex justify-between"><span class="text-white/55">播放模式</span><span>原画直连 (Direct Play)</span></div>
+      <div class="flex justify-between"><span class="text-white/55">视频流</span><span>HEVC Main 10 · 23.976 fps</span></div>
+      <div class="flex justify-between"><span class="text-white/55">音频流</span><span>TrueHD 7.1 Atmos</span></div>
+      <div class="flex justify-between"><span class="text-white/55">渲染管线</span><span>Metal · VideoToolbox · 0 丢帧</span></div>
+    </div>
+
+    <!-- Series Finale / Next Episode Overlay -->
+    <div id="player-finale" class="hidden absolute inset-0 z-20 bg-black/75 backdrop-blur-md flex items-center justify-center p-6">
+      <div class="max-w-lg w-full rounded-[22px] p-6 bg-[#14161D]/95 space-y-5" style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 32px 80px rgba(0,0,0,0.8);">
+        <div class="flex items-center justify-between text-xs text-white/55">
+          <span>本集播放完毕</span>
+          <button onclick="toggleFinaleOverlay()" class="hover:text-white">关闭 ✕</button>
+        </div>
+        <div class="flex items-center gap-4">
+          <div class="w-36 aspect-video rounded-[12px] overflow-hidden shrink-0" id="finale-thumb"></div>
+          <div class="space-y-1 min-w-0">
+            <div class="text-[11px] uppercase tracking-wider text-white/50">下一集 · S2E05</div>
+            <div class="text-base font-semibold truncate">特洛伊木马</div>
+            <p class="text-xs text-white/60 line-clamp-2">宏观数据精算部发现了一封来自楼层之外的加密备忘录。</p>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2.5 pt-1">
+          <button onclick="toggleFinaleOverlay(); showToast('正在重新播放本集')" class="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium transition">↺ 重播本集</button>
+          <button onclick="toggleFinaleOverlay(); showToast('开始播放 S2E05 · 特洛伊木马')" class="px-5 py-2 rounded-full bg-white text-[#090A0D] text-xs font-semibold hover:bg-white/90 transition">▶ 播放下一集</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom OSD: High-Contrast Dual-Layer Obsidian Glass Capsule -->
+    <div class="relative z-10 px-4 sm:px-8 pb-6 flex justify-center">
+      <div class="relative w-full max-w-[740px] rounded-[22px] px-5 py-3.5 glass-bar space-y-3"
+           style="background: rgba(16, 18, 24, 0.80); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 24px 64px rgba(0,0,0,0.68);">
+
+        <!-- Floating Audio / Sub Popovers -->
+        <div id="osd-audio-menu" class="hidden absolute bottom-full right-24 mb-2.5 w-56 rounded-[16px] p-1.5 glass-bar text-xs space-y-0.5"
+             style="background: rgba(20, 22, 28, 0.96); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 20px 44px rgba(0,0,0,0.65);">
+          <div class="px-2.5 py-1 text-[11px] text-white/45">音轨</div>
+          <button onclick="selectOsdAudio(this, '原声')" class="w-full px-2.5 py-2 rounded-[10px] bg-white/[0.12] text-left flex justify-between"><span>英语原声 · Atmos</span><span>✓</span></button>
+          <button onclick="selectOsdAudio(this, '国语')" class="w-full px-2.5 py-2 rounded-[10px] hover:bg-white/10 text-left flex justify-between text-white/70"><span>国语配音 · 5.1</span><span></span></button>
+        </div>
+
+        <div id="osd-sub-menu" class="hidden absolute bottom-full right-10 mb-2.5 w-52 rounded-[16px] p-1.5 glass-bar text-xs space-y-0.5"
+             style="background: rgba(20, 22, 28, 0.96); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 20px 44px rgba(0,0,0,0.65);">
+          <div class="px-2.5 py-1 text-[11px] text-white/45">字幕</div>
+          <button onclick="selectOsdSub(this, '简英')" class="w-full px-2.5 py-2 rounded-[10px] bg-white/[0.12] text-left flex justify-between"><span>简英双语特效</span><span>✓</span></button>
+          <button onclick="selectOsdSub(this, '简中')" class="w-full px-2.5 py-2 rounded-[10px] hover:bg-white/10 text-left flex justify-between text-white/70"><span>简体中文</span><span></span></button>
+          <button onclick="selectOsdSub(this, '关')" class="w-full px-2.5 py-2 rounded-[10px] hover:bg-white/10 text-left flex justify-between text-white/70"><span>关闭字幕</span><span></span></button>
+        </div>
+
+        <!-- 3-Segment Scrubber (Played + Buffered + Remaining) -->
+        <div class="space-y-1.5">
+          <div class="group/scrub relative h-1.5 hover:h-2 transition-all rounded-full bg-white/15 cursor-pointer overflow-visible flex items-center">
+            <!-- Buffered Segment -->
+            <div class="absolute inset-y-0 left-0 bg-white/30 rounded-full" style="width: 68%;"></div>
+            <!-- Played Segment -->
+            <div class="relative h-full bg-white rounded-full" style="width: 44%;">
+              <span class="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-md opacity-0 group-hover/scrub:opacity-100 transition"></span>
+            </div>
+          </div>
+          <div class="flex justify-between text-[11px] text-white/60 tabular">
+            <span>01:12:40</span>
+            <span class="text-white/80">章节 07 · 沙虫驾驭</span>
+            <span>-01:33:38</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-4">
+          <div class="hidden sm:flex items-center gap-2 w-32 text-white/75">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <div class="flex-1 h-1 rounded-full bg-white/20 overflow-hidden"><div class="h-full w-3/4 bg-white/85 rounded-full"></div></div>
+          </div>
+
+          <div class="flex items-center gap-2.5 mx-auto sm:mx-0">
+            <button onclick="showToast('后退 15 秒')" class="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center text-white/85 transition">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="7" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></svg>
+            </button>
+            <button onclick="togglePlayerPlay()" id="player-play-btn" class="w-10 h-10 rounded-full bg-white text-[#090A0D] flex items-center justify-center hover:scale-105 transition shadow-lg">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <button onclick="showToast('快进 15 秒')" class="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center text-white/85 transition">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="7" font-weight="600" text-anchor="middle" fill="currentColor" stroke="none">15</text></svg>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1 text-xs">
+            <button onclick="toggleOsdMenu('osd-audio-menu')" class="h-8 px-2.5 rounded-full hover:bg-white/10 text-white/80 flex items-center gap-1.5 transition">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              <span id="osd-audio-label" class="hidden md:inline text-[11px]">原声</span>
+            </button>
+            <button onclick="toggleOsdMenu('osd-sub-menu')" class="h-8 px-2.5 rounded-full hover:bg-white/10 text-white/80 flex items-center gap-1.5 transition">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
+              <span id="osd-sub-label" class="hidden md:inline text-[11px]">简英</span>
+            </button>
+            <button onclick="cycleSpeed(this)" class="h-8 px-2.5 rounded-full hover:bg-white/10 text-white/80 tabular text-[11px] font-medium transition">1.0×</button>
+            <button onclick="minimizePlayer()" title="收起为迷你播控" class="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 flex items-center justify-center transition">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MACOS INDEPENDENT SETTINGS WINDOW (⌘,)                    -->
+  <!-- ========================================================= -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeSettings()">
+    <div class="w-full max-w-[640px] rounded-[20px] overflow-hidden bg-[#14161D]/96 text-[#F6F7F9] glass-bar flex flex-col"
+         style="box-shadow: inset 0 1px 0 rgba(255,255,255,0.11), 0 32px 84px rgba(0,0,0,0.78);">
+      <div class="px-5 pt-3.5 pb-3 bg-white/[0.025] space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <button onclick="closeSettings()" class="w-3 h-3 rounded-full bg-[#FF5F57] hover:brightness-110"></button>
+            <span class="w-3 h-3 rounded-full bg-[#FEBC2E] opacity-40"></span>
+            <span class="w-3 h-3 rounded-full bg-[#28C840] opacity-40"></span>
+          </div>
+          <span class="text-[13px] font-semibold tracking-tight text-white/90">Vesper 偏好设置</span>
+          <span class="text-[11px] font-mono text-white/40">⌘,</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5 max-w-md mx-auto" id="settings-tabs"></div>
+      </div>
+      <div id="settings-body" class="p-5 sm:p-6 space-y-4 max-h-[68vh] overflow-y-auto mac-scroll text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // PROCEDURAL CINEMA ARTWORK + DYNAMIC AMBIENT COLOR EXTRACTION
+    // =========================================================================
+    const PALETTES = {
+      dune:        { bg1: '#1A0F08', bg2: '#C86D1F', glow: '#FBBF24', motif: 'planet',    accent: '#FDE68A', ambient: 'rgba(217, 119, 36, 0.24)' },
+      blossoms:    { bg1: '#190A14', bg2: '#A84323', glow: '#F59E0B', motif: 'neon',      accent: '#FDE047', ambient: 'rgba(217, 83, 47, 0.24)' },
+      oppenheimer: { bg1: '#180906', bg2: '#C2410C', glow: '#FB923C', motif: 'ember',     accent: '#FED7AA', ambient: 'rgba(234, 88, 12, 0.24)' },
+      severance:   { bg1: '#07181B', bg2: '#0F766E', glow: '#5EEAD4', motif: 'grid',      accent: '#99F6E4', ambient: 'rgba(20, 184, 166, 0.22)' },
+      br2049:      { bg1: '#0D1020', bg2: '#BE185D', glow: '#38BDF8', motif: 'monolith',  accent: '#FBCFE8', ambient: 'rgba(190, 24, 93, 0.22)' },
+      interstellar:{ bg1: '#060912', bg2: '#1E3A5F', glow: '#FDBA74', motif: 'blackhole', accent: '#BAE6FD', ambient: 'rgba(56, 130, 200, 0.22)' },
+      threebody:   { bg1: '#070E1A', bg2: '#1D4ED8', glow: '#60A5FA', motif: 'orbit',     accent: '#BFDBFE', ambient: 'rgba(37, 99, 235, 0.22)' },
+      arrival:     { bg1: '#0C1016', bg2: '#334155', glow: '#CBD5E1', motif: 'ring',      accent: '#E2E8F0', ambient: 'rgba(148, 163, 184, 0.18)' },
+      andor:       { bg1: '#150B0A', bg2: '#881337', glow: '#FB923C', motif: 'horizon',   accent: '#FECDD3', ambient: 'rgba(159, 18, 57, 0.22)' },
+      pastlives:   { bg1: '#0E1226', bg2: '#4338CA', glow: '#A5B4FC', motif: 'bridge',    accent: '#C7D2FE', ambient: 'rgba(79, 70, 229, 0.22)' },
+      poorthings:  { bg1: '#110E22', bg2: '#0284C7', glow: '#FDE047', motif: 'prism',     accent: '#BAE6FD', ambient: 'rgba(14, 165, 233, 0.20)' },
+      fall:        { bg1: '#0D1218', bg2: '#475569', glow: '#CBD5E1', motif: 'peak',      accent: '#F1F5F9', ambient: 'rgba(148, 163, 184, 0.18)' }
+    };
+
+    let svgUid = 0;
+    function createCinemaArtSVG(key, title = '', subtitle = '', mode = 'poster') {
+      const uid = ++svgUid;
+      const p = PALETTES[key] || PALETTES.dune;
+      const isWide = mode === 'hero' || mode === 'landscape';
+      const w = isWide ? 800 : 300;
+      const h = 450;
+
+      let motif = '';
+      if (p.motif === 'planet') {
+        motif = `
+          <circle cx="${isWide ? 555 : 150}" cy="${isWide ? 155 : 155}" r="${isWide ? 140 : 88}" fill="url(#gg-${uid})" opacity="0.88"/>
+          <path d="M0,${h*0.72} Q${w*0.35},${h*0.56} ${w*0.68},${h*0.70} T${w},${h*0.64} L${w},${h} L0,${h} Z" fill="#0B0705" opacity="0.92"/>
+          <path d="M0,${h*0.81} Q${w*0.44},${h*0.69} ${w},${h*0.78} L${w},${h} L0,${h} Z" fill="#050404"/>
+        `;
+      } else if (p.motif === 'blackhole') {
+        const cx = isWide ? 560 : 150, cy = isWide ? 205 : 175;
+        motif = `
+          <ellipse cx="${cx}" cy="${cy}" rx="${isWide?195:120}" ry="${isWide?32:22}" fill="none" stroke="${p.glow}" stroke-width="${isWide?10:7}" opacity="0.65"/>
+          <circle cx="${cx}" cy="${cy}" r="${isWide?74:48}" fill="#020307" stroke="${p.accent}" stroke-width="2.5"/>
+          <ellipse cx="${cx}" cy="${cy}" rx="${isWide?142:90}" ry="${isWide?18:12}" fill="none" stroke="#FFF7ED" stroke-width="2" opacity="0.85"/>
+        `;
+      } else if (p.motif === 'monolith') {
+        motif = `
+          <rect x="${isWide?490:95}" y="${isWide?55:70}" width="${isWide?118:110}" height="${isWide?340:280}" rx="4" fill="url(#gg-${uid})" opacity="0.85"/>
+          <line x1="0" y1="${h*0.72}" x2="${w}" y2="${h*0.72}" stroke="${p.glow}" stroke-width="1.5" opacity="0.45"/>
+        `;
+      } else if (p.motif === 'orbit') {
+        const cx = isWide ? 560 : 150, cy = isWide ? 205 : 170;
+        motif = `
+          <circle cx="${cx}" cy="${cy}" r="${isWide?112:75}" fill="none" stroke="${p.glow}" stroke-width="1.5" stroke-dasharray="6 6" opacity="0.55"/>
+          <circle cx="${cx-35}" cy="${cy-25}" r="${isWide?26:18}" fill="${p.glow}" opacity="0.9"/>
+          <circle cx="${cx+55}" cy="${cy+18}" r="${isWide?16:12}" fill="${p.accent}" opacity="0.85"/>
+          <circle cx="${cx+10}" cy="${cy+65}" r="${isWide?10:8}" fill="#FDBA74" opacity="0.9"/>
+        `;
+      } else if (p.motif === 'ring') {
+        const cx = isWide ? 550 : 150, cy = isWide ? 200 : 170;
+        motif = `<circle cx="${cx}" cy="${cy}" r="${isWide?95:64}" fill="none" stroke="${p.accent}" stroke-width="${isWide?12:9}" stroke-dasharray="180 25 40 15" opacity="0.85"/>`;
+      } else {
+        motif = `
+          <circle cx="${isWide?560:150}" cy="${isWide?185:170}" r="${isWide?145:95}" fill="url(#gg-${uid})" opacity="0.72"/>
+          <rect x="${isWide?430:55}" y="${h*0.64}" width="${isWide?260:190}" height="1.5" fill="${p.accent}" opacity="0.45"/>
+        `;
+      }
+
+      const titleBlock = mode === 'poster' && title ? `
+        <g transform="translate(20, ${h - 52})">
+          <text x="0" y="0" fill="#FFFFFF" font-size="22" font-weight="700" font-family="-apple-system, PingFang SC, sans-serif" letter-spacing="-0.3">${title}</text>
+          <text x="0" y="20" fill="${p.accent}" font-size="10.5" font-weight="600" font-family="-apple-system, sans-serif" letter-spacing="1.6" opacity="0.82">${subtitle.toUpperCase()}</text>
+        </g>
+      ` : '';
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" class="w-full h-full block">
+          <defs>
+            <linearGradient id="gb-${uid}" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="${p.bg1}"/>
+              <stop offset="58%" stop-color="${p.bg2}" stop-opacity="0.78"/>
+              <stop offset="100%" stop-color="#07080B"/>
+            </linearGradient>
+            <radialGradient id="gg-${uid}" cx="50%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="${p.accent}"/>
+              <stop offset="55%" stop-color="${p.glow}" stop-opacity="0.72"/>
+              <stop offset="100%" stop-color="${p.bg2}" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="gs-${uid}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#000" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#07080B" stop-opacity="0.9"/>
+            </linearGradient>
+          </defs>
+          <rect width="${w}" height="${h}" fill="url(#gb-${uid})"/>
+          ${motif}
+          <rect width="${w}" height="${h}" fill="url(#gs-${uid})"/>
+          ${titleBlock}
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // UNIFIED MEDIA CATALOG (Movies + Series with Seasons & Episodes, Zero Duplicates)
+    // =========================================================================
+    const CATALOG = [
+      {
+        id: 'dune2', kind: 'movie', art: 'dune', title: '沙丘 2', en: 'DUNE: PART TWO',
+        year: 2024, genre: '科幻 / 冒险', duration: '2 小时 46 分', rating: '8.6',
+        progress: 44, remain: '剩 1 小时 33 分', continueWatching: true,
+        desc: '保罗·厄崔迪与弗雷曼人携手，踏上向摧毁其家族的阴谋者复仇的征途，在命运与信仰之间做出抉择。',
+        cast: ['提莫西·查拉梅', '赞达亚', '丽贝卡·弗格森', '哈维尔·巴登', '丹尼斯·维伦纽瓦'],
+        versions: ['蓝光原盘 · 4K HDR (68 Mbps)', '轻量直连版 · 1080p (12 Mbps)'],
+        codec: 'HEVC Main 10 · Dolby Vision · TrueHD Atmos'
+      },
+      {
+        id: 'severance', kind: 'series', art: 'severance', title: '人生切割术', en: 'SEVERANCE',
+        year: 2025, genre: '科幻 / 惊悚', duration: '共 2 季', rating: '8.9',
+        progress: 35, remain: 'S2E04 · 剩 31 分', currentEp: 'S2E04', continueWatching: true, unwatched: 6,
+        desc: '卢蒙工业对员工实施记忆分离手术，工作记忆与生活记忆彻底割裂，直到一道裂缝打破了平静的地下办公区。',
+        cast: ['亚当·斯科特', '布丽特·洛薇尔', '约翰·特托罗', '扎克·切利', '本·斯蒂勒'],
+        codec: 'HEVC Main 10 · 28 Mbps · EAC3 Atmos',
+        seasons: {
+          '第 2 季': [
+            { code: 'S2E01', title: '你好，科贝尔女士', dur: '51 分钟', progress: 100, desc: '马克回到宏观数据精算部，发现熟悉的面孔已被陌生同事取代。' },
+            { code: 'S2E02', title: '再见，赛尔维格', dur: '47 分钟', progress: 100, desc: '外部世界的马克试图拼凑妹妹留下的线索，米尔奇克面临高压审问。' },
+            { code: 'S2E03', title: '谁活着？', dur: '53 分钟', progress: 100, desc: '团队深入探索出口走廊的真相，海莉的秘密逐渐浮出水面。' },
+            { code: 'S2E04', title: '冰雪荒原', dur: '49 分钟', progress: 35, current: true, desc: '一次前所未有的户外团建将四名员工带到冰封峡谷，真相逼近临界点。' },
+            { code: 'S2E05', title: '特洛伊木马', dur: '48 分钟', progress: 0, next: true, desc: '宏观数据精算部发现了一封来自楼层之外的加密备忘录。' }
+          ],
+          '第 1 季': [
+            { code: 'S1E01', title: '关于地狱的好消息', dur: '57 分钟', progress: 100, desc: '海莉在会议桌上醒来，失去了关于自己是谁的全部记忆。' },
+            { code: 'S1E02', title: '半循环', dur: '55 分钟', progress: 100, desc: '精算部为新同事举行欢迎仪式，彼得在外界秘密联系了马克。' },
+            { code: 'S1E09', title: '我们是谁', dur: '40 分钟', progress: 100, desc: '超时应急模式启动，四人的工作人格首次踏入现实世界。' }
+          ]
+        }
+      },
+      {
+        id: 'blossoms', kind: 'series', art: 'blossoms', title: '繁花', en: 'BLOSSOMS SHANGHAI',
+        year: 2023, genre: '年代 / 剧情', duration: '共 30 集', rating: '8.7',
+        progress: 65, remain: 'S1E12 · 剩 18 分', currentEp: 'S1E12', continueWatching: true, unwatched: 18,
+        desc: '九十年代初上海黄河路霓虹璀璨，青年阿宝在爷叔指点下闯荡外贸与股市，与玲子、汪小姐、李李交织时代浮沉。',
+        cast: ['胡歌', '马伊琍', '唐嫣', '辛芷蕾', '王家卫'],
+        codec: 'HEVC Main 10 · 24 Mbps · EAC3 5.1',
+        seasons: {
+          '第 1 季': [
+            { code: 'S1E11', title: '至真园开张', dur: '46 分钟', progress: 100, desc: '李李携至真园强势登陆黄河路，整条街的格局一夜改写。' },
+            { code: 'S1E12', title: '进贤路夜色', dur: '48 分钟', progress: 65, current: true, desc: '夜东京灯火微明，汪小姐与宝总在风波前夕做出各自的选择。' },
+            { code: 'S1E13', title: '外贸风云', dur: '45 分钟', progress: 0, next: true, desc: '三羊牌热卖之后，新的订单博弈悄然拉开序幕。' }
+          ]
+        }
+      },
+      {
+        id: 'oppenheimer', kind: 'movie', art: 'oppenheimer', title: '奥本海默', en: 'OPPENHEIMER',
+        year: 2023, genre: '传记 / 历史', duration: '3 小时 00 分', rating: '8.8',
+        progress: 84, remain: '剩 28 分钟', continueWatching: true,
+        desc: '物理学家罗伯特·奥本海默临危受命领导曼哈顿计划，在新墨西哥荒漠点亮改变人类命运的炽烈火光。',
+        cast: ['基里安·墨菲', '艾米莉·布朗特', '马特·达蒙', '小罗伯特·唐尼', '克里斯托弗·诺兰'],
+        versions: ['IMAX 原盘 · 4K HDR (62 Mbps)', '标准版 · 1080p (14 Mbps)'],
+        codec: 'HEVC Main 10 · HDR10 · DTS-HD 5.1'
+      },
+      {
+        id: 'arrival', kind: 'movie', art: 'arrival', title: '降临', en: 'ARRIVAL',
+        year: 2016, genre: '科幻 / 剧情', duration: '1 小时 56 分', rating: '8.0',
+        progress: 0, recentlyAdded: true,
+        desc: '十二艘巨型外星飞船降临地球各地，语言学家路易丝受邀破译七肢桶非线性的圆环语言，并看见了时间的全貌。',
+        cast: ['艾米·亚当斯', '杰瑞米·雷纳', '福里斯特·惠特克', '丹尼斯·维伦纽瓦'],
+        versions: ['蓝光原盘 · 4K HDR (48 Mbps)'],
+        codec: 'HEVC Main 10 · TrueHD 7.1'
+      },
+      {
+        id: 'threebody', kind: 'series', art: 'threebody', title: '三体', en: 'THREE-BODY',
+        year: 2023, genre: '硬科幻 / 悬疑', duration: '共 30 集', rating: '8.7',
+        progress: 0, recentlyAdded: true, unwatched: 12,
+        desc: '基础物理接连出现无法解释的异常，纳米科学家汪淼与刑警史强顺着神秘游戏与红岸往事步步逼近宇宙真相。',
+        cast: ['张鲁一', '于和伟', '陈瑾', '王子文', '林永健'],
+        codec: 'HEVC Main 10 · 18 Mbps · AAC 5.1',
+        seasons: {
+          '第 1 季': [
+            { code: 'S1E01', title: '科学边界', dur: '46 分钟', progress: 0, next: true, desc: '多名顶尖物理学家相继离世，汪淼受邀进入作战中心。' },
+            { code: 'S1E02', title: '幽灵倒计时', dur: '45 分钟', progress: 0, desc: '汪淼洗出的胶片上浮现出无法抹去的神秘数字。' }
+          ]
+        }
+      },
+      {
+        id: 'pastlives', kind: 'movie', art: 'pastlives', title: '过往人生', en: 'PAST LIVES',
+        year: 2023, genre: '爱情 / 剧情', duration: '1 小时 46 分', rating: '7.9',
+        progress: 100, recentlyAdded: true,
+        desc: '青梅竹马的诺拉与海圣因移民分别二十四年，在纽约街头短暂重逢，安静回望那些未曾走上的岔路。',
+        cast: ['格蕾塔·李', '刘台午', '约翰·马加罗', '席琳·宋'],
+        versions: ['蓝光原盘 · 1080p (28 Mbps)'],
+        codec: 'AVC · DTS-HD 5.1'
+      },
+      {
+        id: 'andor', kind: 'series', art: 'andor', title: '安多', en: 'ANDOR',
+        year: 2022, genre: '科幻 / 谍战', duration: '共 12 集', rating: '8.5',
+        progress: 0, recentlyAdded: true, unwatched: 5,
+        desc: '帝国高压统治下的暗流涌动，卡西安·安多从独行拾荒者一步步卷入反抗军黎明前夜的生死棋局。',
+        cast: ['迭戈·卢纳', '斯特兰·斯卡斯加德', '吉娜薇·欧瑞丽', '托尼·吉尔罗伊'],
+        codec: 'HEVC Main 10 · 26 Mbps · EAC3 Atmos',
+        seasons: {
+          '第 1 季': [
+            { code: 'S1E01', title: '卡萨', dur: '42 分钟', progress: 0, next: true, desc: '安多在莫拉纳一号星寻找失散多年的妹妹，意外引发追捕。' },
+            { code: 'S1E06', title: '风暴之眼', dur: '53 分钟', progress: 0, desc: '阿尔达尼行动进入最后倒计时，天空即将被陨石雨点亮。' }
+          ]
+        }
+      },
+      {
+        id: 'poorthings', kind: 'movie', art: 'poorthings', title: '可怜的东西', en: 'POOR THINGS',
+        year: 2023, genre: '奇幻 / 喜剧', duration: '2 小时 21 分', rating: '8.0',
+        progress: 0, recentlyAdded: true,
+        desc: '被怪才科学家复活的贝拉·巴克斯特对世界充满炽热好奇，踏上横跨里斯本、亚历山大与巴黎的自由冒险。',
+        cast: ['艾玛·斯通', '马克·鲁法洛', '威廉·达福', '欧格斯·兰斯莫斯'],
+        versions: ['蓝光原盘 · 4K HDR (44 Mbps)'],
+        codec: 'HEVC Main 10 · DTS-HD 5.1'
+      },
+      {
+        id: 'fall', kind: 'movie', art: 'fall', title: '坠落的审判', en: 'ANATOMY OF A FALL',
+        year: 2023, genre: '悬疑 / 剧情', duration: '2 小时 31 分', rating: '8.6',
+        progress: 0, recentlyAdded: true,
+        desc: '阿尔卑斯雪山木屋突发坠楼案，随着法庭对一段婚姻录音的逐层解剖，真相远比黑白更幽微。',
+        cast: ['桑德拉·惠勒', '斯万·阿劳德', '米洛·马查多·格拉纳', '茹斯汀·特里耶'],
+        versions: ['蓝光原盘 · 4K (39 Mbps)'],
+        codec: 'HEVC Main 10 · DTS-HD 5.1'
+      },
+      {
+        id: 'br2049', kind: 'movie', art: 'br2049', title: '银翼杀手 2049', en: 'BLADE RUNNER 2049',
+        year: 2017, genre: '赛博朋克 / 悬疑', duration: '2 小时 44 分', rating: '8.3',
+        progress: 100, recentlyAdded: true,
+        desc: '新一代银翼杀手 K 在雨雾弥漫的洛杉矶掘出尘封三十年的秘密，线索直指失踪已久的瑞克·戴克。',
+        cast: ['瑞恩·高斯林', '哈里森·福特', '安娜·德·阿玛斯', '丹尼斯·维伦纽瓦'],
+        versions: ['蓝光原盘 · 4K HDR10 (54 Mbps)'],
+        codec: 'HEVC Main 10 · DTS-HD MA 7.1'
+      },
+      {
+        id: 'interstellar', kind: 'movie', art: 'interstellar', title: '星际穿越', en: 'INTERSTELLAR',
+        year: 2014, genre: '硬科幻 / 太空', duration: '2 小时 49 分', rating: '9.4',
+        progress: 100, recentlyAdded: true,
+        desc: '前 NASA 飞行员库珀穿越土星旁的虫洞，在黑洞卡冈图雅边缘为人类与女儿寻找穿越维度的归途。',
+        cast: ['马修·麦康纳', '安妮·海瑟薇', '杰西卡·查斯坦', '克里斯托弗·诺兰'],
+        versions: ['IMAX 原盘 · 4K (71 Mbps)'],
+        codec: 'HEVC Main 10 · DTS-HD MA 5.1'
+      }
+    ];
+
+    const DATA = {
+      continueWatching: CATALOG.filter(x => x.continueWatching),
+      recentlyAdded: CATALOG.filter(x => x.recentlyAdded),
+      downloads: [
+        { id: 'dune2', art: 'dune', title: '沙丘 2 (1080p 离线版)', size: '8.4 GB', status: '已下载 · 随时离线播放' },
+        { id: 'severance', art: 'severance', title: '人生切割术 · 第 2 季 (E01–E05)', size: '6.2 GB', status: '已下载 · 含双语字幕' },
+        { id: 'arrival', art: 'arrival', title: '降临', size: '3.8 GB', status: '缓存中 76% · 42 MB/s' }
+      ]
+    };
+
+    // =========================================================================
+    // APP STATE & TRUE NAVIGATION STACK
+    // =========================================================================
+    const state = {
+      // Each stack entry: { route, detailId?, scrollTop? }
+      history: [{ route: 'home', scrollTop: 0 }],
+      histPos: 0,
+      stageIdx: 0,
+      sidebarCollapsed: false,
+      appearance: 'cinema',
+      movieFilter: '全部',
+      selectedSeason: null,
+      expandedEp: null,
+      selectedVersionIdx: 0,
+      selectMode: false,
+      selectedIds: new Set(),
+      watchedIds: new Set(['pastlives', 'br2049', 'interstellar']),
+      favIds: new Set(['dune2', 'severance']),
+      miniVisible: false,
+      miniPlaying: false,
+      miniProgress: 44,
+      miniItem: CATALOG[0],
+      ctxTarget: null,
+      brightScene: false
+    };
+
+    function currentEntry() { return state.history[state.histPos]; }
+    function findMedia(id) { return CATALOG.find(x => x.id === id); }
+
+    const NAV_GROUPS = {
+      primary: [
+        { id: 'home', label: '首页', icon: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>' }
+      ],
+      library: [
+        { id: 'movies', label: '电影', count: '428', icon: '<rect x="2" y="4" width="20" height="16" rx="2"/><line x1="7" y1="4" x2="7" y2="20"/><line x1="17" y1="4" x2="17" y2="20"/>' },
+        { id: 'shows', label: '剧集', count: '96', icon: '<rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/>' },
+        { id: 'collections', label: '合集', count: '18', icon: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>' }
+      ],
+      local: [
+        { id: 'downloads', label: '离线缓存', count: '3', icon: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>' }
+      ]
+    };
+
+    function setAmbientFromArt(artKey) {
+      const p = PALETTES[artKey] || PALETTES.dune;
+      document.getElementById('ambient-glow').style.background =
+        `radial-gradient(ellipse 75% 55% at 62% 8%, ${p.ambient}, transparent 72%)`;
+    }
+
+    function renderSidebar() {
+      const curRoute = currentEntry().route;
+      Object.entries(NAV_GROUPS).forEach(([group, items]) => {
+        document.getElementById(`nav-${group}`).innerHTML = items.map(item => {
+          const active = curRoute === item.id;
+          return `
+            <button onclick="navigate('${item.id}')"
+                    class="w-full px-2.5 py-2 rounded-[9px] flex items-center justify-between text-[13px] transition ${active ? 'font-semibold text-white bg-white/[0.11]' : 'text-white/60 hover:text-white/90 hover:bg-white/[0.05]'}">
+              <span class="flex items-center gap-2.5 min-w-0">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">${item.icon}</svg>
+                <span class="truncate">${item.label}</span>
+              </span>
+              ${item.count ? `<span class="text-[11px] tabular opacity-50">${item.count}</span>` : ''}
+            </button>
+          `;
+        }).join('');
+      });
+      document.getElementById('btn-back').disabled = state.histPos <= 0;
+      document.getElementById('btn-fwd').disabled = state.histPos >= state.history.length - 1;
+    }
+
+    function toggleSidebar() {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      const sb = document.getElementById('mac-sidebar');
+      sb.classList.toggle('hidden', state.sidebarCollapsed);
+    }
+
+    function pushEntry(entry) {
+      const main = document.getElementById('main-scroll');
+      if (state.history[state.histPos]) state.history[state.histPos].scrollTop = main.scrollTop;
+      state.history = state.history.slice(0, state.histPos + 1);
+      state.history.push({ ...entry, scrollTop: 0 });
+      state.histPos = state.history.length - 1;
+      renderAll(0);
+    }
+
+    function navigate(route) {
+      if (currentEntry().route === route && !currentEntry().detailId) return;
+      pushEntry({ route });
+    }
+
+    function openDetailPage(id) {
+      const item = findMedia(id);
+      if (!item) return;
+      state.selectedSeason = item.seasons ? Object.keys(item.seasons)[0] : null;
+      state.expandedEp = null;
+      state.selectedVersionIdx = 0;
+      pushEntry({ route: 'detail', detailId: id });
+    }
+
+    function navHistory(delta) {
+      const next = state.histPos + delta;
+      if (next >= 0 && next < state.history.length) {
+        state.history[state.histPos].scrollTop = document.getElementById('main-scroll').scrollTop;
+        state.histPos = next;
+        renderAll(state.history[next].scrollTop || 0);
+      }
+    }
+
+    function handleMainScroll(el) {
+      const bar = document.getElementById('top-toolbar');
+      const titleEl = document.getElementById('page-title');
+      const cur = currentEntry();
+      const hasFullBleedTop = cur.route === 'home' || cur.route === 'detail';
+      const scrolled = el.scrollTop > 28;
+      if (scrolled) {
+        bar.classList.remove('top-bar-clear');
+        bar.classList.add('top-bar-frosted');
+        titleEl.classList.remove('opacity-0');
+        titleEl.classList.add('opacity-100');
+      } else {
+        bar.classList.add('top-bar-clear');
+        bar.classList.remove('top-bar-frosted');
+        if (hasFullBleedTop) {
+          titleEl.classList.add('opacity-0');
+          titleEl.classList.remove('opacity-100');
+        } else {
+          titleEl.classList.remove('opacity-0');
+          titleEl.classList.add('opacity-100');
+        }
+      }
+    }
+
+    function renderAll(restoreScroll = 0) {
+      const cur = currentEntry();
+      const titleEl = document.getElementById('page-title');
+      const labels = { home: '首页', movies: '电影', shows: '剧集', collections: '合集', downloads: '离线缓存' };
+      if (cur.route === 'detail') {
+        const item = findMedia(cur.detailId);
+        titleEl.textContent = item ? item.title : '';
+        if (item) setAmbientFromArt(item.art);
+      } else {
+        titleEl.textContent = labels[cur.route] || 'Vesper';
+        if (cur.route === 'home') setAmbientFromArt(DATA.continueWatching[state.stageIdx].art);
+      }
+      renderSidebar();
+      const main = document.getElementById('main-scroll');
+      if (cur.route === 'home') main.innerHTML = renderHomeView();
+      else if (cur.route === 'detail') main.innerHTML = renderDetailPage(findMedia(cur.detailId));
+      else if (cur.route === 'downloads') main.innerHTML = renderDownloadsView();
+      else main.innerHTML = renderLibraryView(cur.route);
+
+      main.scrollTop = restoreScroll;
+      handleMainScroll(main);
+    }
+
+    // =========================================================================
+    // VIEW 1A: HOME — INTEGRATED "CINEMA STAGE × CONTINUE WATCHING" (ZERO DUPLICATES)
+    // =========================================================================
+    function renderHomeView() {
+      const active = DATA.continueWatching[state.stageIdx];
+      const isFav = state.favIds.has(active.id);
+
+      return `
+        <div class="space-y-9">
+          <!-- UNIFIED CINEMA STAGE + CONTINUE WATCHING FILMSTRIP -->
+          <section class="relative overflow-hidden">
+            <!-- Dynamic Stage Backdrop -->
+            <div class="relative h-[455px] sm:h-[470px] flex flex-col justify-between">
+              <div class="absolute inset-0 stage-fade">
+                ${createCinemaArtSVG(active.art, active.title, active.en, 'hero')}
+              </div>
+              <div class="absolute inset-0 bg-gradient-to-r from-[#090A0D]/95 via-[#090A0D]/55 to-transparent"></div>
+              <div class="absolute inset-0 bg-gradient-to-t from-[#090A0D] via-[#090A0D]/35 to-black/25"></div>
+
+              <!-- Upper Stage Editorial Content -->
+              <div class="relative z-10 px-6 sm:px-8 pt-20 max-w-xl space-y-3">
+                <div class="space-y-1">
+                  <div class="text-[11px] font-medium tracking-[0.22em] text-white/60 uppercase">${active.en}</div>
+                  <h1 class="text-3xl sm:text-[38px] leading-tight font-bold tracking-tight text-white">${active.title}</h1>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 text-xs text-white/75 tabular">
+                  <span class="text-white font-medium">${active.year}</span>
+                  <span class="opacity-35">·</span>
+                  <span>${active.genre}</span>
+                  <span class="opacity-35">·</span>
+                  <span>${active.remain}</span>
+                  <span class="opacity-35">·</span>
+                  <span>评分 ${active.rating}</span>
+                </div>
+
+                <p class="text-[13px] leading-relaxed text-white/70 line-clamp-2">${active.desc}</p>
+
+                <div class="flex flex-wrap items-center gap-2.5 pt-1.5">
+                  <button onclick="openPlayer(DATA.continueWatching[state.stageIdx])"
+                          class="h-10 px-5 rounded-full bg-white text-[#090A0D] font-semibold text-[13px] flex items-center gap-2 hover:bg-white/90 transition shadow-xl">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    <span>${active.currentEp ? `续播 ${active.currentEp}` : '继续观看'}</span>
+                  </button>
+                  <button onclick="openDetailPage('${active.id}')"
+                          class="h-10 px-4 rounded-full bg-white/[0.11] hover:bg-white/[0.18] text-white text-[13px] font-medium backdrop-blur-md transition">
+                    详情${active.kind === 'series' ? '与选集' : ''}
+                  </button>
+                  <button onclick="toggleFav('${active.id}')" title="收藏"
+                          class="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.18] backdrop-blur-md flex items-center justify-center transition text-white">
+                    ${isFav ? '♥' : '♡'}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Docked Continue Watching Filmstrip (Hover switches Stage Backdrop! Click body -> Detail, Click Play -> Resume) -->
+              <div class="relative z-10 px-6 sm:px-8 pb-2 space-y-2.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-white/70 tracking-wide">继续观看</span>
+                  <span class="text-[11px] text-white/40 hidden sm:inline">悬停切换舞台 · 点卡片进详情 · 点播放直达续播</span>
+                </div>
+
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  ${DATA.continueWatching.map((item, idx) => {
+                    const isCurrent = idx === state.stageIdx;
+                    return `
+                      <article tabindex="0"
+                               onmouseenter="setStage(${idx})"
+                               oncontextmenu="openCtx(event, '${item.id}')"
+                               onclick="openDetailPage('${item.id}')"
+                               class="cw-card group cursor-pointer focus:outline-none">
+                        <div class="aspect-video rounded-[12px] overflow-hidden relative cinema-card transition-all ${isCurrent ? 'ring-[1.5px] ring-white/75' : 'opacity-80 hover:opacity-100'}">
+                          ${createCinemaArtSVG(item.art, '', '', 'landscape')}
+
+                          <!-- Hover Play Button (Direct Resume) -->
+                          <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <button onclick="event.stopPropagation(); openPlayer(findMedia('${item.id}'))"
+                                    title="直接续播"
+                                    class="w-9 h-9 rounded-full bg-white/95 text-[#090A0D] flex items-center justify-center shadow-xl hover:scale-105 transition">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                            </button>
+                          </div>
+
+                          <!-- Luminous Pure-White Progress Track (Harmonizes with any film color grading) -->
+                          <div class="absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-black/85 to-transparent flex items-end p-2.5">
+                            <div class="w-full h-[3px] rounded-full bg-white/25 overflow-hidden">
+                              <div class="h-full rounded-full bg-white/95" style="width: ${item.progress}%;"></div>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="mt-2 px-0.5 flex items-baseline justify-between gap-2">
+                          <span class="text-[13px] font-medium truncate ${isCurrent ? 'text-white' : 'text-white/75'}">${item.title}</span>
+                          <span class="text-[11px] tabular text-white/45 shrink-0">${item.remain}</span>
+                        </div>
+                      </article>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- RECENTLY ADDED SHELF (Zero Duplicates, Ultra-Clean Posters) -->
+          <section class="px-6 sm:px-8 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[17px] font-semibold tracking-tight text-white/95">最近添加</h3>
+              <div class="flex items-center gap-1.5">
+                <button onclick="scrollShelf('recent-shelf', -380)" class="w-7 h-7 rounded-full flex items-center justify-center transition tonal-surface text-white/80">‹</button>
+                <button onclick="scrollShelf('recent-shelf', 380)" class="w-7 h-7 rounded-full flex items-center justify-center transition tonal-surface text-white/80">›</button>
+                <button onclick="navigate('movies')" class="ml-1.5 text-xs text-white/55 hover:text-white transition">全部 ›</button>
+              </div>
+            </div>
+            <div class="relative">
+              <div id="recent-shelf" class="flex gap-4 overflow-x-auto no-scrollbar scroll-smooth pb-2 pr-10">
+                ${DATA.recentlyAdded.map(item => renderPosterCard(item)).join('')}
+              </div>
+              <div class="pointer-events-none absolute top-0 right-0 bottom-2 w-14" style="background: linear-gradient(to left, var(--win-bg), transparent);"></div>
+            </div>
+          </section>
+
+          <!-- CURATED SECOND SHELF (Tests Scroll-Aware Frosted Toolbar!) -->
+          <section class="px-6 sm:px-8 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-[17px] font-semibold tracking-tight text-white/95">高分影迷私藏</h3>
+              <button onclick="navigate('collections')" class="text-xs text-white/55 hover:text-white transition">查看合集 ›</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
+              ${[...CATALOG].sort((a,b) => parseFloat(b.rating) - parseFloat(a.rating)).slice(0, 6).map(item => renderPosterCard(item, true)).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderPosterCard(item, gridMode = false) {
+      const isSelected = state.selectedIds.has(item.id);
+      const isWatched = state.watchedIds.has(item.id);
+      const widthCls = gridMode ? 'w-full' : 'w-[146px] sm:w-[158px] shrink-0';
+
+      return `
+        <article tabindex="0"
+                 oncontextmenu="openCtx(event, '${item.id}')"
+                 onclick="handleCardClick(event, '${item.id}')"
+                 class="poster-card ${widthCls} group cursor-pointer focus:outline-none">
+          <div class="aspect-[2/3] rounded-[12px] overflow-hidden relative cinema-card"
+               style="${state.selectMode && isSelected ? 'box-shadow: 0 0 0 2px #FFFFFF, 0 14px 32px rgba(0,0,0,0.55);' : ''}">
+            ${createCinemaArtSVG(item.art, item.title, item.en, 'poster')}
+
+            <!-- Restrained Achromatic State Badges (Zero green/blue stickers) -->
+            ${state.selectMode ? `
+              <span class="absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold transition ${isSelected ? 'bg-white text-[#090A0D]' : 'bg-black/50 border border-white/40 text-transparent'}">✓</span>
+            ` : isWatched ? `
+              <span class="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-black/55 backdrop-blur-md text-white/90 flex items-center justify-center text-[10px]" title="已观看">✓</span>
+            ` : item.unwatched ? `
+              <span class="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white/90 text-[10px] font-medium tabular">${item.unwatched}</span>
+            ` : ''}
+
+            <!-- Pure Cinema Hover Overlay (Zero tutorial text, zero codec strings) -->
+            ${!state.selectMode ? `
+              <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2.5">
+                <div class="flex justify-end">
+                  <button onclick="event.stopPropagation(); openCtx(event, '${item.id}')"
+                          class="w-7 h-7 rounded-full bg-black/55 hover:bg-black/85 backdrop-blur-md text-white/90 flex items-center justify-center text-xs">•••</button>
+                </div>
+                <button onclick="event.stopPropagation(); openPlayer(findMedia('${item.id}'))"
+                        class="w-10 h-10 mx-auto rounded-full bg-white/95 text-[#090A0D] flex items-center justify-center shadow-2xl hover:scale-105 transition">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                </button>
+                <div class="h-4"></div>
+              </div>
+            ` : (isSelected ? `<div class="absolute inset-0 bg-white/10 pointer-events-none"></div>` : '')}
+          </div>
+
+          <div class="mt-2 px-0.5">
+            <div class="text-[13px] font-medium truncate text-white/90 leading-snug">${item.title}</div>
+            <div class="text-[11px] tabular text-white/45 truncate">${item.year} · ${item.kind === 'series' ? '剧集' : '电影'}</div>
+          </div>
+        </article>
+      `;
+    }
+
+    // =========================================================================
+    // VIEW 1B: FULL-BLEED DETAIL PAGE IN NAVIGATION STACK (MOVIE + SERIES!)
+    // =========================================================================
+    function renderDetailPage(item) {
+      if (!item) return '';
+      const isFav = state.favIds.has(item.id);
+      const isWatched = state.watchedIds.has(item.id);
+      const isSeries = item.kind === 'series' && item.seasons;
+      const seasonNames = isSeries ? Object.keys(item.seasons) : [];
+      const curSeason = isSeries ? (state.selectedSeason || seasonNames[0]) : null;
+      const episodes = isSeries ? item.seasons[curSeason] : [];
+      const related = CATALOG.filter(x => x.id !== item.id).slice(0, 6);
+
+      return `
+        <div class="space-y-8 pb-8">
+          <!-- Full-Bleed Cinematic Header -->
+          <section class="relative ${isSeries ? 'h-[310px]' : 'h-[365px]'} overflow-hidden">
+            <div class="absolute inset-0">${createCinemaArtSVG(item.art, '', '', 'hero')}</div>
+            <div class="absolute inset-0 bg-gradient-to-r from-[#090A0D]/95 via-[#090A0D]/60 to-transparent"></div>
+            <div class="absolute inset-0 bg-gradient-to-t from-[#090A0D] via-[#090A0D]/30 to-black/25"></div>
+
+            <div class="relative z-10 h-full px-6 sm:px-8 pt-16 pb-6 flex flex-col justify-end max-w-2xl space-y-3">
+              <div class="space-y-0.5">
+                <div class="text-[11px] font-medium tracking-[0.22em] text-white/55 uppercase">${item.en}</div>
+                <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-white">${item.title}</h1>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 text-xs text-white/75 tabular">
+                <span class="text-white font-medium">${item.year}</span>
+                <span class="opacity-35">·</span>
+                <span>${item.genre}</span>
+                <span class="opacity-35">·</span>
+                <span>${item.duration}</span>
+                <span class="opacity-35">·</span>
+                <span>评分 ${item.rating}</span>
+              </div>
+
+              <p class="text-[13px] leading-relaxed text-white/75 max-w-xl">${item.desc}</p>
+
+              <!-- Primary & Secondary Actions -->
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button onclick="openPlayer(findMedia('${item.id}'))"
+                        class="h-10 px-5 rounded-full bg-white text-[#090A0D] font-semibold text-[13px] flex items-center gap-2 hover:bg-white/90 transition shadow-xl">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>${item.progress > 0 && item.progress < 100 ? (item.currentEp ? `继续观看 ${item.currentEp}` : `继续观看 (${item.progress}%)`) : (isWatched ? '重新播放' : '立即播放')}</span>
+                </button>
+                <button onclick="toggleFav('${item.id}')" class="h-10 px-4 rounded-full bg-white/[0.10] hover:bg-white/[0.18] backdrop-blur-md text-xs font-medium text-white transition">
+                  ${isFav ? '♥ 已收藏' : '♡ 收藏'}
+                </button>
+                <button onclick="showToast('已加入 MacBook 离线缓存队列')" class="h-10 px-4 rounded-full bg-white/[0.10] hover:bg-white/[0.18] backdrop-blur-md text-xs font-medium text-white transition">
+                  ↓ 离线缓存
+                </button>
+                <button onclick="toggleWatched('${item.id}')" class="h-10 px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.16] backdrop-blur-md text-xs text-white/80 transition">
+                  ${isWatched ? '✓ 已观看' : '标为已看'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div class="px-6 sm:px-8 space-y-8">
+            <!-- SERIES ONLY: Season Switcher + Episode List (Click body -> expand synopsis, Click Play -> play episode!) -->
+            ${isSeries ? `
+              <section class="space-y-4">
+                <div class="flex items-center justify-between flex-wrap gap-3">
+                  <div class="flex items-center gap-1.5">
+                    ${seasonNames.map(s => `
+                      <button onclick="state.selectedSeason='${s}'; renderAll(document.getElementById('main-scroll').scrollTop)"
+                              class="px-4 py-1.5 rounded-full text-xs font-medium transition ${s === curSeason ? 'bg-white text-[#090A0D]' : 'bg-white/[0.07] text-white/70 hover:bg-white/[0.12]'}">
+                        ${s}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <span class="text-xs text-white/45">${episodes.length} 集 · 点击单集展开简介，点击右侧播放</span>
+                </div>
+
+                <div class="space-y-2">
+                  ${episodes.map(ep => {
+                    const expanded = state.expandedEp === ep.code;
+                    return `
+                      <div onclick="state.expandedEp = (state.expandedEp==='${ep.code}' ? null : '${ep.code}'); renderAll(document.getElementById('main-scroll').scrollTop)"
+                           class="rounded-[14px] p-3 flex items-center gap-4 cursor-pointer transition ${ep.current ? 'bg-white/[0.09] ring-1 ring-white/20' : 'bg-white/[0.035] hover:bg-white/[0.07]'}">
+                        <!-- 16:9 Episode Still (128x72) -->
+                        <div class="w-32 aspect-video rounded-[9px] overflow-hidden relative shrink-0 bg-[#13141A]">
+                          ${createCinemaArtSVG(item.art, '', '', 'landscape')}
+                          ${ep.progress > 0 ? `
+                            <div class="absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-black/85 to-transparent flex items-end p-1.5">
+                              <div class="w-full h-[2.5px] rounded-full bg-white/25 overflow-hidden">
+                                <div class="h-full bg-white rounded-full" style="width: ${ep.progress}%;"></div>
+                              </div>
+                            </div>
+                          ` : ''}
+                        </div>
+
+                        <!-- Episode Info -->
+                        <div class="flex-1 min-w-0 space-y-1">
+                          <div class="flex items-center gap-2">
+                            <span class="text-[11px] font-mono text-white/50">${ep.code}</span>
+                            <span class="text-[14px] font-medium text-white truncate">${ep.title}</span>
+                            ${ep.current ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white/15 text-white">正在观看</span>` : ''}
+                            ${ep.next ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.08] text-white/75">下一集</span>` : ''}
+                          </div>
+                          <p class="text-xs text-white/60 ${expanded ? '' : 'line-clamp-1'} leading-relaxed">${ep.desc}</p>
+                        </div>
+
+                        <!-- Duration + Independent Play Button -->
+                        <div class="flex items-center gap-3 shrink-0">
+                          <span class="text-[11px] tabular text-white/45 hidden sm:inline">${ep.dur}</span>
+                          <button onclick="event.stopPropagation(); openPlayer({ ...findMedia('${item.id}'), title: '${item.title} · ${ep.code} ${ep.title}' })"
+                                  title="播放本集"
+                                  class="w-9 h-9 rounded-full bg-white/[0.10] hover:bg-white hover:text-[#090A0D] text-white flex items-center justify-center transition">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            ` : `
+              <!-- MOVIE ONLY: Clean Version & Track Bar (No loud badges, progressive disclosure) -->
+              <section class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="rounded-[16px] p-4 bg-white/[0.035] space-y-2.5">
+                  <div class="text-xs font-medium text-white/55">版本与片源</div>
+                  <div class="flex flex-wrap gap-2">
+                    ${(item.versions || ['原画直连版本']).map((v, idx) => `
+                      <button onclick="state.selectedVersionIdx=${idx}; renderAll(document.getElementById('main-scroll').scrollTop)"
+                              class="px-3 py-1.5 rounded-full text-xs transition ${state.selectedVersionIdx===idx ? 'bg-white text-[#090A0D] font-semibold' : 'bg-white/[0.06] text-white/75 hover:bg-white/[0.12]'}">
+                        ${v}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="rounded-[16px] p-4 bg-white/[0.035] space-y-2">
+                  <div class="text-xs font-medium text-white/55">默认音轨与字幕</div>
+                  <div class="text-xs text-white/80">英语原声 · 简英双语特效字幕</div>
+                  <div class="text-[11px] text-white/40 tabular">文件规格：${item.codec}</div>
+                </div>
+              </section>
+            `}
+
+            <!-- CAST & CREW HORIZONTAL ROW -->
+            <section class="space-y-3">
+              <h3 class="text-[15px] font-semibold text-white/90">演职员</h3>
+              <div class="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
+                ${(item.cast || []).map(name => `
+                  <div class="w-24 shrink-0 flex flex-col items-center text-center gap-2">
+                    <div class="w-16 h-16 rounded-full bg-white/[0.08] flex items-center justify-center text-sm font-semibold text-white/80" style="box-shadow: var(--win-specular);">
+                      ${name.slice(0, 1)}
+                    </div>
+                    <span class="text-xs text-white/75 truncate w-full">${name}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- RELATED RECOMMENDATIONS (Pushes deeper into real history stack!) -->
+            <section class="space-y-3">
+              <h3 class="text-[15px] font-semibold text-white/90">你可能也喜欢</h3>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+                ${related.map(r => renderPosterCard(r, true)).join('')}
+              </div>
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VIEW 1C: LIBRARY & DOWNLOADS
+    // =========================================================================
+    function renderLibraryView(route) {
+      const filters = ['全部', '未观看', '科幻', '剧情', '悬疑'];
+      let items = [...CATALOG];
+      if (route === 'movies') items = items.filter(x => x.kind === 'movie');
+      if (route === 'shows') items = items.filter(x => x.kind === 'series');
+      if (state.movieFilter === '未观看') items = items.filter(x => !state.watchedIds.has(x.id));
+      else if (state.movieFilter !== '全部') items = items.filter(x => x.genre.includes(state.movieFilter));
+
+      return `
+        <div class="px-6 sm:px-8 pt-[72px] pb-6 space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${filters.map(f => `
+                <button onclick="state.movieFilter='${f}'; renderAll(0)"
+                        class="px-3.5 py-1.5 rounded-full text-xs font-medium transition ${state.movieFilter===f ? 'bg-white text-[#090A0D]' : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.11]'}">
+                  ${f}
+                </button>
+              `).join('')}
+            </div>
+            <span class="text-xs text-white/45 tabular">共 ${items.length} 部 · 按入库时间</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-5">
+            ${items.map(item => renderPosterCard(item, true)).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDownloadsView() {
+      return `
+        <div class="px-6 sm:px-8 pt-[72px] pb-6 space-y-5 max-w-4xl">
+          <div class="rounded-[18px] p-5 cinema-card flex flex-wrap items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="text-sm font-semibold">MacBook 离线片库</div>
+              <div class="text-xs text-white/55">已缓存 18.4 GB / 上限 ${settingsState.cacheLimit} GB · 飞行与高铁断网可直接播放</div>
+            </div>
+            <div class="w-48 space-y-1.5">
+              <div class="h-1.5 rounded-full bg-white/15 overflow-hidden"><div class="h-full bg-white rounded-full" style="width: 29%;"></div></div>
+              <div class="text-[11px] text-right tabular text-white/45">29% 已用</div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            ${DATA.downloads.map(d => `
+              <div class="rounded-[16px] p-3.5 cinema-card flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <div class="w-16 aspect-video rounded-[9px] overflow-hidden shrink-0">${createCinemaArtSVG(d.art, '', '', 'landscape')}</div>
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium truncate">${d.title}</div>
+                    <div class="text-xs tabular text-white/50">${d.size} · ${d.status}</div>
+                  </div>
+                </div>
+                <button onclick="openPlayer(findMedia('${d.id}'))" class="px-4 py-1.5 rounded-full text-xs font-medium bg-white/10 hover:bg-white hover:text-[#090A0D] transition shrink-0">▶ 播放</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // INTERACTIONS: STAGE, MULTI-SELECT, PLAYER, SETTINGS, SEARCH
+    // =========================================================================
+    function setStage(idx) {
+      if (state.stageIdx === idx) return;
+      state.stageIdx = idx;
+      setAmbientFromArt(DATA.continueWatching[idx].art);
+      renderAll(document.getElementById('main-scroll').scrollTop);
+    }
+
+    function scrollShelf(id, dx) { document.getElementById(id)?.scrollBy({ left: dx, behavior: 'smooth' }); }
+
+    function handleCardClick(e, id) {
+      if (e.metaKey || e.ctrlKey) {
+        if (!state.selectMode) {
+          state.selectMode = true;
+          state.selectedIds = new Set([id]);
+        } else {
+          toggleCardSelect(id);
+          return;
+        }
+        syncFloatingBars();
+        renderAll(document.getElementById('main-scroll').scrollTop);
+        return;
+      }
+      if (state.selectMode) toggleCardSelect(id);
+      else openDetailPage(id);
+    }
+
+    function toggleCardSelect(id) {
+      if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+      else state.selectedIds.add(id);
+      if (state.selectedIds.size === 0) { exitSelectMode(); return; }
+      syncFloatingBars();
+      renderAll(document.getElementById('main-scroll').scrollTop);
+    }
+
+    function exitSelectMode() {
+      state.selectMode = false;
+      state.selectedIds.clear();
+      syncFloatingBars();
+      renderAll(document.getElementById('main-scroll').scrollTop);
+    }
+
+    function batchMarkWatched() {
+      state.selectedIds.forEach(id => state.watchedIds.add(id));
+      showToast(`已将 ${state.selectedIds.size} 项标为已观看`);
+      exitSelectMode();
+    }
+
+    function syncFloatingBars() {
+      const batch = document.getElementById('batch-bar');
+      const mini = document.getElementById('mini-player');
+      if (state.selectMode) {
+        batch.classList.remove('hidden');
+        mini.classList.add('hidden');
+        document.getElementById('batch-count').textContent = `已选 ${state.selectedIds.size} 项`;
+      } else {
+        batch.classList.add('hidden');
+        mini.classList.toggle('hidden', !state.miniVisible);
+      }
+    }
+
+    function toggleFav(id) {
+      if (state.favIds.has(id)) { state.favIds.delete(id); showToast('已取消收藏'); }
+      else { state.favIds.add(id); showToast('已加入收藏'); }
+      renderAll(document.getElementById('main-scroll').scrollTop);
+    }
+
+    function toggleWatched(id) {
+      if (state.watchedIds.has(id)) { state.watchedIds.delete(id); showToast('已标记为未观看'); }
+      else { state.watchedIds.add(id); showToast('已标记为已观看'); }
+      renderAll(document.getElementById('main-scroll').scrollTop);
+    }
+
+    function toggleServerPopover() { document.getElementById('server-popover').classList.toggle('hidden'); }
+
+    function openCtx(e, id) {
+      e.preventDefault();
+      state.ctxTarget = findMedia(id);
+      const menu = document.getElementById('context-menu');
+      menu.style.left = Math.min(e.clientX, window.innerWidth - 205) + 'px';
+      menu.style.top = Math.min(e.clientY, window.innerHeight - 210) + 'px';
+      menu.classList.remove('hidden');
+    }
+    document.addEventListener('click', () => document.getElementById('context-menu').classList.add('hidden'));
+
+    function ctxAction(act) {
+      const item = state.ctxTarget;
+      if (!item) return;
+      if (act === 'play') openPlayer(item);
+      else if (act === 'detail') openDetailPage(item.id);
+      else if (act === 'watched') toggleWatched(item.id);
+      else if (act === 'favorite') toggleFav(item.id);
+      else if (act === 'download') showToast(`已将「${item.title}」加入离线缓存`);
+      else if (act === 'select') {
+        state.selectMode = true;
+        state.selectedIds = new Set([item.id]);
+        syncFloatingBars();
+        renderAll(document.getElementById('main-scroll').scrollTop);
+      }
+    }
+
+    // Player & On-Demand Mini-Player
+    function openPlayer(item) {
+      if (item) {
+        state.miniItem = item;
+        document.getElementById('mini-title').textContent = item.title;
+        document.getElementById('mini-sub').textContent = item.remain || item.duration || '';
+        document.getElementById('mini-thumb').innerHTML = createCinemaArtSVG(item.art, '', '', 'landscape');
+        document.getElementById('player-title').textContent = item.title;
+        document.getElementById('player-meta').textContent = `${item.year || 2024} · ${item.genre || '影片'}`;
+        document.getElementById('player-backdrop').innerHTML = createCinemaArtSVG(item.art, '', '', 'hero');
+        document.getElementById('finale-thumb').innerHTML = createCinemaArtSVG('severance', '', '', 'landscape');
+      }
+      document.getElementById('player-finale').classList.add('hidden');
+      document.getElementById('player-modal').classList.remove('hidden');
+    }
+
+    function minimizePlayer() {
+      document.getElementById('player-modal').classList.add('hidden');
+      state.miniVisible = true;
+      syncFloatingBars();
+    }
+
+    function closePlayerCompletely() {
+      document.getElementById('player-modal').classList.add('hidden');
+      state.miniVisible = false;
+      syncFloatingBars();
+    }
+
+    function dismissMiniPlayer() {
+      state.miniVisible = false;
+      syncFloatingBars();
+    }
+
+    function toggleBrightScene(btn) {
+      state.brightScene = !state.brightScene;
+      document.getElementById('player-bright-layer').classList.toggle('hidden', !state.brightScene);
+      btn.textContent = state.brightScene ? '恢复暗场' : '亮场对比';
+    }
+
+    function toggleFinaleOverlay() { document.getElementById('player-finale').classList.toggle('hidden'); }
+    function togglePlayerStats() { document.getElementById('player-hud').classList.toggle('hidden'); }
+
+    let playerPlaying = true;
+    function togglePlayerPlay() {
+      playerPlaying = !playerPlaying;
+      document.getElementById('player-play-btn').innerHTML = playerPlaying
+        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
+        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    }
+    function toggleMiniPlay() {
+      state.miniPlaying = !state.miniPlaying;
+      document.getElementById('mini-play-btn').innerHTML = state.miniPlaying
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    }
+    function seekMini(d) {
+      state.miniProgress = Math.max(2, Math.min(98, state.miniProgress + (d > 0 ? 4 : -4)));
+      document.getElementById('mini-progress').style.width = state.miniProgress + '%';
+    }
+    function toggleOsdMenu(id) {
+      ['osd-audio-menu', 'osd-sub-menu'].forEach(m => {
+        const el = document.getElementById(m);
+        if (m === id) el.classList.toggle('hidden'); else el.classList.add('hidden');
+      });
+    }
+    function selectOsdAudio(btn, label) {
+      btn.parentElement.querySelectorAll('button').forEach(b => { b.classList.remove('bg-white/[0.12]'); b.classList.add('text-white/70'); b.lastElementChild.textContent = ''; });
+      btn.classList.add('bg-white/[0.12]'); btn.classList.remove('text-white/70'); btn.lastElementChild.textContent = '✓';
+      document.getElementById('osd-audio-label').textContent = label;
+      document.getElementById('osd-audio-menu').classList.add('hidden');
+    }
+    function selectOsdSub(btn, label) {
+      btn.parentElement.querySelectorAll('button').forEach(b => { b.classList.remove('bg-white/[0.12]'); b.classList.add('text-white/70'); b.lastElementChild.textContent = ''; });
+      btn.classList.add('bg-white/[0.12]'); btn.classList.remove('text-white/70'); btn.lastElementChild.textContent = '✓';
+      document.getElementById('osd-sub-label').textContent = label;
+      document.getElementById('osd-sub-menu').classList.add('hidden');
+    }
+    const SPEEDS = ['1.0×', '1.25×', '1.5×', '2.0×']; let speedIdx = 0;
+    function cycleSpeed(btn) { speedIdx = (speedIdx + 1) % SPEEDS.length; btn.textContent = SPEEDS[speedIdx]; }
+
+    // Spotlight Search (⌘K)
+    function openCommandSearch() {
+      document.getElementById('cmd-modal').classList.remove('hidden');
+      const inp = document.getElementById('cmd-input'); inp.value = '';
+      renderCommandResults(''); setTimeout(() => inp.focus(), 40);
+    }
+    function closeCommandSearch() { document.getElementById('cmd-modal').classList.add('hidden'); }
+    function renderCommandResults(q) {
+      const norm = q.trim().toLowerCase();
+      const hits = CATALOG.filter(i => !norm || i.title.toLowerCase().includes(norm) || i.en.toLowerCase().includes(norm) || i.genre.toLowerCase().includes(norm) || (i.cast||[]).some(c => c.toLowerCase().includes(norm)));
+      document.getElementById('cmd-results').innerHTML = hits.slice(0, 7).map(i => `
+        <button onclick="closeCommandSearch(); openDetailPage('${i.id}')"
+                class="w-full px-3 py-2 rounded-[11px] hover:bg-white/10 flex items-center justify-between text-left transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-11 rounded-[6px] overflow-hidden shrink-0">${createCinemaArtSVG(i.art, '', '', 'poster')}</div>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold truncate">${i.title} <span class="text-white/40 font-normal">${i.en}</span></div>
+              <div class="text-[11px] text-white/55">${i.year} · ${i.genre} · 评分 ${i.rating}</div>
+            </div>
+          </div>
+          <span class="text-[11px] text-white/45 shrink-0">${i.kind === 'series' ? '剧集' : '电影'}</span>
+        </button>
+      `).join('') || `<div class="p-6 text-center text-xs text-white/45">未找到匹配「${q}」的内容</div>`;
+    }
+
+    // Settings Window (⌘,)
+    const settingsState = { tab: 'general', hwDecode: true, hdrPassthrough: true, skipIntro: true, autoNext: true, subSize: '标准', cacheLimit: 64 };
+    const SETTINGS_TABS = [
+      { id: 'general', label: '常规', icon: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
+      { id: 'servers', label: '服务器', icon: '<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><circle cx="6" cy="6.5" r="1" fill="currentColor"/><circle cx="6" cy="17.5" r="1" fill="currentColor"/>' },
+      { id: 'playback', label: '播放', icon: '<polygon points="6 4 20 12 6 20 6 4"/>' },
+      { id: 'subtitles', label: '字幕', icon: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M7 15h4M13 15h4M7 11h10"/>' }
+    ];
+    function openSettings(tab) { if (tab) settingsState.tab = tab; document.getElementById('settings-modal').classList.remove('hidden'); renderSettings(); }
+    function closeSettings() { document.getElementById('settings-modal').classList.add('hidden'); }
+    function toggleAppearance() {
+      state.appearance = state.appearance === 'cinema' ? 'vibrancy' : 'cinema';
+      document.getElementById('app-window').setAttribute('data-appearance', state.appearance);
+    }
+    function macSwitch(key) {
+      const on = settingsState[key];
+      return `<button onclick="settingsState['${key}']=!settingsState['${key}']; renderSettings()" class="w-9 h-5 rounded-full p-0.5 transition-colors ${on ? 'bg-white' : 'bg-white/15'}"><div class="w-4 h-4 rounded-full ${on ? 'bg-[#090A0D] translate-x-4' : 'bg-white translate-x-0'} shadow transition-transform"></div></button>`;
+    }
+    function renderSettings() {
+      document.getElementById('settings-tabs').innerHTML = SETTINGS_TABS.map(t => `
+        <button onclick="settingsState.tab='${t.id}'; renderSettings()" class="py-2 rounded-[12px] flex flex-col items-center gap-1 text-[11px] font-medium transition ${settingsState.tab===t.id ? 'bg-white/[0.12] text-white' : 'text-white/50 hover:bg-white/[0.05] hover:text-white/85'}">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${t.icon}</svg><span>${t.label}</span>
+        </button>`).join('');
+      const body = document.getElementById('settings-body');
+      if (settingsState.tab === 'general') {
+        body.innerHTML = `<div class="rounded-[14px] bg-white/[0.04] divide-y divide-white/[0.06]">
+          <div class="p-3.5 flex items-center justify-between"><div><div class="font-medium">窗口材质</div><div class="text-[11px] text-white/45">影院深黑或跟随系统磨砂透视</div></div><button onclick="toggleAppearance(); renderSettings()" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-[11px]">${state.appearance==='cinema'?'影院深黑':'macOS 透视'}</button></div>
+          <div class="p-3.5 flex items-center justify-between"><div><div class="font-medium">离线缓存上限</div><div class="text-[11px] text-white/45">当前已用 18.4 GB / ${settingsState.cacheLimit} GB</div></div><div class="flex gap-1.5">${[32,64,128].map(g=>`<button onclick="settingsState.cacheLimit=${g}; renderSettings()" class="px-2.5 py-1 rounded-full text-[11px] ${settingsState.cacheLimit===g?'bg-white text-[#090A0D] font-semibold':'bg-white/[0.07] text-white/75'}">${g}G</button>`).join('')}</div></div>
+        </div>`;
+      } else if (settingsState.tab === 'servers') {
+        body.innerHTML = `<div class="rounded-[14px] bg-white/[0.04] p-3.5 space-y-2">
+          <div class="p-2.5 rounded-[10px] bg-white/[0.08] flex justify-between items-center"><div><div class="font-medium">Demo Server</div><div class="text-[11px] text-white/50">192.0.2.10 · 内网直连 (4ms)</div></div><span class="text-emerald-400 text-[11px]">● 在线</span></div>
+          <div class="p-2.5 rounded-[10px] bg-white/[0.03] flex justify-between items-center"><div><div class="font-medium">CloudRelay</div><div class="text-[11px] text-white/45">远程备用 · 自动带宽适配</div></div><button onclick="showToast('远程节点测速正常：42ms')" class="px-2.5 py-1 rounded-full bg-white/10 text-[11px]">测速</button></div>
+        </div>`;
+      } else if (settingsState.tab === 'playback') {
+        body.innerHTML = `<div class="rounded-[14px] bg-white/[0.04] divide-y divide-white/[0.06]">
+          <div class="p-3.5 flex justify-between items-center"><div><div class="font-medium">Apple Silicon 硬件解码</div><div class="text-[11px] text-white/45">使用 VideoToolbox 降低发热与耗电</div></div>${macSwitch('hwDecode')}</div>
+          <div class="p-3.5 flex justify-between items-center"><div><div class="font-medium">HDR / 杜比视界直出</div><div class="text-[11px] text-white/45">适配 Liquid Retina XDR 高动态范围</div></div>${macSwitch('hdrPassthrough')}</div>
+          <div class="p-3.5 flex justify-between items-center"><div><div class="font-medium">自动跳过片头片尾</div><div class="text-[11px] text-white/45">识别章节标记自动跳过</div></div>${macSwitch('skipIntro')}</div>
+          <div class="p-3.5 flex justify-between items-center"><div><div class="font-medium">剧集自动连播下一集</div><div class="text-[11px] text-white/45">播完后提供终幕卡片衔接</div></div>${macSwitch('autoNext')}</div>
+        </div>`;
+      } else {
+        const sz = settingsState.subSize === '小' ? 'text-xs' : (settingsState.subSize === '大' ? 'text-base' : 'text-sm');
+        body.innerHTML = `<div class="rounded-[14px] bg-gradient-to-b from-[#1D202B] to-[#0B0C10] h-28 flex flex-col justify-end items-center pb-4 px-4"><div class="${sz} font-medium text-white text-center drop-shadow">愿你的刀锋折断。<div class="text-[11px] text-white/75 font-normal mt-0.5">May thy knife chip and shatter.</div></div></div>
+        <div class="rounded-[14px] bg-white/[0.04] divide-y divide-white/[0.06]">
+          <div class="p-3.5 flex justify-between items-center"><div><div class="font-medium">字幕字号</div></div><div class="flex gap-1.5">${['小','标准','大'].map(s=>`<button onclick="settingsState.subSize='${s}'; renderSettings()" class="px-3 py-1 rounded-full text-[11px] ${settingsState.subSize===s?'bg-white text-[#090A0D] font-semibold':'bg-white/[0.07] text-white/75'}">${s}</button>`).join('')}</div></div>
+          <div class="p-3.5 flex justify-between items-center text-[11px] text-white/55"><span>快捷键</span><span class="font-mono">空格 播放 · ←/→ 步进 · ⌃⌘S 侧栏 · ⌘I 统计</span></div>
+        </div>`;
+      }
+    }
+
+    // Global Shortcuts
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCommandSearch(); }
+      else if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); }
+      else if (e.ctrlKey && e.metaKey && e.key.toLowerCase() === 's') { e.preventDefault(); toggleSidebar(); }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'i' && !document.getElementById('player-modal').classList.contains('hidden')) { e.preventDefault(); togglePlayerStats(); }
+      else if (e.key === 'Escape') { closeCommandSearch(); closeSettings(); if (!document.getElementById('player-modal').classList.contains('hidden')) minimizePlayer(); }
+    });
+
+    function switchTopMode(mode) {
+      const isApp = mode === 'app';
+      document.getElementById('view-app').classList.toggle('hidden', !isApp);
+      document.getElementById('view-spec').classList.toggle('hidden', isApp);
+      document.getElementById('mode-app').className = isApp ? 'px-3 py-1.5 rounded-lg font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]' : 'px-3 py-1.5 rounded-lg font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      document.getElementById('mode-spec').className = !isApp ? 'px-3 py-1.5 rounded-lg font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]' : 'px-3 py-1.5 rounded-lg font-medium transition text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('app-toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0', 'translate-y-2'), 2400);
+    }
+
+    // Init
+    [1,2,3,4,5].forEach(idx => {
+      const el = document.getElementById(`spec-poster-${idx}`);
+      if (el) el.insertAdjacentHTML('afterbegin', createCinemaArtSVG('dune', '沙丘 2', 'DUNE II', 'poster'));
+    });
+    renderAll(0);
+  </script>
+</body>
+</html>

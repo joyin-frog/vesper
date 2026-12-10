@@ -1,0 +1,92 @@
+{
+  "name": "Private Cinema",
+  "theme": "Cinema Graphite",
+  "scope": "macOS MVP v0.2",
+  "status": "design-review",
+  "unit": "pt",
+  "color": {
+    "background": "#131519",
+    "surface": "#1B1E24",
+    "surfaceRaised": "#242831",
+    "videoCanvas": "#08090B",
+    "borderSubtle": "#30353E",
+    "borderHover": "#697788",
+    "textPrimary": "#F3F4F6",
+    "textSecondary": "#B4BBC6",
+    "textMuted": "#929CAA",
+    "accent": "#9BB9E9",
+    "selectedSurface": "#293749",
+    "playBackground": "#FFFFFF",
+    "playForeground": "#15181E",
+    "progressTrack": "#59606C",
+    "progressBuffered": "#878F9B",
+    "progressPlayed": "#F3F4F6",
+    "success": "#9BD3AF",
+    "warning": "#E5BD83",
+    "error": "#F3A7A7"
+  },
+  "typography": {
+    "family": "system",
+    "iconSet": "SF Symbols",
+    "hero": { "size": 34, "weight": 600 },
+    "page": { "size": 24, "weight": 600 },
+    "section": { "size": 19, "weight": 600 },
+    "title": { "size": 15, "weight": 500 },
+    "body": { "size": 13, "weight": 400 },
+    "metadata": { "size": 12, "weight": 400 },
+    "diagnostic": { "size": 12, "weight": 400, "monospaced": true },
+    "numeric": "tabular"
+  },
+  "spacing": { "unit": 4, "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32, "section": 40 },
+  "radius": { "button": 8, "poster": 10, "thumbnail": 10, "panel": 12, "playerGlass": 16 },
+  "window": {
+    "main": { "initial": [1200, 800], "minimum": [900, 600] },
+    "player": { "minimum": [640, 360], "aspect": "source" },
+    "settings": { "initial": [760, 560] },
+    "sidebar": { "preferred": 220, "minimum": 180, "collapsible": true }
+  },
+  "layout": {
+    "toolbarHeight": 52,
+    "contentInset": 32,
+    "compactContentInset": 24,
+    "gridGap": 16,
+    "posterAspect": "2:3",
+    "posterMinimumWidth": 132,
+    "posterMaximumColumns": 8,
+    "landscapeAspect": "16:9",
+    "episodeThumbnailWidth": 128,
+    "episodeRowMinimumHeight": 92,
+    "controlHitSize": 32,
+    "primaryButtonHeight": 40,
+    "focusRingWidth": 2,
+    "progressTrackHeight": 3
+  },
+  "material": {
+    "sidebar": { "kind": "native-light-translucency", "fallbackColor": "#1B1E24" },
+    "playerControls": {
+      "kind": "floating-frosted-glass",
+      "placement": "bottom-overlay",
+      "tint": "#171B22",
+      "tintOpacity": 0.72,
+      "previewBlurPx": 20,
+      "borderColor": "#FFFFFF",
+      "borderOpacity": 0.20,
+      "fallbackColor": "#191D24",
+      "maxWidth": 840,
+      "horizontalInset": 24,
+      "bottomInset": 24,
+      "padding": 12,
+      "cornerRadiusToken": "radius.playerGlass",
+      "affectsVideoLayout": false
+    }
+  },
+  "motion": {
+    "posterHoverMs": 120,
+    "posterHoverBrightness": 1.06,
+    "posterHoverScale": 1,
+    "buttonFeedbackMs": 160,
+    "pageTransitionMs": 200,
+    "playerControlsFadeMs": 180,
+    "playerControlsIdleMs": 3000
+  }
+}

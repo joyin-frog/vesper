@@ -1,0 +1,215 @@
+[
+  {
+    "id": "demo-dune",
+    "name": "沙丘 2",
+    "originalTitle": "DUNE: PART TWO",
+    "overview": "保罗·厄崔迪与弗雷曼人携手，踏上向摧毁其家族的阴谋者复仇的征途，在命运与信仰之间做出抉择。",
+    "productionYear": 2024,
+    "communityRating": 8.6,
+    "genres": [
+      "科幻 / 冒险"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 42240000000,
+      "played": false,
+      "isFavorite": true
+    }
+  },
+  {
+    "id": "demo-br2049",
+    "name": "银翼杀手 2049",
+    "originalTitle": "BLADE RUNNER 2049",
+    "overview": "新一代银翼杀手 K 意外发掘出一个尘封三十年的秘密，线索直指失踪已久的前代银翼杀手瑞克·戴克。",
+    "productionYear": 2017,
+    "communityRating": 8.3,
+    "genres": [
+      "赛博朋克 / 悬疑"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-interstellar",
+    "name": "星际穿越",
+    "originalTitle": "INTERSTELLAR",
+    "overview": "在地球生态濒临崩溃之际，前 NASA 飞行员库珀穿越土星旁的虫洞，为人类寻找跨越星系的新家园。",
+    "productionYear": 2014,
+    "communityRating": 9.4,
+    "genres": [
+      "硬科幻 / 太空"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 69120000000,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-blossoms",
+    "name": "繁花",
+    "overview": "九十年代初上海黄河路上的商海浮沉与时代记忆。",
+    "productionYear": 2023,
+    "communityRating": 8.7,
+    "genres": [
+      "剧情"
+    ],
+    "type": "Series",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 62400000000,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-oppenheimer",
+    "name": "奥本海默",
+    "overview": "洛斯阿拉莫斯三位一体试验前夕的科学抉择与风暴。",
+    "productionYear": 2023,
+    "communityRating": 8.8,
+    "genres": [
+      "传记 / 历史"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 80640000000,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-severance",
+    "name": "人生切割术",
+    "overview": "卢蒙工业宏观数据精算部的记忆边界开始松动。",
+    "productionYear": 2025,
+    "communityRating": 8.9,
+    "genres": [
+      "科幻 / 惊悚"
+    ],
+    "type": "Series",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 33600000000,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-arrival",
+    "name": "降临",
+    "originalTitle": "ARRIVAL",
+    "overview": "语言学家路易丝破解七肢桶非线性的时间语言。",
+    "productionYear": 2016,
+    "communityRating": 8,
+    "genres": [
+      "科幻"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-threebody",
+    "name": "三体",
+    "originalTitle": "THREE-BODY",
+    "overview": "红岸基地的信号悄然改写了地球文明的命运轨迹。",
+    "productionYear": 2023,
+    "communityRating": 8.7,
+    "genres": [
+      "科幻"
+    ],
+    "type": "Series",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-pastlives",
+    "name": "过往人生",
+    "originalTitle": "PAST LIVES",
+    "overview": "跨越二十四年的重逢，关于选择与命运的安静回望。",
+    "productionYear": 2023,
+    "communityRating": 7.9,
+    "genres": [
+      "爱情 / 剧情"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": true,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-andor",
+    "name": "安多",
+    "originalTitle": "ANDOR",
+    "overview": "义军同盟黎明前夕的地下抗争史诗。",
+    "productionYear": 2022,
+    "communityRating": 8.5,
+    "genres": [
+      "科幻 / 谍战"
+    ],
+    "type": "Series",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-poorthings",
+    "name": "可怜的东西",
+    "originalTitle": "POOR THINGS",
+    "overview": "贝拉·巴克斯特跨越维多利亚时代欧陆的奇异自由之旅。",
+    "productionYear": 2023,
+    "communityRating": 8,
+    "genres": [
+      "奇幻 / 喜剧"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  },
+  {
+    "id": "demo-fall",
+    "name": "坠落的审判",
+    "originalTitle": "ANATOMY OF A FALL",
+    "overview": "阿尔卑斯山木屋坠落事件背后对婚姻与真相的逐层解剖。",
+    "productionYear": 2023,
+    "communityRating": 8.6,
+    "genres": [
+      "悬疑 / 剧情"
+    ],
+    "type": "Movie",
+    "runTimeTicks": 96000000000,
+    "userData": {
+      "playbackPositionTicks": 0,
+      "played": false,
+      "isFavorite": false
+    }
+  }
+]

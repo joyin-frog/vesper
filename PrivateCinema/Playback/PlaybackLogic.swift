@@ -1,0 +1,355 @@
+import Foundation
+
+enum PlaybackLogic {
+    struct LocalCheckpoint: Codable, Equatable {
+        let position: Double
+        let savedAt: Date
+    }
+
+    struct RawSubtitleTrack: Equatable {
+        let id: String
+        let title: String?
+        let language: String?
+        let selected: Bool
+        let externalFilename: String?
+    }
+
+    struct ExternalSubtitleSource: Equatable {
+        let index: Int
+        let title: String
+        let url: String
+    }
+
+    struct Chapter: Identifiable, Equatable, Sendable {
+        let index: Int
+        let title: String
+        let startTime: Double
+        var id: Int { index }
+    }
+
+    struct SkipSegment: Equatable, Sendable {
+        enum Kind: String, Equatable, Sendable {
+            case intro, outro
+        }
+        let kind: Kind
+        let start: Double
+        let end: Double
+
+        var label: String {
+            switch kind {
+            case .intro: "跳过片头"
+            case .outro: "跳过片尾"
+            }
+        }
+    }
+
+    static func currentChapter(at position: Double, in chapters: [Chapter]) -> Chapter? {
+        guard !chapters.isEmpty, position.isFinite else { return nil }
+        return chapters.last { $0.startTime <= position + 0.5 }
+    }
+
+    /// Resolves an active skip segment from verified Jellyfin MediaSegments first,
+    /// falling back to clearly named MKV chapters (OP / Opening / Intro / ED / Ending / Outro).
+    /// Never guesses or fabricates segments when no reliable metadata exists.
+    static func activeSkipSegment(
+        at position: Double,
+        duration: Double,
+        segments: [MediaSegment],
+        chapters: [Chapter]
+    ) -> SkipSegment? {
+        guard position.isFinite, position >= 0 else { return nil }
+
+        for segment in segments {
+            let start = segment.startSeconds
+            let end = segment.endSeconds
+            guard end > start + 5 else { continue }
+            guard position >= start && position < end - 1.5 else { continue }
+            switch segment.type.lowercased() {
+            case "intro":
+                return SkipSegment(kind: .intro, start: start, end: end)
+            case "outro":
+                return SkipSegment(kind: .outro, start: start, end: end)
+            default:
+                continue
+            }
+        }
+
+        guard !chapters.isEmpty, duration > 0 else { return nil }
+        for idx in chapters.indices {
+            let chapter = chapters[idx]
+            let start = max(chapter.startTime, 0)
+            let end = idx + 1 < chapters.count ? chapters[idx + 1].startTime : duration
+            let length = end - start
+            guard length >= 15, length <= 240 else { continue }
+            guard position >= start && position < end - 1.5 else { continue }
+            let lower = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if isIntroChapterTitle(lower) {
+                return SkipSegment(kind: .intro, start: start, end: end)
+            }
+            if isOutroChapterTitle(lower) {
+                return SkipSegment(kind: .outro, start: start, end: end)
+            }
+        }
+        return nil
+    }
+
+    private static func isIntroChapterTitle(_ title: String) -> Bool {
+        guard !title.isEmpty else { return false }
+        let exact: Set<String> = ["op", "opening", "intro", "opening theme", "opening credits", "片头", "片头曲", "序幕"]
+        if exact.contains(title) { return true }
+        return title.hasPrefix("op ") || title.hasPrefix("op:") || title.hasPrefix("opening ")
+            || title.hasPrefix("intro ") || title.contains("片头")
+    }
+
+    private static func isOutroChapterTitle(_ title: String) -> Bool {
+        guard !title.isEmpty else { return false }
+        let exact: Set<String> = ["ed", "ending", "outro", "credits", "end credits", "ending theme", "片尾", "片尾曲"]
+        if exact.contains(title) { return true }
+        return title.hasPrefix("ed ") || title.hasPrefix("ed:") || title.hasPrefix("ending ")
+            || title.hasPrefix("outro ") || title.contains("片尾")
+    }
+
+    struct NextEpisodeCountdown: Equatable, Sendable {
+        static let defaultDuration = 10
+
+        private(set) var remaining: Int?
+        private(set) var cancelledForCurrentEpisode = false
+
+        var isActive: Bool { remaining != nil }
+
+        @discardableResult
+        mutating func start(
+            seconds: Int = defaultDuration,
+            enabled: Bool,
+            hasNextEpisode: Bool
+        ) -> Bool {
+            guard enabled, hasNextEpisode, !cancelledForCurrentEpisode, seconds > 0 else {
+                remaining = nil
+                return false
+            }
+            remaining = seconds
+            return true
+        }
+
+        /// Advances by 1 second. Returns `true` when the countdown reaches 0 and should trigger auto-play.
+        mutating func tick() -> Bool {
+            guard let current = remaining else { return false }
+            if current <= 1 {
+                remaining = nil
+                return true
+            }
+            remaining = current - 1
+            return false
+        }
+
+        mutating func cancel(suppressForCurrentEpisode: Bool = true) {
+            remaining = nil
+            if suppressForCurrentEpisode {
+                cancelledForCurrentEpisode = true
+            }
+        }
+
+        mutating func reset() {
+            remaining = nil
+            cancelledForCurrentEpisode = false
+        }
+    }
+
+    struct SpeedBoostState: Equatable, Sendable {
+        static let boostRate = "2"
+
+        private(set) var isActive = false
+        private(set) var restoredSpeed: String?
+
+        mutating func begin(currentSpeed: String) -> String? {
+            guard !isActive else { return nil }
+            let trimmed = currentSpeed.trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseline = trimmed.isEmpty ? "1" : trimmed
+            restoredSpeed = baseline
+            isActive = true
+            if let numeric = Double(baseline), numeric >= 2.0 {
+                return baseline
+            }
+            return Self.boostRate
+        }
+
+        mutating func end() -> String? {
+            guard isActive else { return nil }
+            let target = restoredSpeed ?? "1"
+            isActive = false
+            restoredSpeed = nil
+            return target
+        }
+
+        mutating func reset() {
+            isActive = false
+            restoredSpeed = nil
+        }
+    }
+
+    struct SeekHUDAccumulator: Equatable, Sendable {
+        private(set) var totalSeconds: Int = 0
+
+        @discardableResult
+        mutating func add(_ deltaSeconds: Double) -> Int {
+            let rounded = Int(deltaSeconds.rounded())
+            guard rounded != 0 else { return totalSeconds }
+            if (totalSeconds > 0 && rounded < 0) || (totalSeconds < 0 && rounded > 0) {
+                totalSeconds = rounded
+            } else {
+                totalSeconds += rounded
+            }
+            return totalSeconds
+        }
+
+        mutating func reset() {
+            totalSeconds = 0
+        }
+
+        var formattedLabel: String {
+            if totalSeconds > 0 { return "+\(totalSeconds) 秒" }
+            if totalSeconds < 0 { return "\(totalSeconds) 秒" }
+            return "0 秒"
+        }
+    }
+
+    static func bufferedProgress(
+        position: Double,
+        duration: Double,
+        cacheTime: Double?,
+        cacheDuration: Double?
+    ) -> Double {
+        guard duration.isFinite, duration > 0 else { return 0 }
+        let safePosition = (position.isFinite && position > 0) ? position : 0
+        let timeCandidate = cacheTime.flatMap { ($0.isFinite && $0 >= 0) ? $0 : nil }
+        let durationCandidate = cacheDuration.flatMap { ($0.isFinite && $0 >= 0) ? (safePosition + $0) : nil }
+        let bufferedEnd: Double
+        switch (timeCandidate, durationCandidate) {
+        case let (t?, d?):
+            bufferedEnd = max(t, d)
+        case let (t?, nil):
+            bufferedEnd = t
+        case let (nil, d?):
+            bufferedEnd = d
+        case (nil, nil):
+            return 0
+        }
+        guard bufferedEnd.isFinite, bufferedEnd >= 0 else { return 0 }
+        return min(max(bufferedEnd / duration, 0), 1)
+    }
+
+    static func resolveStartPosition(
+        itemID: String,
+        sourceID: String,
+        serverPosition: Double,
+        serverPlayed: Bool,
+        serverLastPlayed: Date?,
+        localCheckpoint: LocalCheckpoint?,
+        restart: Bool = false
+    ) -> Double {
+        if restart { return 0 }
+        let canUseServer = normalizeID(sourceID) == normalizeID(itemID)
+        if !canUseServer {
+            return localCheckpoint?.position ?? 0
+        }
+        if let local = localCheckpoint, let remoteDate = serverLastPlayed, local.savedAt > remoteDate {
+            return local.position
+        }
+        if serverPlayed {
+            return 0
+        }
+        return serverPosition > 0 ? serverPosition : (localCheckpoint?.position ?? 0)
+    }
+
+    static func shouldApplyPendingReport(
+        remotePositionTicks: Int64,
+        remotePlayed: Bool,
+        remoteLastPlayed: Date?,
+        pendingPositionTicks: Int64,
+        pendingSavedAt: Date
+    ) -> Bool {
+        guard !remotePlayed else { return false }
+        let isNewer = remoteLastPlayed.map { $0 < pendingSavedAt } ?? false
+        return remotePositionTicks == 0 || remotePositionTicks == pendingPositionTicks || isNewer
+    }
+
+    static func mergeSubtitles(
+        mpvTracks: [RawSubtitleTrack],
+        externalSources: [ExternalSubtitleSource],
+        loadedExternalURLs: [Int: String]
+    ) -> [PlaybackSession.Track] {
+        let externalByURL = Dictionary(
+            externalSources.map { ($0.url, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var loadedURLs = Set<String>()
+        var result: [PlaybackSession.Track] = []
+
+        for track in mpvTracks {
+            var displayTitle = track.title ?? track.language ?? "轨道 \(track.id)"
+            if let filename = track.externalFilename {
+                loadedURLs.insert(filename)
+                if let matched = externalByURL[filename] {
+                    displayTitle = matched.title
+                }
+            }
+            result.append(PlaybackSession.Track(id: track.id, title: displayTitle, selected: track.selected))
+        }
+
+        for external in externalSources {
+            if loadedURLs.contains(external.url) { continue }
+            if let loaded = loadedExternalURLs[external.index], loadedURLs.contains(loaded) { continue }
+            result.append(PlaybackSession.Track(id: "server-\(external.index)", title: external.title, selected: false))
+        }
+        return result
+    }
+
+    static func parseJellyfinDate(_ value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: value) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: value)
+    }
+
+    static func isSubtitleFile(_ url: URL) -> Bool {
+        let extensions: Set<String> = ["srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "mks", "smi"]
+        return extensions.contains(url.pathExtension.lowercased())
+    }
+
+    private static func normalizeID(_ id: String) -> String {
+        id.replacingOccurrences(of: "-", with: "").lowercased()
+    }
+}
+
+final class SleepPreventer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var token: NSObjectProtocol?
+
+    var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return token != nil
+    }
+
+    func setActive(_ active: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if active {
+            guard token == nil else { return }
+            token = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled, .userInitiated],
+                reason: "Vesper video playback"
+            )
+        } else if let current = token {
+            ProcessInfo.processInfo.endActivity(current)
+            token = nil
+        }
+    }
+
+    deinit {
+        if let current = token {
+            ProcessInfo.processInfo.endActivity(current)
+        }
+    }
+}

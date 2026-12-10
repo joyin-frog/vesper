@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository:
+    name: Repository checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check documentation, version configuration and dependency lock
+        run: python3 tools/check-repository.py
+      - name: Check shell syntax
+        run: bash -n tools/ci/verify-macos.sh tools/player-lab/verify-decode.sh
+
+  macos:
+    name: Xcode 27 tests and universal Release build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Resolve locked dependencies, test and build
+        env:
+          VESPER_DERIVED_DATA_PATH: ${{ runner.temp }}/vesper-derived-data
+          VESPER_PACKAGES_PATH: ${{ runner.temp }}/vesper-source-packages
+          VESPER_REPORTS_PATH: ${{ runner.temp }}/vesper-ci
+        run: bash tools/ci/verify-macos.sh
+      - name: Keep build and test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: xcode-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vesper-ci/**/*.log
+          if-no-files-found: warn
+          retention-days: 7

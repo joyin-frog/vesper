@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vesper · macOS 极简原生 Logo 设计提案</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .mac-font {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    }
+    .glass-dock {
+      backdrop-filter: blur(28px) saturate(185%);
+      -webkit-backdrop-filter: blur(28px) saturate(185%);
+    }
+    .icon-lift {
+      transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 240ms ease;
+    }
+    .icon-lift:hover {
+      transform: translateY(-6px) scale(1.06);
+    }
+  </style>
+  <style>
+    :root {
+      --background: #090A0D;
+      --content: #111319;
+      --card: #15171F;
+      --border: rgba(255, 255, 255, 0.10);
+      --card-border: rgba(255, 255, 255, 0.10);
+      --foreground: #F6F7F9;
+      --muted-foreground: #A0A5B1;
+      --primary: #FFFFFF;
+      --primary-foreground: #090A0D;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen mac-font">
+
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Header -->
+    <header class="space-y-1.5">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-xs px-2.5 py-0.5 rounded-full bg-[var(--primary)]/15 text-[var(--primary)] font-medium">macOS Native Minimalism</span>
+        <span class="text-xs text-[var(--muted-foreground)]">一个理念 · 极致克制 · 16pt 到 512pt 都耐看</span>
+      </div>
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight">Vesper 标志重构 · 回归真正的 macOS 原生质感</h1>
+      <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">抛弃繁琐的 3D 螺纹与复杂玻璃碎光，围绕「Vesper（暮色/晚星）× 私人影院播放」提炼出 3 个一眼可辨的几何符号。</p>
+    </header>
+
+    <!-- 3 Minimalist Concept Cards -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4" id="concept-cards"></section>
+
+    <!-- Live macOS Dock & Multi-Scale Studio -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold" id="stage-title">方案一 · 暮月蚀光（Eclipse Play）</h2>
+          <p class="text-xs text-[var(--muted-foreground)]" id="stage-desc"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <!-- Wallpaper Toggle: Dark vs Light macOS Desktop -->
+          <div class="inline-flex rounded-full p-0.5 bg-[var(--content)] border border-[var(--border)] text-xs">
+            <button id="wp-dark" onclick="setWallpaper('dark')" class="px-3 py-1 rounded-full font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition">暗色壁纸</button>
+            <button id="wp-light" onclick="setWallpaper('light')" class="px-3 py-1 rounded-full font-medium text-[var(--muted-foreground)] transition">浅色壁纸</button>
+          </div>
+          <button onclick="copySVG()" id="copy-btn" class="px-3.5 py-1.5 rounded-full text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition">
+            复制 SVG
+          </button>
+        </div>
+      </div>
+
+      <!-- Simulated macOS Desktop + Dock -->
+      <div id="desktop-stage" class="relative rounded-2xl overflow-hidden h-64 flex flex-col justify-end items-center pb-5 px-4 transition-all duration-500"
+           style="background: radial-gradient(circle at 28% 20%, #242938 0%, #12151E 50%, #090A0E 100%);">
+
+        <!-- Menu Bar -->
+        <div id="menubar-bar" class="absolute top-0 inset-x-0 h-7 px-4 flex items-center justify-between text-[11px] text-white/90 bg-black/25 backdrop-blur-md transition-colors">
+          <div class="flex items-center gap-3.5 font-medium">
+            <span></span>
+            <span class="font-semibold">Vesper</span>
+            <span class="opacity-65 hidden sm:inline">文件</span>
+            <span class="opacity-65 hidden sm:inline">播放</span>
+            <span class="opacity-65 hidden sm:inline">窗口</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="menubar-glyph" class="w-4 h-4 inline-flex items-center justify-center"></span>
+            <span class="opacity-80 tabular">周四 15:47</span>
+          </div>
+        </div>
+
+        <!-- macOS Dock with Real-Scale Neighboring Apps -->
+        <div id="dock-tray" class="relative z-10 px-3.5 py-2.5 rounded-[22px] glass-dock flex items-end gap-3 sm:gap-4 transition-colors"
+             style="background: rgba(255,255,255,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.24), 0 22px 52px rgba(0,0,0,0.45);">
+          <!-- Finder -->
+          <div class="w-12 h-12 rounded-[12px] bg-gradient-to-b from-[#4FB3FF] to-[#1D6CE0] flex items-center justify-center shadow-lg icon-lift" title="Finder">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/><path d="M8 10v1.5M16 10v1.5"/></svg>
+          </div>
+          <!-- Safari -->
+          <div class="w-12 h-12 rounded-[12px] bg-gradient-to-b from-[#F8FAFC] to-[#E2E8F0] flex items-center justify-center shadow-lg icon-lift" title="Safari">
+            <div class="w-8 h-8 rounded-full bg-gradient-to-b from-[#38BDF8] to-[#2563EB] flex items-center justify-center">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><polygon points="15 9 9 15 11 11 15 9"/><polygon points="9 15 15 9 13 13 9 15" fill="#EF4444"/></svg>
+            </div>
+          </div>
+
+          <!-- VESPER ICON (Active) -->
+          <div class="relative flex flex-col items-center">
+            <div id="dock-vesper" class="w-14 h-14 icon-lift drop-shadow-2xl cursor-pointer"></div>
+            <span id="dock-dot" class="mt-1.5 w-1 h-1 rounded-full bg-white"></span>
+          </div>
+
+          <!-- Music -->
+          <div class="w-12 h-12 rounded-[12px] bg-gradient-to-b from-[#FB5B72] to-[#E11D48] flex items-center justify-center shadow-lg icon-lift" title="Music">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="white"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <!-- Terminal -->
+          <div class="w-12 h-12 rounded-[12px] bg-gradient-to-b from-[#2B2F3A] to-[#111318] flex items-center justify-center shadow-lg icon-lift" title="Terminal">
+            <span class="text-white/90 font-mono text-xs font-bold">&gt;_</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Precision Verification Row -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Real Scale Ladder -->
+        <div class="rounded-xl p-4 bg-[var(--content)] border border-[var(--border)] space-y-3">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">多尺寸识别度（64 / 32 / 20 / 16 pt）</div>
+          <div class="h-16 flex items-center gap-4">
+            <div id="sz-64" class="w-14 h-14"></div>
+            <div id="sz-32" class="w-8 h-8"></div>
+            <div id="sz-20" class="w-5 h-5"></div>
+            <div id="sz-16" class="w-4 h-4"></div>
+          </div>
+        </div>
+
+        <!-- Sidebar Lockup -->
+        <div class="rounded-xl p-4 bg-[var(--content)] border border-[var(--border)] space-y-3">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">应用内侧边栏锁版（暗色）</div>
+          <div class="h-16 rounded-xl bg-[#111319] px-4 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div id="lockup-icon" class="w-6 h-6"></div>
+              <span class="text-[14px] font-semibold tracking-tight text-white">Vesper</span>
+            </div>
+            <span class="text-[11px] text-white/35">Private Cinema</span>
+          </div>
+        </div>
+
+        <!-- Monochrome Template -->
+        <div class="rounded-xl p-4 bg-[var(--content)] border border-[var(--border)] space-y-3">
+          <div class="text-xs font-medium text-[var(--muted-foreground)]">菜单栏单色 Template 符号</div>
+          <div class="h-16 flex items-center gap-4">
+            <div id="mono-dark" class="w-11 h-11 rounded-xl bg-[#0D0F14] text-white flex items-center justify-center"></div>
+            <div id="mono-light" class="w-11 h-11 rounded-xl bg-white border border-black/10 text-[#0D0F14] flex items-center justify-center"></div>
+            <span class="text-[11px] text-[var(--muted-foreground)] leading-snug">单色剪影即可识别，不依赖特效</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const CONCEPTS = [
+      {
+        id: 'eclipse',
+        title: '方案一 · 暮月蚀光',
+        en: 'Eclipse Play',
+        badge: '最推荐 · 一形双意',
+        summary: '纯净播放三角左侧被一弯“暮月”轻柔蚀刻，一眼是播放器，细看是 Vesper 暮色。',
+        rationale: '全篇只有一个负空间雕塑图形 + 极克制的微光渐变：既保留了 100% 播放器直觉，又彻底摆脱“普通三角形”的平庸感，缩到 16pt 依然犀利独特。',
+        svg: (u) => `
+          <svg viewBox="0 0 240 240" class="w-full h-full">
+            <defs>
+              <linearGradient id="bg-e-${u}" x1="0" y1="0" x2="0.8" y2="1">
+                <stop offset="0%" stop-color="#1C2030"/>
+                <stop offset="55%" stop-color="#11131C"/>
+                <stop offset="100%" stop-color="#090A0F"/>
+              </linearGradient>
+              <radialGradient id="glow-e-${u}" cx="58%" cy="50%" r="46%">
+                <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.20"/>
+                <stop offset="60%" stop-color="#6366F1" stop-opacity="0.06"/>
+                <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="tri-e-${u}" x1="0.2" y1="0" x2="0.9" y2="1">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="68%" stop-color="#E6ECF7"/>
+                <stop offset="100%" stop-color="#B8C4DC"/>
+              </linearGradient>
+              <mask id="eclipse-mask-${u}">
+                <rect width="240" height="240" fill="white"/>
+                <!-- Subtle twilight crescent carving the left edge of the play triangle -->
+                <circle cx="52" cy="120" r="56" fill="black"/>
+              </mask>
+              <filter id="sh-e-${u}" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
+              </filter>
+            </defs>
+            <!-- macOS Squircle -->
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#bg-e-${u})"/>
+            <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#glow-e-${u})"/>
+            <!-- Eclipse-Carved Play Triangle (Optically centered slightly right) -->
+            <g filter="url(#sh-e-${u})">
+              <path d="M84 64 C84 55 94 50 102 55 L178 108 C186 113.5 186 126.5 178 132 L102 185 C94 190 84 185 84 176 Z"
+                    fill="url(#tri-e-${u})" mask="url(#eclipse-mask-${u})"/>
+            </g>
+          </svg>
+        `,
+        mono: (u) => `
+          <svg viewBox="0 0 24 24" class="w-4 h-4">
+            <defs>
+              <mask id="m-ec-${u}"><rect width="24" height="24" fill="white"/><circle cx="4.8" cy="12" r="5.6" fill="black"/></mask>
+            </defs>
+            <path d="M8 5.8 C8 4.8 9.1 4.2 10 4.8 L18.4 10.6 C19.3 11.2 19.3 12.8 18.4 13.4 L10 19.2 C9.1 19.8 8 19.2 8 18.2 Z" fill="currentColor" mask="url(#m-ec-${u})"/>
+          </svg>
+        `
+      },
+      {
+        id: 'chevron',
+        title: '方案二 · 双翼 V 标',
+        en: 'Vesper Chevron',
+        badge: '当代大厂极简 · V × ▶',
+        summary: '两道极简圆润几何翼在右侧交汇：既是侧躺的字母 V，又是极速播放箭头。',
+        rationale: '仅由 2 道对称胶囊折翼交叠构成（上翼珍珠白、下翼柔暖暮光色），风格最接近 Linear / Arc / Raycast 的现代 macOS 旗舰软件气质，清爽克制、毫无多余装饰。',
+        svg: (u) => `
+          <svg viewBox="0 0 240 240" class="w-full h-full">
+            <defs>
+              <linearGradient id="bg-c-${u}" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#191B22"/>
+                <stop offset="100%" stop-color="#0A0B0F"/>
+              </linearGradient>
+              <linearGradient id="wing-top-${u}" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="100%" stop-color="#DDE4F2"/>
+              </linearGradient>
+              <linearGradient id="wing-bot-${u}" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#6B7280"/>
+                <stop offset="55%" stop-color="#A5B4CF"/>
+                <stop offset="100%" stop-color="#F6D5B0"/>
+              </linearGradient>
+              <filter id="sh-c-${u}" x="-25%" y="-25%" width="150%" height="150%">
+                <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#000000" flood-opacity="0.58"/>
+              </filter>
+            </defs>
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#bg-c-${u})"/>
+            <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.11)" stroke-width="1.5"/>
+            <!-- Lower Wing (Receded Twilight Satin) -->
+            <line x1="84" y1="174" x2="170" y2="120" stroke="url(#wing-bot-${u})" stroke-width="26" stroke-linecap="round" opacity="0.82"/>
+            <!-- Upper Wing (Luminous Pearl White casting subtle overlap shadow) -->
+            <g filter="url(#sh-c-${u})">
+              <line x1="84" y1="66" x2="170" y2="120" stroke="url(#wing-top-${u})" stroke-width="26" stroke-linecap="round"/>
+            </g>
+          </svg>
+        `,
+        mono: () => `
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="7.5 5.5 17.5 12 7.5 18.5"/>
+          </svg>
+        `
+      },
+      {
+        id: 'screen',
+        title: '方案三 · 宽银幕光孔',
+        en: 'Cinema Frame',
+        badge: '私人影院隐喻 · 直观好记',
+        summary: '一块悬浮的 2.39:1 宽银幕，中央镂空一枚极简播放三角，透出暗房放映微光。',
+        rationale: '遵循苹果最经典的「克制实物隐喻」（如 Keynote、Apple TV）：黑曜石底座上托起一块柔白宽银幕卡片，中间极简播放负空间，一眼就能看懂它是 Mac 私人影院。',
+        svg: (u) => `
+          <svg viewBox="0 0 240 240" class="w-full h-full">
+            <defs>
+              <linearGradient id="bg-s-${u}" x1="0" y1="0" x2="0.6" y2="1">
+                <stop offset="0%" stop-color="#1E2028"/>
+                <stop offset="100%" stop-color="#0B0C10"/>
+              </linearGradient>
+              <linearGradient id="card-s-${u}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="100%" stop-color="#D8DEE9"/>
+              </linearGradient>
+              <radialGradient id="proj-s-${u}" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.85"/>
+                <stop offset="65%" stop-color="#D97706" stop-opacity="0.35"/>
+                <stop offset="100%" stop-color="#11131A" stop-opacity="1"/>
+              </radialGradient>
+              <mask id="screen-cut-${u}">
+                <rect width="240" height="240" fill="white"/>
+                <path d="M107 98 C107 94.5 111 92.5 114 94.5 L146 116.5 C149 118.5 149 121.5 146 123.5 L114 145.5 C111 147.5 107 145.5 107 142 Z" fill="black"/>
+              </mask>
+              <filter id="sh-s-${u}" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#000000" flood-opacity="0.62"/>
+              </filter>
+            </defs>
+            <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#bg-s-${u})"/>
+            <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+            <!-- Subtle Warm Projector Glow behind the cutout -->
+            <circle cx="122" cy="120" r="34" fill="url(#proj-s-${u})"/>
+            <!-- Floating 2.39:1 Anamorphic Widescreen Card with Play Cutout -->
+            <g filter="url(#sh-s-${u})">
+              <rect x="42" y="72" width="156" height="96" rx="20" fill="url(#card-s-${u})" mask="url(#screen-cut-${u})"/>
+            </g>
+          </svg>
+        `,
+        mono: (u) => `
+          <svg viewBox="0 0 24 24" class="w-4 h-4">
+            <defs><mask id="m-sc-${u}"><rect width="24" height="24" fill="white"/><polygon points="10.2 8.8 15.6 12 10.2 15.2" fill="black"/></mask></defs>
+            <rect x="2.5" y="5.5" width="19" height="13" rx="3.2" fill="currentColor" mask="url(#m-sc-${u})"/>
+          </svg>
+        `
+      }
+    ];
+
+    let activeId = 'eclipse';
+
+    function renderCards() {
+      document.getElementById('concept-cards').innerHTML = CONCEPTS.map(c => {
+        const active = c.id === activeId;
+        return `
+          <button onclick="selectConcept('${c.id}')"
+                  class="text-left rounded-2xl p-4 border transition-all space-y-3.5 ${active ? 'bg-[var(--card)] border-[var(--primary)] ring-2 ring-[var(--primary)]/20' : 'bg-[var(--card)] border-[var(--border)] hover:border-[var(--primary)]/50'}">
+            <div class="flex items-start justify-between gap-3">
+              <div class="w-16 h-16 shrink-0">${c.svg('card-' + c.id)}</div>
+              <span class="text-[11px] px-2.5 py-0.5 rounded-full font-medium ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--content)] text-[var(--muted-foreground)]'}">${c.badge}</span>
+            </div>
+            <div class="space-y-1">
+              <div class="text-sm font-bold tracking-tight">${c.title} <span class="text-xs font-normal text-[var(--muted-foreground)]">${c.en}</span></div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${c.summary}</p>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectConcept(id) {
+      activeId = id;
+      const c = CONCEPTS.find(x => x.id === id);
+      renderCards();
+      document.getElementById('stage-title').textContent = `${c.title}（${c.en}）`;
+      document.getElementById('stage-desc').textContent = c.rationale;
+      document.getElementById('dock-vesper').innerHTML = c.svg('dock');
+      document.getElementById('sz-64').innerHTML = c.svg('s64');
+      document.getElementById('sz-32').innerHTML = c.svg('s32');
+      document.getElementById('sz-20').innerHTML = c.svg('s20');
+      document.getElementById('sz-16').innerHTML = c.svg('s16');
+      document.getElementById('lockup-icon').innerHTML = c.svg('lockup');
+      document.getElementById('menubar-glyph').innerHTML = c.mono('mb');
+      document.getElementById('mono-dark').innerHTML = c.mono('md');
+      document.getElementById('mono-light').innerHTML = c.mono('ml');
+    }
+
+    function setWallpaper(mode) {
+      const st = document.getElementById('desktop-stage');
+      const mb = document.getElementById('menubar-bar');
+      const dt = document.getElementById('dock-tray');
+      const dot = document.getElementById('dock-dot');
+      const isDark = mode === 'dark';
+      st.style.background = isDark
+        ? 'radial-gradient(circle at 28% 20%, #242938 0%, #12151E 50%, #090A0E 100%)'
+        : 'linear-gradient(135deg, #DBEAFE 0%, #F1F5F9 48%, #FDE68A 100%)';
+      mb.className = isDark
+        ? 'absolute top-0 inset-x-0 h-7 px-4 flex items-center justify-between text-[11px] text-white/90 bg-black/25 backdrop-blur-md transition-colors'
+        : 'absolute top-0 inset-x-0 h-7 px-4 flex items-center justify-between text-[11px] text-slate-900 bg-white/45 backdrop-blur-md transition-colors';
+      dt.style.background = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.52)';
+      dot.className = isDark ? 'mt-1.5 w-1 h-1 rounded-full bg-white' : 'mt-1.5 w-1 h-1 rounded-full bg-slate-800';
+      document.getElementById('wp-dark').className = isDark ? 'px-3 py-1 rounded-full font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition' : 'px-3 py-1 rounded-full font-medium text-[var(--muted-foreground)] transition';
+      document.getElementById('wp-light').className = !isDark ? 'px-3 py-1 rounded-full font-medium bg-[var(--primary)] text-[var(--primary-foreground)] transition' : 'px-3 py-1 rounded-full font-medium text-[var(--muted-foreground)] transition';
+    }
+
+    function copySVG() {
+      const c = CONCEPTS.find(x => x.id === activeId);
+      navigator.clipboard?.writeText(c.svg('export').trim());
+      const btn = document.getElementById('copy-btn');
+      btn.textContent = '已复制 SVG ✓';
+      setTimeout(() => btn.textContent = '复制 SVG', 2000);
+    }
+
+    selectConcept('eclipse');
+  </script>
+</body>
+</html>

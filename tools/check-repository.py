@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Dependency-free checks shared by local development and CI."""
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+root = Path(__file__).resolve().parent.parent
+errors = []
+for path in [*root.glob("*.md"), *root.joinpath("docs").rglob("*.md")]:
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if "chatgpt-conversation://" in line:
+            errors.append(f"{path.relative_to(root)}:{number}: private conversation link")
+        for target in re.findall(r"\]\(([^)]+)\)", line):
+            target = target.strip("<>")
+            if urlsplit(target).scheme or target.startswith("#"):
+                continue
+            local = unquote(target.split("#")[0])
+            if local and not (path.parent / local).exists():
+                errors.append(f"{path.relative_to(root)}:{number}: missing link {target}")
+
+config = root.joinpath("Config/Version.xcconfig").read_text()
+for key, pattern in [("MARKETING_VERSION", r"\d+\.\d+\.\d+"), ("CURRENT_PROJECT_VERSION", r"[1-9]\d*")]:
+    if not re.search(rf"^{key}\s*=\s*{pattern}\s*$", config, re.MULTILINE):
+        errors.append(f"Config/Version.xcconfig: invalid {key}")
+project = root.joinpath("PrivateCinema.xcodeproj/project.pbxproj").read_text()
+if re.search(r"\b(?:MARKETING_VERSION|CURRENT_PROJECT_VERSION)\s*=", project):
+    errors.append("project.pbxproj: version overrides must live in Config/Version.xcconfig")
+if len(re.findall(r"baseConfigurationReference = .*?/\* Version.xcconfig \*/;", project)) != 2:
+    errors.append("project.pbxproj: both app configurations must use Version.xcconfig")
+
+lock = json.loads(root.joinpath("PrivateCinema.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())
+pins = lock["pins"]
+if len(pins) != 1 or pins[0]["identity"] != "mpvkit":
+    errors.append("Package.resolved: review dependency checks when adding packages")
+else:
+    state = pins[0]["state"]
+    if not re.fullmatch(r"[0-9a-f]{40}", state["revision"]):
+        errors.append("Package.resolved: dependency revision must be pinned")
+    if not re.search(r"kind = exactVersion;\s*version = " + re.escape(state["version"]) + r";", project):
+        errors.append("project.pbxproj and Package.resolved: exact versions disagree")
+
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    sys.exit(1)
+print("Repository checks passed: local documentation links, version source and dependency lock.")

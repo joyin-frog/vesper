@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg-e" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#1C2030"/>
+      <stop offset="55%" stop-color="#11131C"/>
+      <stop offset="100%" stop-color="#090A0F"/>
+    </linearGradient>
+    <radialGradient id="glow-e" cx="58%" cy="50%" r="46%">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.20"/>
+      <stop offset="60%" stop-color="#6366F1" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tri-e" x1="0.2" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#E6ECF7"/>
+      <stop offset="100%" stop-color="#B8C4DC"/>
+    </linearGradient>
+    <mask id="eclipse-mask">
+      <rect width="240" height="240" fill="white"/>
+      <circle cx="52" cy="120" r="56" fill="black"/>
+    </mask>
+    <filter id="sh-e" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#bg-e)"/>
+  <rect x="9" y="9" width="222" height="222" rx="51" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+  <rect x="8" y="8" width="224" height="224" rx="52" fill="url(#glow-e)"/>
+  <g filter="url(#sh-e)">
+    <path d="M84 64 C84 55 94 50 102 55 L178 108 C186 113.5 186 126.5 178 132 L102 185 C94 190 84 185 84 176 Z" fill="url(#tri-e)" mask="url(#eclipse-mask)"/>
+  </g>
+</svg>

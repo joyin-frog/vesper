@@ -1,0 +1,78 @@
+{
+  "brand": "Vesper",
+  "subtitle": "Vesper for Jellyfin",
+  "theme": "Obsidian Ambient Cinema v2",
+  "platform": "macOS (Apple HIG Aligned)",
+  "unit": "pt",
+  "color": {
+    "cinemaDark": {
+      "windowBackground": "#090A0D",
+      "sidebarTranslucent": "rgba(18, 19, 24, 0.86)",
+      "toolbarFrosted": "rgba(13, 15, 20, 0.78)",
+      "surface": "#13141A",
+      "surfaceRaised": "#1A1C24",
+      "tonalFill": "rgba(255, 255, 255, 0.06)",
+      "tonalFillHover": "rgba(255, 255, 255, 0.11)",
+      "specularTopHighlight": "rgba(255, 255, 255, 0.075)",
+      "textPrimary": "#F6F7F9",
+      "textSecondary": "#A0A5B1",
+      "textMuted": "#686E7D",
+      "primaryActionBg": "#FFFFFF",
+      "primaryActionFg": "#090A0D",
+      "focusRing": "#D6E4FF",
+      "progressPlayed": "rgba(255, 255, 255, 0.95)",
+      "progressBuffered": "rgba(255, 255, 255, 0.30)",
+      "progressTrack": "rgba(255, 255, 255, 0.15)",
+      "ambientGlowMode": "dynamic-from-active-artwork"
+    },
+    "adaptiveVibrancy": {
+      "windowBackground": "#101218",
+      "sidebarTranslucent": "rgba(30, 33, 42, 0.62)",
+      "surface": "#181B23",
+      "tonalFill": "rgba(255, 255, 255, 0.075)",
+      "tonalFillHover": "rgba(255, 255, 255, 0.13)",
+      "specularTopHighlight": "rgba(255, 255, 255, 0.11)"
+    }
+  },
+  "concentricRadius": {
+    "window": 24,
+    "sidebarInset": 10,
+    "sidebarPanel": 14,
+    "sidebarCard": 10,
+    "mediaCard": 12,
+    "episodeStill": 9,
+    "miniPlayer": 999,
+    "playerOsdCapsule": 22,
+    "popoverMenu": 16,
+    "pillControl": 999
+  },
+  "typography": {
+    "family": "SF Pro Display / SF Pro Text / PingFang SC",
+    "numeric": "tabular-nums",
+    "heroTitle": { "size": "32-38pt", "weight": 700 },
+    "sectionTitle": { "size": "17pt", "weight": 600 },
+    "cardTitle": { "size": 13, "weight": 500 },
+    "metadata": { "size": "11-12pt", "weight": 400 }
+  },
+  "layout": {
+    "sidebarWidth": 216,
+    "sidebarCollapsible": true,
+    "sidebarItems": ["首页", "电影", "剧集", "合集", "我的收藏"],
+    "playbackBufferPresetsMB": [128, 512, 1024],
+    "overlayToolbarHeight": 52,
+    "unifiedHeaderAxisY": 26,
+    "toolbarBehavior": "scroll-aware-transparent-to-frosted",
+    "detailPresentation": "push-navigation-stack-with-scroll-restore",
+    "detailSpecsDisclosure": "hero-action-popover",
+    "miniPlayerBehavior": "on-demand-when-player-minimized",
+    "playerOsdMaxWidth": 780,
+    "playerOsdTransportAlignment": "true-horizontal-center-grid"
+  },
+  "cardStates": {
+    "normal": "borderless tonal surface + 1px top specular + zero colored text stickers",
+    "hover": "translateY(-4pt) + centered luminous play button & top-right context button",
+    "keyboardFocus": "2pt soft luminous ring with 3pt offset (separated from multi-select)",
+    "multiSelect": "triggered via Cmd+Click or context menu + bottom batch action pill",
+    "watched": "subtle translucent dark glass circle with crisp monochrome checkmark"
+  }
+}
