@@ -427,7 +427,7 @@ struct JellyfinClient: Sendable {
     func items(parent: String? = nil, search: String? = nil, favorites: Bool = false, filter: String? = nil,
                sort: String = "SortName", order: String = "Ascending", start: Int = 0, limit: Int = 60) async throws -> ItemPage {
         var query = ["userId": userID, "limit": "\(limit)", "startIndex": "\(start)", "sortBy": sort,
-                     "sortOrder": order, "recursive": "true", "includeItemTypes": search == nil ? "Movie,Series" : "Movie,Series,Episode",
+                     "sortOrder": order, "recursive": "true", "includeItemTypes": search == nil ? "Movie,Series" : "Movie,Series,Episode,Person",
                      "fields": itemFields, "enableTotalRecordCount": "true"]
         query["parentId"] = parent
         query["searchTerm"] = search

@@ -82,7 +82,7 @@ struct BrowseView: View {
                         .opacity(player.isPresented ? 1 : 0)
                         .allowsHitTesting(player.isPresented)
                         .zIndex(player.isPresented ? 40 : -1)
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
 
                 // Spotlight Command Search Overlay (⌘K)
@@ -96,7 +96,7 @@ struct BrowseView: View {
                         }
                     )
                     .zIndex(50)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
             .ignoresSafeArea(.all, edges: .top)
@@ -127,6 +127,12 @@ struct BrowseView: View {
             case .home:
                 break
             case .search, .favorites, .library, .collections, .collection, .person, .settings:
+                ambient.reset()
+            }
+        }
+        .onChange(of: store.session) { oldSession, newSession in
+            if oldSession?.serverID != newSession?.serverID || oldSession?.userID != newSession?.userID {
+                navigation.reset()
                 ambient.reset()
             }
         }
@@ -186,17 +192,26 @@ struct BrowseView: View {
         let leadingPad: CGFloat = (!navigation.sidebarVisible && !navigation.isFullScreen) ? 92 : 20
         return HStack(spacing: 8) {
             toolbarIcon("sidebar.left", label: "显示或隐藏侧栏 (⌃⌘S)") {
+                guard !player.isPresented else { return }
                 navigation.sidebarVisible.toggle()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
 
             HStack(spacing: 2) {
-                toolbarIcon("chevron.left", label: "后退") { navigation.move(-1) }
-                    .disabled(!navigation.canGoBack)
-                    .opacity(navigation.canGoBack ? 1 : 0.30)
-                toolbarIcon("chevron.right", label: "前进") { navigation.move(1) }
-                    .disabled(!navigation.canGoForward)
-                    .opacity(navigation.canGoForward ? 1 : 0.30)
+                toolbarIcon("chevron.left", label: "后退 (⌘[)") {
+                    guard !player.isPresented else { return }
+                    navigation.move(-1)
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(!navigation.canGoBack)
+                .opacity(navigation.canGoBack ? 1 : 0.30)
+                toolbarIcon("chevron.right", label: "前进 (⌘])") {
+                    guard !player.isPresented else { return }
+                    navigation.move(1)
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!navigation.canGoForward)
+                .opacity(navigation.canGoForward ? 1 : 0.30)
             }
 
             Text(navigation.route.title)
@@ -208,9 +223,10 @@ struct BrowseView: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showToolbarTitle)
 
             WindowDragArea()
-                .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
+                .frame(minWidth: 40, maxWidth: .infinity, minHeight: 36, maxHeight: 36)
 
             Button {
+                guard !player.isPresented else { return }
                 navigation.searchOpen = true
             } label: {
                 HStack(spacing: 12) {
@@ -242,8 +258,10 @@ struct BrowseView: View {
             .accessibilityLabel("搜索媒体")
 
             toolbarIcon("folder", label: "打开本地文件 (⌘O)", action: openLocal)
-
+        }
+        .background {
             Button {
+                guard !player.isPresented else { return }
                 Task {
                     if store.showingOfflineCache && !store.connected {
                         await store.restore()
@@ -518,6 +536,16 @@ struct BrowseView: View {
                         ambient.update(for: item, client: store.client, wide: true)
                     }
                 )
+            } else if store.hasPendingSessionRestore {
+                VStack(spacing: 14) {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .tint(.white)
+                    Text("正在连接 \(store.session?.serverName ?? "Jellyfin")…")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Cinema.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 18) {
                     Image("BrandMark")
@@ -609,7 +637,22 @@ struct BrowseView: View {
         .help(label)
     }
 
-    private func show(_ item: JellyfinItem) { navigation.go(.detail(item)) }
+    private func show(_ item: JellyfinItem) {
+        if item.type == "BoxSet" {
+            navigation.go(.collection(item.id, item.name))
+        } else if item.type == "Person" {
+            let person = JellyfinItem.Person(
+                id: item.id,
+                name: item.name,
+                role: nil,
+                type: nil,
+                primaryImageTag: item.imageTags?["Primary"]
+            )
+            navigation.go(.person(person))
+        } else {
+            navigation.go(.detail(item))
+        }
+    }
 
     private func play(_ item: JellyfinItem, source: String? = nil, restart: Bool = false) {
         Task {
@@ -659,6 +702,9 @@ private struct MiniPlayer: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel("展开播放器")
+                .help("展开播放器")
 
                 HStack(spacing: 4) {
                     miniControl("gobackward.15", label: "后退 15 秒") { player.skip(-15) }
@@ -671,6 +717,7 @@ private struct MiniPlayer: View {
                             .background(Color.white.opacity(0.16), in: Circle())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .accessibilityLabel(player.paused ? "播放" : "暂停")
                     .help(player.paused ? "播放" : "暂停")
 
@@ -692,6 +739,7 @@ private struct MiniPlayer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .accessibilityLabel("关闭播放")
                     .help("关闭播放")
                 }
@@ -733,6 +781,7 @@ private struct MiniPlayer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .accessibilityLabel(label)
         .help(label)
     }
@@ -761,11 +810,14 @@ private struct MiniPlayerSubtitle: View {
         Text(text)
             .font(.system(size: 11))
             .monospacedDigit()
-            .foregroundStyle(player.syncPending ? Cinema.amber : Color.white.opacity(0.55))
+            .foregroundStyle((player.syncPending || player.failure != nil) ? Cinema.amber : Color.white.opacity(0.55))
             .lineLimit(1)
     }
 
     private var text: String {
+        if player.failure != nil { return "播放失败 · 点击展开重试" }
+        if let seconds = player.nextEpisodeCountdown { return "\(seconds) 秒后自动播放下一集" }
+        if player.ended { return "播放结束" }
         if player.syncPending { return "观看进度待同步" }
         if player.duration > 0 {
             let remaining = max(Int((player.duration - player.position) / 60), 0)
@@ -835,5 +887,15 @@ private final class BrowseNavigation: ObservableObject {
         guard history.indices.contains(target) else { return }
         index = target
         route = history[index]
+    }
+
+    func reset() {
+        history = [.home]
+        index = 0
+        route = .home
+        catalogs.removeAll()
+        toolbarFrosted = false
+        catalogSelecting = false
+        searchOpen = false
     }
 }

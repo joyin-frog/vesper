@@ -108,8 +108,8 @@ struct PersonPage: View {
                     }
 
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 156, maximum: 196), spacing: 18)],
-                        spacing: 24
+                        columns: [GridItem(.adaptive(minimum: 136, maximum: 184), spacing: 18)],
+                        spacing: 22
                     ) {
                         ForEach(filteredItems) { item in
                             PosterCard(
@@ -138,7 +138,6 @@ struct PersonPage: View {
         }
         .coordinateSpace(name: "personScroll")
         .scrollIndicators(.hidden)
-        .background(Cinema.background)
         .task(id: person.id) { await load() }
         .onChange(of: refreshToken) { _, _ in
             Task { await load() }
@@ -193,6 +192,7 @@ struct PersonPage: View {
                                 model.bioExpanded.toggle()
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Cinema.text.opacity(0.84))
                         }
