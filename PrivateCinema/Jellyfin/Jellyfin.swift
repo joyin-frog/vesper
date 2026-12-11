@@ -33,6 +33,7 @@ struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     var people: [Person]? = nil
     var taglines: [String]? = nil
     var officialRating: String? = nil
+    var dateCreated: String? = nil
 
     struct Person: Codable, Identifiable, Hashable, Sendable {
         let id: String
@@ -403,8 +404,8 @@ struct JellyfinClient: Sendable {
         try decode(ItemPage.self, await request("UserViews", query: ["userId": userID])).items
     }
 
-    private var itemFields: String { "Overview,Genres,OriginalTitle,ProviderIds" }
-    private var detailItemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,People,Taglines" }
+    private var itemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated" }
+    private var detailItemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated,People,Taglines" }
 
     func recent(library: String) async throws -> [JellyfinItem] {
         try decode([JellyfinItem].self, await request("Items/Latest", query: [
@@ -425,7 +426,7 @@ struct JellyfinClient: Sendable {
     }
 
     func items(parent: String? = nil, search: String? = nil, favorites: Bool = false, filter: String? = nil,
-               sort: String = "SortName", order: String = "Ascending", start: Int = 0, limit: Int = 60) async throws -> ItemPage {
+               sort: String = "DateCreated", order: String = "Descending", start: Int = 0, limit: Int = 60) async throws -> ItemPage {
         var query = ["userId": userID, "limit": "\(limit)", "startIndex": "\(start)", "sortBy": sort,
                      "sortOrder": order, "recursive": "true", "includeItemTypes": search == nil ? "Movie,Series" : "Movie,Series,Episode,Person",
                      "fields": itemFields, "enableTotalRecordCount": "true"]
@@ -466,7 +467,7 @@ struct JellyfinClient: Sendable {
     func collections(limit: Int = 60) async throws -> [JellyfinItem] {
         try decode(ItemPage.self, await request("Items", query: [
             "userId": userID, "includeItemTypes": "BoxSet", "recursive": "true",
-            "sortBy": "SortName", "sortOrder": "Ascending", "limit": "\(limit)", "fields": itemFields
+            "sortBy": "DateCreated,SortName", "sortOrder": "Descending", "limit": "\(limit)", "fields": itemFields
         ])).items
     }
 

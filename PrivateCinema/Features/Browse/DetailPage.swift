@@ -80,7 +80,7 @@ struct DetailPage: View {
         let canResume = primaryPlayTarget.progress > 0 && primaryPlayTarget.userData?.played != true
 
         return ZStack(alignment: .bottomLeading) {
-            MediaArtwork(item: item, client: store.client, wide: true)
+            MediaArtwork(item: item, client: store.client, cacheServerAddress: store.cacheServerAddress, wide: true)
             LinearGradient(
                 colors: [Cinema.background.opacity(0.95), Cinema.background.opacity(0.60), .clear],
                 startPoint: .leading,
@@ -354,6 +354,9 @@ struct DetailPage: View {
                                        let index = model.episodes.firstIndex(where: { $0.id == episode.id }) {
                                         model.episodes[index] = updated
                                         if model.selectedEpisode?.id == episode.id { model.selectedEpisode = updated }
+                                        if !model.seasonID.isEmpty {
+                                            await store.saveCachedEpisodes(model.episodes, seriesID: item.id, seasonID: model.seasonID)
+                                        }
                                     }
                                 }
                             }
@@ -540,19 +543,17 @@ struct DetailPage: View {
     // MARK: - Loading & Helpers
 
     private func load(preserveSelection: Bool) async {
-        if !preserveSelection {
-            model.error = nil
-            model.sources = []
-            model.sourceID = ""
-            model.seasons = []
-            model.episodes = []
-            model.selectedEpisode = nil
-            model.nextUpEpisode = nil
-            model.expandedEpisodeID = nil
-            model.similar = []
-        }
-
         if store.demo {
+            if !preserveSelection {
+                model.error = nil
+                model.sources = []
+                model.sourceID = ""
+                model.seasons = []
+                model.episodes = []
+                model.selectedEpisode = nil
+                model.nextUpEpisode = nil
+                model.expandedEpisodeID = nil
+            }
             model.item = initial
             model.similar = Array(
                 store.shelves.flatMap(\.items)
@@ -562,21 +563,77 @@ struct DetailPage: View {
             return
         }
 
-        guard let client = store.client else {
+        let targetID = (initial.type == "Episode" ? initial.seriesId : nil) ?? initial.id
+        let cached = await store.cachedDetail(itemID: targetID)
+        guard !Task.isCancelled else { return }
+
+        if let cached {
+            model.error = nil
+            model.item = cached.item
+            model.similar = cached.similar
+            model.seasons = cached.seasons
+            model.nextUpEpisode = cached.nextUp
+            store.prefetchDetailArtwork(item: cached.item, similar: cached.similar)
+            if cached.item.isSeries {
+                let focusedEpisode = initial.type == "Episode" ? initial : cached.nextUp
+                if !preserveSelection || model.seasonID.isEmpty {
+                    model.preferredEpisodeID = focusedEpisode?.id
+                    let targetSeason = Self.preferredSeasonID(seasons: cached.seasons, nextUp: focusedEpisode) ?? ""
+                    if !targetSeason.isEmpty,
+                       let cachedEps = await store.cachedEpisodes(seriesID: cached.item.id, seasonID: targetSeason),
+                       !Task.isCancelled {
+                        model.episodes = cachedEps.episodes
+                        model.selectedEpisode = Self.preferredEpisode(
+                            in: cachedEps.episodes,
+                            preferredID: model.preferredEpisodeID
+                        )
+                    }
+                    model.seasonID = targetSeason
+                }
+            } else if !preserveSelection {
+                model.seasons = []
+                model.episodes = []
+                model.selectedEpisode = nil
+                model.expandedEpisodeID = nil
+            }
+        } else if !preserveSelection {
+            model.error = nil
+            model.sources = []
+            model.sourceID = ""
+            model.seasons = []
+            model.episodes = []
+            model.selectedEpisode = nil
+            model.nextUpEpisode = nil
+            model.expandedEpisodeID = nil
+            model.similar = []
             model.item = initial
+        }
+
+        guard let client = store.client else {
+            if cached == nil { model.item = initial }
             return
         }
 
-        let targetID = (initial.type == "Episode" ? initial.seriesId : nil) ?? initial.id
+        // Fresh cached detail: avoid redundant metadata network requests on repeat navigation.
+        if !preserveSelection, let cached, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.detailTTL) {
+            if !cached.item.isSeries && model.sources.isEmpty {
+                if let sources = try? await client.playbackInfo(item: cached.item.id, policy: store.policy).mediaSources,
+                   !Task.isCancelled {
+                    model.sources = sources
+                }
+            }
+            return
+        }
 
         do {
             async let itemTask = client.item(id: targetID)
             async let similarTask = try? client.similar(item: targetID)
-            let (fresh, similarItems) = (try await itemTask, await similarTask)
+            let (fresh, similarItems) = (try await itemTask, await similarTask ?? [])
             guard !Task.isCancelled else { return }
             model.error = nil
             model.item = fresh
-            model.similar = similarItems ?? []
+            model.similar = similarItems
+            store.prefetchDetailArtwork(item: fresh, similar: similarItems)
 
             if fresh.isSeries {
                 async let seasonsTask = client.seasons(series: fresh.id)
@@ -585,28 +642,64 @@ struct DetailPage: View {
                 guard !Task.isCancelled else { return }
                 model.seasons = seasons
                 model.nextUpEpisode = nextUp
+                await store.saveCachedDetail(
+                    MetadataCache.ItemDetailEntry(
+                        item: fresh,
+                        similar: similarItems,
+                        seasons: seasons,
+                        nextUp: nextUp,
+                        cachedAt: Date()
+                    ),
+                    itemID: targetID
+                )
                 let focusedEpisode = initial.type == "Episode" ? initial : nextUp
                 if !preserveSelection || model.seasonID.isEmpty {
                     model.preferredEpisodeID = focusedEpisode?.id
                     model.seasonID = Self.preferredSeasonID(seasons: seasons, nextUp: focusedEpisode) ?? ""
                 } else {
-                    await loadEpisodes()
+                    await loadEpisodes(forceRefresh: true)
                 }
             } else {
+                await store.saveCachedDetail(
+                    MetadataCache.ItemDetailEntry(
+                        item: fresh,
+                        similar: similarItems,
+                        seasons: [],
+                        nextUp: nil,
+                        cachedAt: Date()
+                    ),
+                    itemID: targetID
+                )
                 let sources = try await client.playbackInfo(item: fresh.id, policy: store.policy).mediaSources ?? []
                 guard !Task.isCancelled else { return }
                 model.sources = sources
             }
         } catch {
-            if !Task.isCancelled { model.error = error.localizedDescription }
+            if !Task.isCancelled && cached == nil { model.error = error.localizedDescription }
         }
     }
 
-    private func loadEpisodes() async {
-        guard !model.seasonID.isEmpty, let client = store.client else { return }
+    private func loadEpisodes(forceRefresh: Bool = false) async {
+        guard !model.seasonID.isEmpty else { return }
         let season = model.seasonID
         let previouslySelectedID = model.selectedEpisode?.id
-        model.loadingEpisodes = true
+
+        let cached = await store.cachedEpisodes(seriesID: item.id, seasonID: season)
+        guard model.seasonID == season, !Task.isCancelled else { return }
+        if let cached {
+            model.episodes = cached.episodes
+            model.selectedEpisode = Self.preferredEpisode(
+                in: cached.episodes,
+                preferredID: model.preferredEpisodeID ?? previouslySelectedID
+            )
+            model.preferredEpisodeID = nil
+            if !forceRefresh, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.episodesTTL) {
+                return
+            }
+        }
+
+        guard let client = store.client else { return }
+        model.loadingEpisodes = model.episodes.isEmpty
         defer { if model.seasonID == season { model.loadingEpisodes = false } }
         do {
             let episodes = try await client.episodes(series: item.id, season: season)
@@ -617,8 +710,9 @@ struct DetailPage: View {
                 preferredID: model.preferredEpisodeID ?? previouslySelectedID
             )
             model.preferredEpisodeID = nil
+            await store.saveCachedEpisodes(episodes, seriesID: item.id, seasonID: season)
         } catch {
-            if !Task.isCancelled { model.error = error.localizedDescription }
+            if !Task.isCancelled && cached == nil { model.error = error.localizedDescription }
         }
     }
 
@@ -635,7 +729,7 @@ struct DetailPage: View {
         }
     }
 
-    static func preferredSeasonID(seasons: [JellyfinItem], nextUp: JellyfinItem?) -> String? {
+    nonisolated static func preferredSeasonID(seasons: [JellyfinItem], nextUp: JellyfinItem?) -> String? {
         if let seasonID = nextUp?.seasonId, seasons.contains(where: { $0.id == seasonID }) {
             return seasonID
         }

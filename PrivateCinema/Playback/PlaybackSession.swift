@@ -512,7 +512,8 @@ final class PlaybackSession {
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.poll()
-                try? await Task.sleep(for: .milliseconds(300))
+                let intervalMs = (self?.videoReady == true) ? 300 : 100
+                try? await Task.sleep(for: .milliseconds(intervalMs))
             }
         }
     }
@@ -1020,6 +1021,8 @@ final class PlaybackSession {
         lastLoadedState = snapshot.loaded
         if snapshot.videoReady && !videoReady {
             videoReady = true
+            surface.syncMetalLayerGeometry()
+            surface.setVideoLayerVisible(true)
         }
         guard snapshot.loaded else { return }
         if snapshot.ended {

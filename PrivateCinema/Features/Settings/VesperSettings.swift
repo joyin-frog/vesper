@@ -19,6 +19,7 @@ struct VesperConfiguration: Codable, Equatable {
     let subtitleFont: String
     let preserveSubtitleStyle: Bool
     let useVibrancy: Bool
+    let backgroundCacheEnabled: Bool
 
     init(
         version: Int = currentVersion,
@@ -32,7 +33,8 @@ struct VesperConfiguration: Codable, Equatable {
         subtitlePosition: Double = 100,
         subtitleFont: String = "PingFang SC",
         preserveSubtitleStyle: Bool = true,
-        useVibrancy: Bool = false
+        useVibrancy: Bool = false,
+        backgroundCacheEnabled: Bool = true
     ) {
         self.version = version
         self.policy = policy
@@ -46,6 +48,7 @@ struct VesperConfiguration: Codable, Equatable {
         self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
         self.preserveSubtitleStyle = preserveSubtitleStyle
         self.useVibrancy = useVibrancy
+        self.backgroundCacheEnabled = backgroundCacheEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -66,6 +69,7 @@ struct VesperConfiguration: Codable, Equatable {
         subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
         preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
         useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? false
+        backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
     }
 
     static func decode(from data: Data) throws -> VesperConfiguration {
@@ -97,6 +101,7 @@ struct VesperSettings: View {
                     case .servers: serversTab
                     case .playback: playbackTab
                     case .subtitles: subtitlesTab
+                    case .shortcuts: shortcutsTab
                     }
                     if let message = state.message {
                         Text(message)
@@ -154,7 +159,7 @@ struct VesperSettings: View {
                 Text("设置")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(Cinema.text)
-                Text("服务器连接、Metal 播放引擎、字幕与外观偏好")
+                Text("服务器连接、Metal 播放引擎、字幕、快捷键与外观偏好")
                     .font(.system(size: 13))
                     .foregroundStyle(Cinema.secondary)
             }
@@ -211,8 +216,8 @@ struct VesperSettings: View {
                 cardDivider
 
                 settingsRow(
-                    title: "海报与目录缓存",
-                    subtitle: store.cachedAt.map { "加速封面加载与首屏秒开（不下载视频） · 上次同步 \(Self.cacheDateFormatter.string(from: $0))" } ?? "加速封面加载与首屏秒开，不下载视频文件"
+                    title: "封面、详情与演职员缓存",
+                    subtitle: cacheSubtitle
                 ) {
                     Button {
                         clearOfflineAndArtworkCache()
@@ -227,6 +232,15 @@ struct VesperSettings: View {
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .disabled(state.clearingCache)
+                }
+
+                cardDivider
+
+                settingsRow(
+                    title: "后台自动预缓存",
+                    subtitle: "空闲时低速缓存封面、详情、演职员与片库首页，减少重复刷新；播放视频时自动暂停"
+                ) {
+                    obsidianToggle(label: "后台自动预缓存", isOn: $store.backgroundCacheEnabled)
                 }
 
                 if !store.hiddenContinueWatchingIDs.isEmpty {
@@ -264,21 +278,22 @@ struct VesperSettings: View {
                     }
                 }
             }
-
-            settingsCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("常用快捷键")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Cinema.text)
-                    Text("空格 / K 播放暂停 · ←/→ 快退进 10 秒（长按 → 2×） · J/L 15 秒 · Tab 跳片头 · E 选集 · [/] 上下集 · F 全屏 · I 诊断 · M 静音 · Esc 收起 · ⌘K 搜索 · ⌘O 本地文件 · ⌘[/] 后退前进 · ⌃⌘S 侧栏")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                        .lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(14)
-            }
         }
+    }
+
+    private var cacheSubtitle: String {
+        var parts: [String] = []
+        if store.cacheSizeBytes > 0 {
+            let formatted = ByteCountFormatter.string(fromByteCount: Int64(store.cacheSizeBytes), countStyle: .file)
+            parts.append("已缓存 \(formatted)")
+        }
+        if store.warmingCache {
+            parts.append("后台预缓存中…")
+        } else if let syncedAt = store.cachedAt {
+            parts.append("上次同步 \(Self.cacheDateFormatter.string(from: syncedAt))")
+        }
+        parts.append("仅缓存图文与目录，不下载视频文件")
+        return parts.joined(separator: " · ")
     }
 
     // MARK: - Tab 2: Servers
@@ -603,6 +618,89 @@ struct VesperSettings: View {
         }
     }
 
+    // MARK: - Tab 5: Shortcuts
+
+    private var shortcutsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            shortcutSection(title: "播放控制", items: [
+                ShortcutEntry(title: "播放 / 暂停", subtitle: nil, keys: ["空格", "K"]),
+                ShortcutEntry(title: "快退 / 快进 15 秒", subtitle: "按住 ⇧ 配合 ← / → 可单次跳转 30 秒", keys: ["←", "→", "J", "L"]),
+                ShortcutEntry(title: "临时 2× 倍速快进", subtitle: "播放时按住不放，松开自动恢复原倍速", keys: ["长按 →"]),
+                ShortcutEntry(title: "调节音量", subtitle: "每次增减 5%", keys: ["↑", "↓"]),
+                ShortcutEntry(title: "静音 / 取消静音", subtitle: nil, keys: ["M"]),
+                ShortcutEntry(title: "跳过片头 / 片尾", subtitle: "出现跳过提示胶囊时生效", keys: ["Tab"])
+            ])
+
+            shortcutSection(title: "剧集与画面", items: [
+                ShortcutEntry(title: "展开剧集列表", subtitle: "播放剧集时可用", keys: ["E"]),
+                ShortcutEntry(title: "上一集 / 下一集", subtitle: nil, keys: ["[", "]"]),
+                ShortcutEntry(title: "进入 / 退出全屏", subtitle: nil, keys: ["F"]),
+                ShortcutEntry(title: "播放诊断信息", subtitle: "查看渲染、硬解、HDR 与缓冲状态", keys: ["I"]),
+                ShortcutEntry(title: "收起浮窗或切换迷你播控", subtitle: "依次收起弹窗、退出全屏或最小化播放器", keys: ["Esc"])
+            ])
+
+            shortcutSection(title: "浏览与窗口", items: [
+                ShortcutEntry(title: "全局快速搜索", subtitle: "支持片名、拼音首字母、演职员与类型", keys: ["⌘K"]),
+                ShortcutEntry(title: "打开本地视频文件", subtitle: nil, keys: ["⌘O"]),
+                ShortcutEntry(title: "刷新当前页面与片库", subtitle: nil, keys: ["⌘R"]),
+                ShortcutEntry(title: "后退 / 前进", subtitle: nil, keys: ["⌘[", "⌘]"]),
+                ShortcutEntry(title: "显示 / 隐藏侧栏", subtitle: nil, keys: ["⌃⌘S"]),
+                ShortcutEntry(title: "打开设置", subtitle: nil, keys: ["⌘,"])
+            ])
+        }
+    }
+
+    private func shortcutSection(title: String, items: [ShortcutEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Cinema.secondary)
+                .padding(.horizontal, 4)
+
+            settingsCard {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, entry in
+                    if index > 0 {
+                        cardDivider
+                    }
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Cinema.text)
+                            if let subtitle = entry.subtitle {
+                                Text(subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white.opacity(0.45))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 10)
+                        HStack(spacing: 5) {
+                            ForEach(entry.keys, id: \.self) { key in
+                                Text(key)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(Color.white.opacity(0.88))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Color.white.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
+                                    )
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                                            .allowsHitTesting(false)
+                                    }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                }
+            }
+        }
+    }
+
     // MARK: - Reusable Obsidian Settings Primitives
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -732,7 +830,7 @@ struct VesperSettings: View {
         Task {
             defer { state.clearingCache = false }
             await store.clearCaches()
-            state.message = "已清除离线片库快照与图片缓存。"
+            state.message = "已清除封面、详情、演职员与离线目录缓存。"
         }
     }
 
@@ -756,7 +854,8 @@ struct VesperSettings: View {
                 subtitlePosition: player.subtitlePosition,
                 subtitleFont: player.subtitleFont,
                 preserveSubtitleStyle: player.preserveSubtitleStyle,
-                useVibrancy: store.useVibrancy
+                useVibrancy: store.useVibrancy,
+                backgroundCacheEnabled: store.backgroundCacheEnabled
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
         } catch { state.message = error.localizedDescription }
@@ -779,6 +878,7 @@ struct VesperSettings: View {
             player.subtitleFont = configuration.subtitleFont
             player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
             store.useVibrancy = configuration.useVibrancy
+            store.backgroundCacheEnabled = configuration.backgroundCacheEnabled
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
     }
@@ -798,8 +898,14 @@ struct VesperSettings: View {
     }
 }
 
-private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, servers, playback, subtitles
+private struct ShortcutEntry {
+    let title: String
+    let subtitle: String?
+    let keys: [String]
+}
+
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case general, servers, playback, subtitles, shortcuts
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -807,6 +913,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .servers: "服务器"
         case .playback: "播放"
         case .subtitles: "字幕"
+        case .shortcuts: "快捷键"
         }
     }
     var symbol: String {
@@ -815,6 +922,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .servers: "server.rack"
         case .playback: "play.fill"
         case .subtitles: "captions.bubble"
+        case .shortcuts: "keyboard"
         }
     }
 }

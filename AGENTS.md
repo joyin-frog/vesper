@@ -15,7 +15,20 @@ Vesper（暮影）是原生 macOS SwiftUI + AppKit Jellyfin 客户端，工程�
 - **安全与隐私**：Token 仅存 Keychain、密码不落盘；搜索历史/隐藏续看/离线目录按服务器与账户隔离；测试必须使用独立 `UserDefaults` suite 与临时目录，禁止写入真实服务器地址、Token 或私人媒体路径。
 - **文档校验**：所有 Markdown 相对链接必须有效，禁止写入私人会话链接；提交前确保不泄露个人路径或凭证。
 
-## 本地验证（提交前）
+## 本地验证
+
+- **迭代期快速验证**（多轮修改中，避免反复触发双架构 Release 编译与冗长日志）：
+
+```sh
+python3 tools/check-repository.py
+xcodebuild -project PrivateCinema.xcodeproj -scheme PrivateCinema -derivedDataPath DerivedData \
+  -clonedSourcePackagesDirPath DerivedData/SourcePackages -onlyUsePackageVersionsFromResolvedFile \
+  -disableAutomaticPackageResolution -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
+  -parallel-testing-enabled NO test
+```
+（定向改动可追加 `-only-testing:PrivateCinemaTests/<TestClass>` 进一步提速；读取超长源文件时优先搜索定位后局部阅读。）
+
+- **提交 / 提 PR 前全量验证**（最后统一执行一次，覆盖全部单测与通用架构 Release 编译）：
 
 ```sh
 python3 tools/check-repository.py

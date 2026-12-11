@@ -122,6 +122,7 @@ struct PersonPage: View {
                                         if let updated = await store.mark(item, favorite: favorite, watched: watched),
                                            let idx = model.items.firstIndex(where: { $0.id == item.id }) {
                                             model.items[idx] = updated
+                                            await store.saveCachedPerson(bio: model.bio, items: model.items, personID: person.id)
                                         }
                                     }
                                 }
@@ -138,9 +139,9 @@ struct PersonPage: View {
         }
         .coordinateSpace(name: "personScroll")
         .scrollIndicators(.hidden)
-        .task(id: person.id) { await load() }
+        .task(id: person.id) { await load(forceRefresh: false) }
         .onChange(of: refreshToken) { _, _ in
-            Task { await load() }
+            Task { await load(forceRefresh: true) }
         }
     }
 
@@ -237,7 +238,7 @@ struct PersonPage: View {
         .focusEffectDisabled()
     }
 
-    private func load() async {
+    private func load(forceRefresh: Bool = false) async {
         model.error = nil
 
         if store.demo {
@@ -252,13 +253,27 @@ struct PersonPage: View {
             return
         }
 
+        let cached = await store.cachedPerson(personID: person.id)
+        guard !Task.isCancelled else { return }
+        if let cached {
+            model.items = cached.items
+            model.bio = cached.bio
+        }
+
         guard let client = store.client else {
-            model.error = "请先连接 Jellyfin 服务器以查看演职员作品。"
+            if cached == nil {
+                model.error = "请先连接 Jellyfin 服务器以查看演职员作品。"
+            }
             model.loading = false
             return
         }
 
-        model.loading = true
+        if !forceRefresh, let cached, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.personTTL) {
+            model.loading = false
+            return
+        }
+
+        model.loading = model.items.isEmpty
         defer { model.loading = false }
 
         do {
@@ -269,8 +284,9 @@ struct PersonPage: View {
             model.items = page.items
             let overview = detail?.overview?.trimmingCharacters(in: .whitespacesAndNewlines)
             model.bio = (overview?.isEmpty == false) ? overview : nil
+            await store.saveCachedPerson(bio: model.bio, items: model.items, personID: person.id)
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled && cached == nil {
                 model.error = error.localizedDescription
             }
         }

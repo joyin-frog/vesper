@@ -217,8 +217,7 @@ struct PlayerView: View {
                     VStack(spacing: 0) {
                         topBar
                             .onHover { hovering in
-                                overlay.hoveringTopBar = hovering
-                                overlay.reveal()
+                                overlay.setTopBarHovered(hovering)
                             }
                         Spacer(minLength: 0)
                     }
@@ -260,8 +259,7 @@ struct PlayerView: View {
                             .padding(.horizontal, 20)
                             .padding(.bottom, 14)
                             .onHover { hovering in
-                                overlay.hoveringControls = hovering
-                                overlay.reveal()
+                                overlay.setControlsHovered(hovering)
                             }
                         }
                         .transition(reduceMotion ? .identity : .opacity)
@@ -269,7 +267,12 @@ struct PlayerView: View {
                 }
             }
             .onContinuousHover { phase in
-                if case .active = phase { overlay.reveal() }
+                switch phase {
+                case .active(let location):
+                    overlay.handlePointerMoved(to: location)
+                case .ended:
+                    overlay.handlePointerExited()
+                }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: player.videoReady)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showOSD)
@@ -306,6 +309,12 @@ struct PlayerView: View {
         .onChange(of: player.paused) { _, paused in
             if paused {
                 overlay.cancelRightKeyHold(player: player)
+            } else {
+                if overlay.visible {
+                    overlay.rescheduleAutoHide()
+                } else {
+                    hideCursorIfAppropriate()
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -328,8 +337,8 @@ struct PlayerView: View {
         }
         .onChange(of: showOSD) { _, visible in
             player.setSubtitleOSDShift(visible && !player.ended)
-            if !visible, player.isPresented, !player.paused, !player.ended, player.failure == nil, NSApp.modalWindow == nil {
-                NSCursor.setHiddenUntilMouseMoves(true)
+            if !visible {
+                hideCursorIfAppropriate()
             }
         }
         .onChange(of: player.subtitleSizeCapability) { _, _ in
@@ -350,6 +359,21 @@ struct PlayerView: View {
     private func syncFullScreenState() {
         let hostWindow = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible }) ?? NSApp.keyWindow
         overlay.isFullScreen = hostWindow?.styleMask.contains(.fullScreen) == true
+    }
+
+    private func hideCursorIfAppropriate() {
+        guard !showOSD,
+              player.isPresented,
+              !player.paused,
+              !player.ended,
+              !player.loading,
+              player.failure == nil,
+              NSApp.isActive,
+              NSApp.modalWindow == nil else { return }
+        if let window = NSApp.keyWindow,
+           window.frame.contains(NSEvent.mouseLocation) {
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
     }
 
     // MARK: - Top Title Bar & Diagnostics HUD
@@ -493,10 +517,7 @@ struct PlayerView: View {
                         .opacity(player.previous == nil ? 0.30 : 1)
                     }
 
-                    osdIconButton("gobackward.15", label: "后退 15 秒 (J)", size: 32, iconSize: 15) {
-                        overlay.activePopover = nil
-                        player.skip(-15)
-                    }
+                    seekStepButton(direction: .backward)
                     Button {
                         overlay.activePopover = nil
                         player.toggle()
@@ -514,10 +535,7 @@ struct PlayerView: View {
                     .focusEffectDisabled()
                     .accessibilityLabel(player.paused ? "播放" : "暂停")
                     .help(player.paused ? "播放 (空格)" : "暂停 (空格)")
-                    osdIconButton("goforward.15", label: "快进 15 秒 (L)", size: 32, iconSize: 15) {
-                        overlay.activePopover = nil
-                        player.skip(15)
-                    }
+                    seekStepButton(direction: .forward)
 
                     if isEpisodic {
                         osdIconButton(
@@ -1094,6 +1112,59 @@ struct PlayerView: View {
         .focusEffectDisabled()
     }
 
+    private func seekStepButton(direction: PlaybackLogic.SeekDirection) -> some View {
+        let isForward = direction == .forward
+        let symbol = isForward ? "goforward.15" : "gobackward.15"
+        let label = isForward ? "快进 15 秒 (→ / L)" : "后退 15 秒 (← / J)"
+        let isPreparing = overlay.preparingSeekDirection == direction
+        let isPulsing = overlay.activeSeekFeedback == direction
+        let pulsePhase = isPulsing ? overlay.seekPulsePhase : 0
+        let kickAngle: Double = {
+            guard !reduceMotion else { return 0 }
+            let sign: Double = isForward ? 1 : -1
+            if pulsePhase == 2 { return sign * 26 }
+            if pulsePhase == 1 { return sign * 19 }
+            if isPreparing { return sign * 8 }
+            return 0
+        }()
+        let iconScale: CGFloat = {
+            guard !reduceMotion else { return 1 }
+            if pulsePhase == 2 { return 1.18 }
+            if pulsePhase == 1 { return 1.13 }
+            if isPreparing { return 0.90 }
+            return 1.0
+        }()
+        let fillOpacity: Double = isPulsing ? 0.28 : (isPreparing ? 0.19 : 0.08)
+
+        return Button {
+            overlay.activePopover = nil
+            let delta = isForward ? PlaybackLogic.defaultSeekStep : -PlaybackLogic.defaultSeekStep
+            player.skip(delta)
+            overlay.triggerSeekFeedback(direction)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: (isPulsing || isPreparing) ? .semibold : .medium))
+                .foregroundStyle((isPulsing || isPreparing) ? Color.white : Color.white.opacity(0.86))
+                .rotationEffect(.degrees(kickAngle))
+                .scaleEffect(iconScale)
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(fillOpacity), in: Circle())
+                .overlay {
+                    if isPulsing || isPreparing {
+                        Circle()
+                            .strokeBorder(Color.white.opacity(isPulsing ? 0.42 : 0.24), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.58), value: pulsePhase)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isPreparing)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
     private func osdIconButton(
         _ symbol: String,
         label: String,
@@ -1395,16 +1466,16 @@ struct PlayerView: View {
                 return true
             case 123: // Left Arrow
                 overlay.activePopover = nil
-                let delta: Double = shift ? -30 : -10
+                let delta: Double = shift ? -PlaybackLogic.coarseSeekStep : -PlaybackLogic.defaultSeekStep
                 player.skip(delta)
-                overlay.showSeekHUD(delta: delta)
+                overlay.triggerSeekFeedback(.backward)
                 return true
-            case 124: // Right Arrow (short press: +10s; long press while playing: 2x speed boost)
+            case 124: // Right Arrow (short press: +15s; long press while playing: 2x speed boost)
                 overlay.activePopover = nil
                 if shift || player.paused || player.ended || player.failure != nil {
-                    let delta: Double = shift ? 30 : 10
+                    let delta: Double = shift ? PlaybackLogic.coarseSeekStep : PlaybackLogic.defaultSeekStep
                     player.skip(delta)
-                    overlay.showSeekHUD(delta: delta)
+                    overlay.triggerSeekFeedback(.forward)
                     return true
                 }
                 return overlay.handleRightArrowKeyDown(isRepeat: event.isARepeat, player: player)
@@ -1462,13 +1533,13 @@ struct PlayerView: View {
                 return true
             case "j":
                 overlay.activePopover = nil
-                player.skip(-15)
-                overlay.showSeekHUD(delta: -15)
+                player.skip(-PlaybackLogic.defaultSeekStep)
+                overlay.triggerSeekFeedback(.backward)
                 return true
             case "l":
                 overlay.activePopover = nil
-                player.skip(15)
-                overlay.showSeekHUD(delta: 15)
+                player.skip(PlaybackLogic.defaultSeekStep)
+                overlay.triggerSeekFeedback(.forward)
                 return true
             case "m":
                 player.toggleMute()
@@ -1821,16 +1892,22 @@ private struct ObsidianProgressBar: View {
                 if let previewFraction, duration > 0 {
                     let hoverTime = previewFraction * duration
                     let hoverChapter = chapters.count > 1 ? PlaybackLogic.currentChapter(at: hoverTime, in: chapters)?.title : nil
-                    let tooltipText = hoverChapter.map { "\(formatTime(hoverTime)) · \($0)" } ?? formatTime(hoverTime)
-                    let estimatedHalfWidth = min(max(CGFloat(tooltipText.count) * 4.5 + 16, 44), width / 2)
+                    let tooltipText = PlaybackLogic.formatProgressTooltip(
+                        timeText: formatTime(hoverTime),
+                        chapterTitle: hoverChapter
+                    )
+                    let visualUnits = tooltipText.unicodeScalars.reduce(CGFloat(0)) { acc, scalar in
+                        acc + (scalar.isASCII ? 6.5 : 11.0)
+                    }
+                    let estimatedHalfWidth = min(max((visualUnits + 18) * 0.5, 28), max(width * 0.5 - 4, 28))
                     let tooltipX = min(max(width * previewFraction, estimatedHalfWidth), width - estimatedHalfWidth)
                     Text(tooltipText)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .frame(maxWidth: max(width - 24, 88))
+                        .fixedSize()
                         .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 3)
                         .background(Cinema.popover, in: Capsule())
                         .overlay(
@@ -1839,7 +1916,7 @@ private struct ObsidianProgressBar: View {
                                 .allowsHitTesting(false)
                         )
                         .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
-                        .position(x: tooltipX, y: -10)
+                        .position(x: tooltipX, y: -14)
                         .allowsHitTesting(false)
                 }
             }
@@ -2031,13 +2108,18 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     @Published var seeking = false
     @Published var position = 0.0
     @Published var hud: TransientHUD? = nil
+    @Published var preparingSeekDirection: PlaybackLogic.SeekDirection? = nil
+    @Published var activeSeekFeedback: PlaybackLogic.SeekDirection? = nil
+    @Published var seekPulsePhase = 0
     @Published var showRemainingTime: Bool = UserDefaults.standard.bool(forKey: "playerShowRemainingTime")
     private var volumeButtonHovered = false
     private var volumeSliderHovered = false
     private var volumeDragging = false
+    private var lastHoverLocation: CGPoint?
     private var volumeHideTask: Task<Void, Never>?
     private var hide: Task<Void, Never>?
     private var hudHideTask: Task<Void, Never>?
+    private var seekFeedbackTask: Task<Void, Never>?
     private var seekAccumulator = PlaybackLogic.SeekHUDAccumulator()
     private var rightHoldTask: Task<Void, Never>?
     private var rightKeyHeld = false
@@ -2066,6 +2148,11 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         rightHoldTask = nil
         hudHideTask?.cancel()
         hudHideTask = nil
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = nil
+        preparingSeekDirection = nil
+        activeSeekFeedback = nil
+        seekPulsePhase = 0
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
@@ -2073,9 +2160,54 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     }
 
     func dismissIfIdle() {
-        guard !hoveringControls, !hoveringTopBar, !seeking, activePopover == nil, !volumePopoverVisible else { return }
+        guard PlaybackLogic.OSDAutoHidePolicy.canAutoHide(
+            seeking: seeking,
+            volumeDragging: volumeDragging,
+            hasActivePopover: activePopover != nil
+        ) else { return }
         hide?.cancel()
+        hoveringControls = false
+        hoveringTopBar = false
+        volumeButtonHovered = false
+        volumeSliderHovered = false
+        volumeHideTask?.cancel()
+        volumeHideTask = nil
+        volumePopoverVisible = false
         visible = false
+    }
+
+    func handlePointerMoved(to location: CGPoint) {
+        if let last = lastHoverLocation,
+           abs(location.x - last.x) < 1.0 && abs(location.y - last.y) < 1.0 {
+            return
+        }
+        lastHoverLocation = location
+        reveal()
+    }
+
+    func handlePointerExited() {
+        lastHoverLocation = nil
+        if visible {
+            rescheduleAutoHide()
+        }
+    }
+
+    func setControlsHovered(_ hovering: Bool) {
+        hoveringControls = hovering
+        if hovering {
+            reveal()
+        } else if visible {
+            rescheduleAutoHide()
+        }
+    }
+
+    func setTopBarHovered(_ hovering: Bool) {
+        hoveringTopBar = hovering
+        if hovering {
+            reveal()
+        } else if visible {
+            rescheduleAutoHide()
+        }
     }
 
     func resetTransientChrome() {
@@ -2085,9 +2217,15 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         volumeButtonHovered = false
         volumeSliderHovered = false
         volumeDragging = false
+        lastHoverLocation = nil
         volumeHideTask?.cancel()
         volumeHideTask = nil
         volumePopoverVisible = false
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = nil
+        preparingSeekDirection = nil
+        activeSeekFeedback = nil
+        seekPulsePhase = 0
     }
 
     func showTransientHUD(icon: String, text: String, progress: Double? = nil, durationMs: Int = 650) {
@@ -2106,17 +2244,22 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         }
     }
 
-    func showSeekHUD(delta: Double) {
-        let total = seekAccumulator.add(delta)
-        let icon = total >= 0 ? "goforward" : "gobackward"
-        let label = seekAccumulator.formattedLabel
-        hudHideTask?.cancel()
-        hud = TransientHUD(icon: icon, text: label, progress: nil, persistent: false)
-        hudHideTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(650))
-            guard !Task.isCancelled, let self, self.hud?.persistent == false else { return }
-            self.hud = nil
-            self.seekAccumulator.reset()
+    func prepareSeek(_ direction: PlaybackLogic.SeekDirection) {
+        preparingSeekDirection = direction
+        reveal()
+    }
+
+    func triggerSeekFeedback(_ direction: PlaybackLogic.SeekDirection) {
+        preparingSeekDirection = nil
+        activeSeekFeedback = direction
+        seekPulsePhase = (seekPulsePhase == 1) ? 2 : 1
+        reveal()
+        seekFeedbackTask?.cancel()
+        seekFeedbackTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(240))
+            guard !Task.isCancelled, let self else { return }
+            self.activeSeekFeedback = nil
+            self.seekPulsePhase = 0
         }
     }
 
@@ -2143,12 +2286,14 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         }
         rightKeyHeld = true
         rightKeyBoosted = false
+        prepareSeek(.forward)
         rightHoldTask?.cancel()
         rightHoldTask = Task { [weak self, weak player] in
             try? await Task.sleep(for: .milliseconds(260))
             guard !Task.isCancelled, let self, let player,
                   self.rightKeyHeld, player.isPresented,
                   !player.paused, !player.ended, player.failure == nil else { return }
+            self.preparingSeekDirection = nil
             self.rightKeyBoosted = true
             player.beginSpeedBoost()
             self.hudHideTask?.cancel()
@@ -2168,13 +2313,17 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         rightHoldTask?.cancel()
         rightHoldTask = nil
         rightKeyHeld = false
+        preparingSeekDirection = nil
         if rightKeyBoosted {
             rightKeyBoosted = false
             player.endSpeedBoost()
-            showTransientHUD(icon: "play.fill", text: "恢复 \(player.playbackSpeed)×", durationMs: 480)
+            if hud?.persistent == true {
+                hud = nil
+            }
+            reveal()
         } else {
-            player.skip(10)
-            showSeekHUD(delta: 10)
+            player.skip(PlaybackLogic.defaultSeekStep)
+            triggerSeekFeedback(.forward)
         }
         return true
     }
@@ -2183,6 +2332,7 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         rightHoldTask?.cancel()
         rightHoldTask = nil
         rightKeyHeld = false
+        preparingSeekDirection = nil
         if rightKeyBoosted || player.isSpeedBoosting {
             rightKeyBoosted = false
             player.endSpeedBoost()
@@ -2210,16 +2360,19 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     func setVolumeButtonHovered(_ hovering: Bool) {
         volumeButtonHovered = hovering
         updateVolumePopover()
+        if visible { rescheduleAutoHide() }
     }
 
     func setVolumeSliderHovered(_ hovering: Bool) {
         volumeSliderHovered = hovering
         updateVolumePopover()
+        if visible { rescheduleAutoHide() }
     }
 
     func setVolumeDragging(_ dragging: Bool) {
         volumeDragging = dragging
         updateVolumePopover()
+        if visible { rescheduleAutoHide() }
     }
 
     private func updateVolumePopover() {
@@ -2250,12 +2403,31 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
 
     func reveal() {
         if !visible { visible = true }
+        rescheduleAutoHide()
+    }
+
+    func rescheduleAutoHide() {
         hide?.cancel()
+        let delayMs = PlaybackLogic.OSDAutoHidePolicy.hideDelayMs(
+            hoveringControls: hoveringControls,
+            hoveringTopBar: hoveringTopBar,
+            volumePopoverVisible: volumePopoverVisible
+        )
         hide = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1600))
+            try? await Task.sleep(for: .milliseconds(delayMs))
             guard !Task.isCancelled, let self,
-                  !self.hoveringControls, !self.hoveringTopBar, !self.seeking,
-                  self.activePopover == nil, !self.volumePopoverVisible else { return }
+                  PlaybackLogic.OSDAutoHidePolicy.canAutoHide(
+                      seeking: self.seeking,
+                      volumeDragging: self.volumeDragging,
+                      hasActivePopover: self.activePopover != nil
+                  ) else { return }
+            self.hoveringControls = false
+            self.hoveringTopBar = false
+            self.volumeButtonHovered = false
+            self.volumeSliderHovered = false
+            self.volumeHideTask?.cancel()
+            self.volumeHideTask = nil
+            self.volumePopoverVisible = false
             self.visible = false
         }
     }

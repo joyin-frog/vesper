@@ -235,7 +235,8 @@ final class MPVMetalSurface: NSView {
             "position": NSNull(),
             "transform": NSNull(),
             "sublayerTransform": NSNull(),
-            "contentsScale": NSNull()
+            "contentsScale": NSNull(),
+            "hidden": NSNull()
         ]
 
         hostLayer.frame = CGRect(origin: .zero, size: rect.size)
@@ -259,6 +260,7 @@ final class MPVMetalSurface: NSView {
         metalLayer.minificationFilter = .trilinear
         metalLayer.magnificationFilter = .linear
         metalLayer.backgroundColor = NSColor.black.cgColor
+        metalLayer.isHidden = true
         metalLayer.actions = noAnimations
 
         hostLayer.addSublayer(metalLayer)
@@ -483,11 +485,26 @@ final class MPVMetalSurface: NSView {
         engine.setHDRPassthroughPreference(enabled)
     }
 
+    func setVideoLayerVisible(_ visible: Bool) {
+        let shouldHide = !visible
+        guard metalLayer.isHidden != shouldHide else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        metalLayer.isHidden = shouldHide
+        CATransaction.commit()
+    }
+
     func load(url: URL, authorization: String?, proxyURL: String?, position: Double) {
+        videoLayout = nil
+        setVideoLayerVisible(false)
         engine.load(url: url, authorization: authorization, proxyURL: proxyURL, position: position)
     }
 
     func dispatchCommand(_ arguments: [String]) {
+        if arguments.first == "stop" {
+            videoLayout = nil
+            setVideoLayerVisible(false)
+        }
         engine.dispatchCommand(arguments)
     }
 
@@ -537,8 +554,7 @@ private final class MPVEngine: @unchecked Sendable {
     private var desiredSubPosition = "100"
     private var desiredSubFont = "PingFang SC"
     private var desiredSubOverride = "no"
-    private var loadedState = false
-    private var videoReadyState = false
+    private var transition = PlaybackLogic.LoadTransitionState()
     private var endedState = false
     private var failureState: String?
     private var logBuffer: [String] = []
@@ -605,8 +621,8 @@ private final class MPVEngine: @unchecked Sendable {
             }
             guard self.ensureMPVInitialized() else { return }
 
-            self.loadedState = false
-            self.videoReadyState = false
+            self.discardPendingEvents()
+            self.transition.beginLoad()
             self.endedState = false
             self.failureState = nil
             self.cachedTracks = nil
@@ -615,8 +631,6 @@ private final class MPVEngine: @unchecked Sendable {
             self.chaptersLoaded = false
             self.reportVideoLayout(nil)
 
-            // Flush previous media cleanly before loading the new file so old frames stop immediately.
-            _ = self.runCommand(["stop"])
             self.setHTTPHeaders(authorization)
             self.setPropertyString("http-proxy", proxyURL ?? "")
             self.setPropertyString("volume", String(self.desiredVolume))
@@ -632,6 +646,7 @@ private final class MPVEngine: @unchecked Sendable {
             let location = url.isFileURL ? url.path : url.absoluteString
             let status = self.runCommand(["loadfile", location, "replace", "-1", startArg])
             if status < 0, let err = mpv_error_string(status) {
+                self.transition.reset()
                 self.failureState = String(cString: err)
             }
         }
@@ -661,8 +676,7 @@ private final class MPVEngine: @unchecked Sendable {
             }
             guard self.mpv != nil else { return }
             if arguments.first == "stop" {
-                self.loadedState = false
-                self.videoReadyState = false
+                self.transition.reset()
                 self.endedState = false
                 self.cachedTracks = nil
                 self.lastDiagnosticsRead = nil
@@ -712,13 +726,27 @@ private final class MPVEngine: @unchecked Sendable {
             let logs = self.logBuffer
             self.logBuffer.removeAll(keepingCapacity: true)
 
-            let playingFile = self.loadedState && !self.endedState && self.failureState == nil
+            let playingFile = self.transition.fileLoaded && !self.endedState && self.failureState == nil
             let pausedForCache = playingFile && self.getPropertyString("paused-for-cache") == "yes"
             let position = playingFile ? self.getPropertyString("time-pos").flatMap(Double.init) : nil
-            if playingFile && !self.videoReadyState && !pausedForCache && position != nil,
-               self.getPropertyString("vo-configured") == "yes" {
-                self.videoReadyState = true
-                self.refreshVideoLayout()
+            if playingFile && !self.transition.videoReady {
+                let hasVideoTrack = self.getPropertyString("vid") != "no"
+                    && (self.getPropertyString("current-tracks/video/id") != nil || self.getPropertyString("video-params/w") != nil)
+                let voConfigured = self.getPropertyString("vo-configured") == "yes"
+                let seeking = self.getPropertyString("seeking") == "yes"
+                let coreIdle = self.getPropertyString("core-idle") == "yes"
+                let becameReady = self.transition.evaluateVideoReady(
+                    hasVideoTrack: hasVideoTrack,
+                    voConfigured: voConfigured,
+                    seeking: seeking,
+                    pausedForCache: pausedForCache,
+                    coreIdle: coreIdle,
+                    position: position,
+                    nowSeconds: ProcessInfo.processInfo.systemUptime
+                )
+                if becameReady {
+                    self.refreshVideoLayout()
+                }
             }
 
             var diagnostics: MPVMetalSurface.DiagnosticSnapshot?
@@ -738,8 +766,8 @@ private final class MPVEngine: @unchecked Sendable {
             }
 
             completion(MPVMetalSurface.Snapshot(
-                loaded: self.loadedState,
-                videoReady: self.videoReadyState,
+                loaded: self.transition.fileLoaded,
+                videoReady: self.transition.videoReady,
                 ended: self.endedState,
                 failure: self.failureState,
                 paused: !playingFile || self.getPropertyString("pause") == "yes",
@@ -785,7 +813,7 @@ private final class MPVEngine: @unchecked Sendable {
 
     private func readDiagnostics(pausedForCache: Bool) -> MPVMetalSurface.DiagnosticSnapshot {
         let activeCodec = cachedTracks?.first { $0.type == "sub" && $0.selected }?.codec
-        let hasActiveTextSubtitle = activeCodec.map(Self.textSubtitleCodecs.contains) == true && videoReadyState && !pausedForCache
+        let hasActiveTextSubtitle = activeCodec.map(Self.textSubtitleCodecs.contains) == true && transition.videoReady && !pausedForCache
             ? !(getPropertyString("sub-text") ?? "").isEmpty : nil
         return MPVMetalSurface.DiagnosticSnapshot(
             hwdecCurrent: getPropertyString("hwdec-current"),
@@ -921,8 +949,7 @@ private final class MPVEngine: @unchecked Sendable {
         mpv = nil
         mpv_terminate_destroy(handle)
         wakeupBridge = nil
-        loadedState = false
-        videoReadyState = false
+        transition.reset()
         endedState = false
         cachedTracks = nil
         lastDiagnosticsRead = nil
@@ -994,6 +1021,18 @@ private final class MPVEngine: @unchecked Sendable {
         }
     }
 
+    private func discardPendingEvents() {
+        guard let mpv else { return }
+        while true {
+            guard let event = mpv_wait_event(mpv, 0) else { break }
+            if event.pointee.event_id == MPV_EVENT_NONE { break }
+            if event.pointee.event_id == MPV_EVENT_SHUTDOWN {
+                teardownMPV()
+                return
+            }
+        }
+    }
+
     private func drainEvents() {
         guard let mpv else { return }
         while true {
@@ -1012,35 +1051,46 @@ private final class MPVEngine: @unchecked Sendable {
                         logBuffer.append("[\(prefix)/\(level)] \(text)")
                     }
                 }
+            case MPV_EVENT_START_FILE:
+                let entryID = event.pointee.data?
+                    .assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id ?? 0
+                transition.handleStartFile(playlistEntryID: entryID)
             case MPV_EVENT_FILE_LOADED:
-                loadedState = true
-                cachedTracks = nil
-                chaptersLoaded = false
-                lastDiagnosticsRead = nil
-                refreshVideoLayout()
+                if transition.handleFileLoaded() {
+                    cachedTracks = nil
+                    chaptersLoaded = false
+                    lastDiagnosticsRead = nil
+                    refreshVideoLayout()
+                }
             case MPV_EVENT_VIDEO_RECONFIG:
-                lastDiagnosticsRead = nil
-                refreshVideoLayout()
+                if transition.handleVideoReconfig() {
+                    lastDiagnosticsRead = nil
+                    refreshVideoLayout()
+                }
             case MPV_EVENT_AUDIO_RECONFIG:
-                lastDiagnosticsRead = nil
+                if !transition.awaitingStartFile {
+                    lastDiagnosticsRead = nil
+                }
             case MPV_EVENT_PROPERTY_CHANGE:
                 switch ObservedProperty(rawValue: event.pointee.reply_userdata) {
                 case .tracks:
-                    cachedTracks = nil
-                    lastDiagnosticsRead = nil
+                    if !transition.awaitingStartFile {
+                        cachedTracks = nil
+                        lastDiagnosticsRead = nil
+                    }
                 case .layout:
-                    if loadedState { refreshVideoLayout() }
+                    if transition.fileLoaded { refreshVideoLayout() }
                 case nil:
                     break
                 }
             case MPV_EVENT_PLAYBACK_RESTART:
-                refreshVideoLayout()
-                if loadedState && getPropertyString("vo-configured") == "yes" {
-                    videoReadyState = true
+                if transition.handlePlaybackRestart() {
+                    refreshVideoLayout()
                 }
             case MPV_EVENT_END_FILE:
                 if let data = event.pointee.data {
                     let end = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
+                    guard transition.matchesActiveFile(playlistEntryID: end.playlist_entry_id) else { break }
                     if end.reason == MPV_END_FILE_REASON_EOF {
                         endedState = true
                     } else if end.reason == MPV_END_FILE_REASON_ERROR {

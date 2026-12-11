@@ -47,6 +47,22 @@ actor OfflineCatalogCache {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func diskUsageBytes() -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: .skipsHiddenFiles
+        ) else { return 0 }
+        var total = 0
+        for file in files {
+            if let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                total += size
+            }
+        }
+        return total
+    }
+
     private func fileURL(serverID: String, userID: String) -> URL {
         let accountKey = "\(serverID)/\(userID)"
         let digest = SHA256.hash(data: Data(accountKey.utf8))

@@ -8,8 +8,8 @@ final class ArtworkCache: @unchecked Sendable {
     private let memory = NSCache<NSString, NSImage>()
     private let disk: DiskStore
 
-    init(directory: URL? = nil, maxDiskBytes: Int = 250 * 1024 * 1024, maxMemoryBytes: Int = 128 * 1024 * 1024) {
-        memory.countLimit = 250
+    init(directory: URL? = nil, maxDiskBytes: Int = 500 * 1024 * 1024, maxMemoryBytes: Int = 192 * 1024 * 1024) {
+        memory.countLimit = 500
         memory.totalCostLimit = maxMemoryBytes
         let root = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Vesper/Artwork", isDirectory: true)
@@ -19,6 +19,33 @@ final class ArtworkCache: @unchecked Sendable {
 
     func cachedImage(for url: URL) -> NSImage? {
         memory.object(forKey: url.absoluteString as NSString)
+    }
+
+    /// Reads an image from memory or disk cache without issuing any network request.
+    func cachedImageFromDiskOrMemory(for url: URL) async -> NSImage? {
+        if let hit = cachedImage(for: url) { return hit }
+        let key = Self.key(for: url)
+        guard let data = await disk.readCached(key: key),
+              let image = NSImage(data: data) else { return nil }
+        storeInMemory(image, for: url)
+        return image
+    }
+
+    /// Downloads artwork into the disk cache only if missing, without decoding into RAM.
+    func prefetch(url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) async {
+        if cachedImage(for: url) != nil { return }
+        let key = Self.key(for: url)
+        await disk.prefetch(url: url, key: key, fetcher: fetcher)
+    }
+
+    func prefetch(url: URL, client: JellyfinClient) async {
+        await prefetch(url: url) { target in
+            try await client.artwork(at: target)
+        }
+    }
+
+    func diskUsageBytes() async -> Int {
+        await disk.diskUsageBytes()
     }
 
     func image(for url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) async -> NSImage? {
@@ -91,6 +118,34 @@ private actor DiskStore {
         }
         inFlight.removeValue(forKey: key)
         return data
+    }
+
+    func readCached(key: String) -> Data? {
+        read(key: key)
+    }
+
+    func prefetch(url: URL, key: String, fetcher: @escaping @Sendable (URL) async throws -> Data) async {
+        let file = directory.appendingPathComponent(key)
+        if FileManager.default.fileExists(atPath: file.path) {
+            return
+        }
+        _ = await load(url: url, key: key, fetcher: fetcher)
+    }
+
+    func diskUsageBytes() -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: .skipsHiddenFiles
+        ) else { return 0 }
+        var total = 0
+        for file in files {
+            if let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                total += size
+            }
+        }
+        return total
     }
 
     private func read(key: String) -> Data? {

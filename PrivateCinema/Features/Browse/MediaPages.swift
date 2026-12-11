@@ -81,6 +81,7 @@ struct HomePage: View {
                             title: section.title,
                             items: section.items,
                             client: store.client,
+                            cacheServerAddress: store.cacheServerAddress,
                             show: show,
                             play: play,
                             mark: { item, favorite, watched in
@@ -122,6 +123,7 @@ struct HomePage: View {
             MediaArtwork(
                 item: active,
                 client: store.client,
+                cacheServerAddress: store.cacheServerAddress,
                 wide: true,
                 onImageLoaded: { image in
                     onAmbientImage?(image, "\(active.id)-wide")
@@ -225,6 +227,7 @@ struct HomePage: View {
                                 StageFilmstripCard(
                                     item: item,
                                     client: store.client,
+                                    cacheServerAddress: store.cacheServerAddress,
                                     isActive: index == activeIdx,
                                     onActivate: {
                                         if carousel.index != index {
@@ -319,6 +322,7 @@ private struct HomePosterShelf: View {
     let title: String
     let items: [JellyfinItem]
     let client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
     let mark: (JellyfinItem, Bool?, Bool?) -> Void
@@ -345,6 +349,7 @@ private struct HomePosterShelf: View {
                         PosterCard(
                             item: item,
                             client: client,
+                            cacheServerAddress: cacheServerAddress,
                             show: { show(item) },
                             play: { play(item) },
                             mark: { favorite, watched in
@@ -373,6 +378,7 @@ private struct HomePosterShelf: View {
 private struct StageFilmstripCard: View {
     let item: JellyfinItem
     let client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
     let isActive: Bool
     let onActivate: () -> Void
     let show: () -> Void
@@ -387,7 +393,7 @@ private struct StageFilmstripCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Button(action: show) {
-                MediaArtwork(item: item, client: client, wide: true)
+                MediaArtwork(item: item, client: client, cacheServerAddress: cacheServerAddress, wide: true)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .background(Cinema.surface)
                     .overlay(alignment: .bottom) {
@@ -551,6 +557,7 @@ private enum StageTimeFormatter {
 struct PosterCard: View {
     let item: JellyfinItem
     let client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
     var wide = false
     var selecting = false
     var selected = false
@@ -576,7 +583,7 @@ struct PosterCard: View {
                     show()
                 }
             } label: {
-                MediaArtwork(item: item, client: client, wide: wide)
+                MediaArtwork(item: item, client: client, cacheServerAddress: cacheServerAddress, wide: wide)
                     .aspectRatio(wide ? 16.0 / 9 : 2.0 / 3, contentMode: .fit)
                     .saturation(isWatched ? 0.84 : 1.0)
                     .background(Cinema.surface)
@@ -1010,8 +1017,8 @@ struct CatalogPage: View {
                 }
 
                 Picker("排序", selection: $model.sort) {
-                    Text("名称").tag("SortName")
                     Text("最近添加").tag("DateCreated")
+                    Text("名称").tag("SortName")
                     Text("评分").tag("CommunityRating")
                 }
                 .pickerStyle(.menu)
@@ -1114,6 +1121,7 @@ struct CatalogPage: View {
                 PosterCard(
                     item: item,
                     client: store.client,
+                    cacheServerAddress: store.cacheServerAddress,
                     selecting: model.selecting,
                     selected: model.selectedIDs.contains(item.id),
                     show: {
@@ -1220,6 +1228,20 @@ struct CatalogPage: View {
         )
     }
 
+    private var catalogCacheKey: String? {
+        guard model.filter.isEmpty else { return nil }
+        switch route {
+        case .library(let id, _):
+            return "library:\(id):\(model.sort)"
+        case .favorites:
+            return "favorites:\(model.sort)"
+        case .collection(let id, _):
+            return "collection:\(id)"
+        default:
+            return nil
+        }
+    }
+
     private func load(append: Bool = false) async {
         if append && model.loading { return }
         let request = UUID()
@@ -1238,7 +1260,31 @@ struct CatalogPage: View {
             $0.server == key.server &&
             $0.user == key.user
         } == true
-        if !append && !isRefreshOnly {
+        let cacheKey = !append ? catalogCacheKey : nil
+        var cachedEntry: MetadataCache.CatalogPageEntry?
+        if let cacheKey, !store.demo {
+            cachedEntry = await store.cachedCatalog(key: cacheKey)
+            guard model.request == request, !Task.isCancelled else { return }
+        }
+        if let cachedEntry {
+            let hydrated: [JellyfinItem]
+            if case .collection = route {
+                hydrated = CatalogSort.sorted(cachedEntry.items, by: model.sort)
+            } else {
+                hydrated = cachedEntry.items
+            }
+            model.items = hydrated
+            model.total = cachedEntry.total
+            if !isRefreshOnly {
+                model.scrollID = nil
+                model.selectedIDs.removeAll()
+            }
+            if (!isRefreshOnly && MetadataCache.isFresh(cachedEntry.cachedAt, ttl: MetadataCache.catalogTTL)) || store.client == nil {
+                model.completedKey = key
+                model.loading = false
+                return
+            }
+        } else if !append && !isRefreshOnly {
             model.items = []
             model.total = 0
             model.scrollID = nil
@@ -1277,23 +1323,21 @@ struct CatalogPage: View {
                 return
             }
             do {
-                var items = try await client.collectionItems(id: collectionID)
+                let rawItems = try await client.collectionItems(id: collectionID)
                 guard model.request == request, !Task.isCancelled else { return }
+                if let cacheKey {
+                    await store.saveCachedCatalog(items: rawItems, total: rawItems.count, key: cacheKey)
+                }
+                var items = rawItems
                 if model.filter == "IsPlayed" { items = items.filter { $0.userData?.played == true } }
                 if model.filter == "IsUnplayed" { items = items.filter { $0.userData?.played != true } }
-                if model.sort == "SortName" {
-                    items.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
-                } else if model.sort == "CommunityRating" {
-                    items.sort { ($0.communityRating ?? 0) > ($1.communityRating ?? 0) }
-                } else if model.sort == "DateCreated" {
-                    items.sort { ($0.productionYear ?? 0) > ($1.productionYear ?? 0) }
-                }
+                items = CatalogSort.sorted(items, by: model.sort)
                 model.items = items
                 model.total = items.count
                 model.completedKey = key
             } catch {
                 guard model.request == request, !Task.isCancelled else { return }
-                model.error = error.localizedDescription
+                if cachedEntry == nil { model.error = error.localizedDescription }
             }
             return
         }
@@ -1308,13 +1352,7 @@ struct CatalogPage: View {
             }
             if model.filter == "IsPlayed" { items = items.filter { $0.userData?.played == true } }
             if model.filter == "IsUnplayed" { items = items.filter { $0.userData?.played != true } }
-            if model.sort == "SortName" {
-                items.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
-            } else if model.sort == "CommunityRating" {
-                items.sort { ($0.communityRating ?? 0) > ($1.communityRating ?? 0) }
-            } else if model.sort == "DateCreated" {
-                items.sort { ($0.productionYear ?? 0) > ($1.productionYear ?? 0) }
-            }
+            items = CatalogSort.sorted(items, by: model.sort)
             model.items = items
             model.total = items.count
             model.completedKey = key
@@ -1322,7 +1360,7 @@ struct CatalogPage: View {
         }
         guard let client = store.client else {
             if store.showingOfflineCache {
-                model.error = "离线模式下仅支持浏览首页缓存，恢复连接后可查看完整媒体库。"
+                model.error = "离线模式下仅支持浏览已缓存内容，恢复连接后可查看完整媒体库。"
                 model.completedKey = key
             }
             return
@@ -1337,7 +1375,7 @@ struct CatalogPage: View {
                 favorites: route == .favorites,
                 filter: model.filter.isEmpty ? nil : model.filter,
                 sort: model.sort,
-                order: model.sort == "SortName" ? "Ascending" : "Descending",
+                order: CatalogSort.sortOrder(for: model.sort),
                 start: append ? model.items.count : 0,
                 limit: append ? 60 : max(model.items.count, 60)
             )
@@ -1349,9 +1387,16 @@ struct CatalogPage: View {
             }
             model.total = result.items.isEmpty ? model.items.count : (result.totalRecordCount ?? model.items.count)
             model.completedKey = key
+            if let cacheKey {
+                await store.saveCachedCatalog(items: Array(model.items.prefix(60)), total: model.total, key: cacheKey)
+            }
         } catch {
             guard model.request == request, !Task.isCancelled else { return }
-            if append { model.pagingError = error.localizedDescription } else { model.error = error.localizedDescription }
+            if append {
+                model.pagingError = error.localizedDescription
+            } else if cachedEntry == nil {
+                model.error = error.localizedDescription
+            }
         }
     }
 }
@@ -1372,6 +1417,43 @@ private struct BatchPillButtonStyle: ButtonStyle {
                 in: Capsule()
             )
             .focusEffectDisabled()
+    }
+}
+
+enum CatalogSort {
+    static let defaultKey = "DateCreated"
+
+    static func sortOrder(for sortKey: String) -> String {
+        sortKey == "SortName" ? "Ascending" : "Descending"
+    }
+
+    static func sorted(_ items: [JellyfinItem], by sortKey: String) -> [JellyfinItem] {
+        switch sortKey {
+        case "SortName":
+            return items.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        case "CommunityRating":
+            return items.sorted { lhs, rhs in
+                let lRating = lhs.communityRating ?? -1
+                let rRating = rhs.communityRating ?? -1
+                if lRating != rRating { return lRating > rRating }
+                return lhs.name.localizedCompare(rhs.name) == .orderedAscending
+            }
+        default:
+            return items.sorted { lhs, rhs in
+                let lDate = lhs.dateCreated.flatMap(PlaybackLogic.parseJellyfinDate)
+                let rDate = rhs.dateCreated.flatMap(PlaybackLogic.parseJellyfinDate)
+                if let lDate, let rDate, lDate != rDate {
+                    return lDate > rDate
+                }
+                if (lDate != nil) != (rDate != nil) {
+                    return lDate != nil
+                }
+                let lYear = lhs.productionYear ?? 0
+                let rYear = rhs.productionYear ?? 0
+                if lYear != rYear { return lYear > rYear }
+                return lhs.name.localizedCompare(rhs.name) == .orderedAscending
+            }
+        }
     }
 }
 
@@ -1397,7 +1479,7 @@ struct CatalogLoadKey: Hashable {
     @Published var pagingError: String?
     @Published var query = ""
     @Published var searchLibraryID = ""
-    @Published var sort = "SortName"
+    @Published var sort = CatalogSort.defaultKey
     @Published var filter = ""
     @Published var scrollID: String?
     @Published var selecting = false

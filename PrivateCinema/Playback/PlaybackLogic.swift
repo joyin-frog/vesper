@@ -1,6 +1,170 @@
 import Foundation
 
 enum PlaybackLogic {
+    static let defaultSeekStep: Double = 15
+    static let coarseSeekStep: Double = 30
+
+    enum SeekDirection: Equatable, Sendable {
+        case backward
+        case forward
+    }
+
+    enum OSDAutoHidePolicy {
+        static let canvasIdleDelayMs = 1800
+        static let controlsIdleDelayMs = 3000
+
+        static func hideDelayMs(
+            hoveringControls: Bool,
+            hoveringTopBar: Bool,
+            volumePopoverVisible: Bool
+        ) -> Int {
+            (hoveringControls || hoveringTopBar || volumePopoverVisible)
+                ? controlsIdleDelayMs
+                : canvasIdleDelayMs
+        }
+
+        static func canAutoHide(
+            seeking: Bool,
+            volumeDragging: Bool,
+            hasActivePopover: Bool
+        ) -> Bool {
+            !seeking && !volumeDragging && !hasActivePopover
+        }
+    }
+
+    /// Formats the progress-bar hover tooltip text while keeping long chapter titles compact.
+    static func formatProgressTooltip(timeText: String, chapterTitle: String?, maxChapterCharacters: Int = 18) -> String {
+        guard let raw = chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return timeText
+        }
+        if raw.count > maxChapterCharacters {
+            return "\(timeText) · \(raw.prefix(maxChapterCharacters))…"
+        }
+        return "\(timeText) · \(raw)"
+    }
+
+    /// Deterministic state machine ensuring a movie switch never exposes stale Metal frames
+    /// or misattributes queued libmpv events from the previous file to the newly requested movie.
+    struct LoadTransitionState: Equatable, Sendable {
+        static let settleDurationSeconds: TimeInterval = 0.12
+
+        private(set) var awaitingStartFile = false
+        private(set) var activePlaylistEntryID: Int64?
+        private(set) var fileLoaded = false
+        private(set) var videoReconfigured = false
+        private(set) var playbackRestarted = false
+        private(set) var videoReady = false
+        private var readyCandidateSince: TimeInterval?
+        private var readyCandidatePosition: Double?
+
+        mutating func beginLoad() {
+            awaitingStartFile = true
+            activePlaylistEntryID = nil
+            fileLoaded = false
+            videoReconfigured = false
+            playbackRestarted = false
+            videoReady = false
+            readyCandidateSince = nil
+            readyCandidatePosition = nil
+        }
+
+        mutating func reset() {
+            awaitingStartFile = false
+            activePlaylistEntryID = nil
+            fileLoaded = false
+            videoReconfigured = false
+            playbackRestarted = false
+            videoReady = false
+            readyCandidateSince = nil
+            readyCandidatePosition = nil
+        }
+
+        mutating func handleStartFile(playlistEntryID: Int64) {
+            awaitingStartFile = false
+            activePlaylistEntryID = playlistEntryID
+            fileLoaded = false
+            videoReconfigured = false
+            playbackRestarted = false
+            videoReady = false
+            readyCandidateSince = nil
+            readyCandidatePosition = nil
+        }
+
+        /// Returns `true` when the event belongs to the active movie load.
+        @discardableResult
+        mutating func handleFileLoaded() -> Bool {
+            guard !awaitingStartFile else { return false }
+            fileLoaded = true
+            return true
+        }
+
+        @discardableResult
+        mutating func handleVideoReconfig() -> Bool {
+            guard !awaitingStartFile else { return false }
+            videoReconfigured = true
+            return true
+        }
+
+        @discardableResult
+        mutating func handlePlaybackRestart() -> Bool {
+            guard !awaitingStartFile else { return false }
+            playbackRestarted = true
+            return true
+        }
+
+        func matchesActiveFile(playlistEntryID: Int64) -> Bool {
+            guard !awaitingStartFile else { return false }
+            if let active = activePlaylistEntryID {
+                return active == playlistEntryID
+            }
+            return true
+        }
+
+        /// Evaluates whether the newly loaded file has genuinely decoded and presented
+        /// a fresh frame to the Metal swapchain, making it safe to unhide the video surface.
+        @discardableResult
+        mutating func evaluateVideoReady(
+            hasVideoTrack: Bool,
+            voConfigured: Bool,
+            seeking: Bool,
+            pausedForCache: Bool,
+            coreIdle: Bool,
+            position: Double?,
+            nowSeconds: TimeInterval
+        ) -> Bool {
+            if videoReady { return true }
+            guard !awaitingStartFile, fileLoaded, playbackRestarted,
+                  !seeking, !pausedForCache, let position, position.isFinite else {
+                readyCandidateSince = nil
+                readyCandidatePosition = nil
+                return false
+            }
+            if !hasVideoTrack {
+                videoReady = true
+                return true
+            }
+            guard videoReconfigured, voConfigured, !coreIdle else {
+                readyCandidateSince = nil
+                readyCandidatePosition = nil
+                return false
+            }
+            if let initialPos = readyCandidatePosition, abs(position - initialPos) >= 0.015 {
+                videoReady = true
+                return true
+            }
+            if let since = readyCandidateSince {
+                if nowSeconds - since >= Self.settleDurationSeconds {
+                    videoReady = true
+                    return true
+                }
+            } else {
+                readyCandidateSince = nowSeconds
+                readyCandidatePosition = position
+            }
+            return false
+        }
+    }
+
     struct LocalCheckpoint: Codable, Equatable {
         let position: Double
         let savedAt: Date

@@ -531,4 +531,112 @@ final class PlayerV2Tests: XCTestCase {
         XCTAssertFalse(session.muted)
         XCTAssertEqual(session.volumeLevel, 50, accuracy: 0.01)
     }
+
+    func testDefaultSeekStepMatchesBottom15SecondButtons() {
+        XCTAssertEqual(PlaybackLogic.defaultSeekStep, 15)
+        XCTAssertEqual(PlaybackLogic.coarseSeekStep, 30)
+        XCTAssertNotEqual(PlaybackLogic.SeekDirection.backward, PlaybackLogic.SeekDirection.forward)
+    }
+
+    func testLoadTransitionStateBlocksStaleMovieEventsUntilNewFrameRenders() {
+        var state = PlaybackLogic.LoadTransitionState()
+        state.beginLoad()
+
+        // Stale events from previous Movie A before START_FILE must be completely ignored
+        XCTAssertFalse(state.handleFileLoaded())
+        XCTAssertFalse(state.handleVideoReconfig())
+        XCTAssertFalse(state.handlePlaybackRestart())
+        XCTAssertFalse(state.matchesActiveFile(playlistEntryID: 1))
+        XCTAssertFalse(state.videoReady)
+
+        // New Movie B begins loading with playlist_entry_id = 2
+        state.handleStartFile(playlistEntryID: 2)
+        XCTAssertFalse(state.matchesActiveFile(playlistEntryID: 1)) // old movie END_FILE ignored
+        XCTAssertTrue(state.matchesActiveFile(playlistEntryID: 2))
+
+        // FILE_LOADED + PLAYBACK_RESTART without VIDEO_RECONFIG is not ready yet
+        XCTAssertTrue(state.handleFileLoaded())
+        XCTAssertTrue(state.handlePlaybackRestart())
+        XCTAssertFalse(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 315.0, nowSeconds: 10.0
+        ))
+
+        // VIDEO_RECONFIG arrives, but still seeking initial resume offset -> not ready
+        XCTAssertTrue(state.handleVideoReconfig())
+        XCTAssertFalse(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: true,
+            pausedForCache: false, coreIdle: false, position: 315.0, nowSeconds: 10.05
+        ))
+
+        // First post-seek sample records baseline; still waits for real frame advance or settle
+        XCTAssertFalse(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 315.0, nowSeconds: 10.10
+        ))
+        XCTAssertFalse(state.videoReady)
+
+        // Once position advances (proof Movie B rendered live frames), video becomes ready
+        XCTAssertTrue(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 315.04, nowSeconds: 10.14
+        ))
+        XCTAssertTrue(state.videoReady)
+    }
+
+    func testLoadTransitionStateSettleTimerUnblocksStillOrSlowStartFrames() {
+        var state = PlaybackLogic.LoadTransitionState()
+        state.beginLoad()
+        state.handleStartFile(playlistEntryID: 5)
+        state.handleFileLoaded()
+        state.handleVideoReconfig()
+        state.handlePlaybackRestart()
+
+        XCTAssertFalse(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 0.0, nowSeconds: 20.0
+        ))
+        XCTAssertFalse(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 0.0, nowSeconds: 20.05
+        ))
+        XCTAssertTrue(state.evaluateVideoReady(
+            hasVideoTrack: true, voConfigured: true, seeking: false,
+            pausedForCache: false, coreIdle: false, position: 0.0, nowSeconds: 20.15
+        ))
+    }
+
+    func testFormatProgressTooltipKeepsCompactTimeAndTruncatesLongChapters() {
+        XCTAssertEqual(PlaybackLogic.formatProgressTooltip(timeText: "1:10:19", chapterTitle: nil), "1:10:19")
+        XCTAssertEqual(PlaybackLogic.formatProgressTooltip(timeText: "1:10:19", chapterTitle: "   "), "1:10:19")
+        XCTAssertEqual(PlaybackLogic.formatProgressTooltip(timeText: "1:10:19", chapterTitle: "Opening"), "1:10:19 · Opening")
+        XCTAssertEqual(
+            PlaybackLogic.formatProgressTooltip(timeText: "1:10:19", chapterTitle: "这是一个非常非常长的章节标题用于验证截断逻辑", maxChapterCharacters: 10),
+            "1:10:19 · 这是一个非常非常长的…"
+        )
+    }
+
+    func testOSDAutoHidePolicyUsesLongerIdleGraceOnControlsAndBlocksActiveInteractions() {
+        XCTAssertEqual(
+            PlaybackLogic.OSDAutoHidePolicy.hideDelayMs(hoveringControls: false, hoveringTopBar: false, volumePopoverVisible: false),
+            PlaybackLogic.OSDAutoHidePolicy.canvasIdleDelayMs
+        )
+        XCTAssertEqual(
+            PlaybackLogic.OSDAutoHidePolicy.hideDelayMs(hoveringControls: true, hoveringTopBar: false, volumePopoverVisible: false),
+            PlaybackLogic.OSDAutoHidePolicy.controlsIdleDelayMs
+        )
+        XCTAssertEqual(
+            PlaybackLogic.OSDAutoHidePolicy.hideDelayMs(hoveringControls: false, hoveringTopBar: true, volumePopoverVisible: false),
+            PlaybackLogic.OSDAutoHidePolicy.controlsIdleDelayMs
+        )
+        XCTAssertGreaterThan(
+            PlaybackLogic.OSDAutoHidePolicy.controlsIdleDelayMs,
+            PlaybackLogic.OSDAutoHidePolicy.canvasIdleDelayMs
+        )
+
+        XCTAssertTrue(PlaybackLogic.OSDAutoHidePolicy.canAutoHide(seeking: false, volumeDragging: false, hasActivePopover: false))
+        XCTAssertFalse(PlaybackLogic.OSDAutoHidePolicy.canAutoHide(seeking: true, volumeDragging: false, hasActivePopover: false))
+        XCTAssertFalse(PlaybackLogic.OSDAutoHidePolicy.canAutoHide(seeking: false, volumeDragging: true, hasActivePopover: false))
+        XCTAssertFalse(PlaybackLogic.OSDAutoHidePolicy.canAutoHide(seeking: false, volumeDragging: false, hasActivePopover: true))
+    }
 }
