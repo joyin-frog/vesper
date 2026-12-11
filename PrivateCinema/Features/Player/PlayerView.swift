@@ -25,7 +25,7 @@ struct PlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var showOSD: Bool {
-        player.title != nil && (overlay.visible || player.paused || player.ended || player.loading || overlay.activePopover != nil || overlay.volumePopoverVisible)
+        player.title != nil && (overlay.visible || player.paused || player.ended || player.failure != nil || player.loading || overlay.activePopover != nil || overlay.volumePopoverVisible)
     }
 
     private var isEpisodic: Bool {
@@ -112,6 +112,7 @@ struct PlayerView: View {
                                 .background(Color.white, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                     }
                 }
 
@@ -154,21 +155,22 @@ struct PlayerView: View {
                                     .background(Color.white, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                             .padding(.top, 4)
                         }
                         .padding(28)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .overlay(specularBorder(radius: 22, opacity: 0.12))
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                        .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                        .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.12))
                         .shadow(color: .black.opacity(0.75), radius: 32, y: 16)
                     }
                 } else if player.ended {
                     episodeEndCard
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                // Floating Skip Intro / Outro Pill (visible even when main OSD is auto-hidden)
-                if let segment = player.activeSkipSegment, !player.ended, player.failure == nil {
+                // Floating Skip Intro / Outro Pill (visible even when main OSD is auto-hidden; yields to open popovers)
+                if let segment = player.activeSkipSegment, !player.ended, player.failure == nil, overlay.activePopover == nil {
                     VStack {
                         Spacer()
                         HStack {
@@ -176,9 +178,9 @@ struct PlayerView: View {
                             skipSegmentPill(segment)
                         }
                         .padding(.horizontal, 26)
-                        .padding(.bottom, showOSD ? 110 : 26)
+                        .padding(.bottom, showOSD ? 124 : 26)
                     }
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
 
                 // Lightweight Transient HUD Pill (top-center, never expands bottom OSD or blocks subtitles)
@@ -189,16 +191,38 @@ struct PlayerView: View {
                         Spacer()
                     }
                     .allowsHitTesting(false)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
 
-                // Top title bar + Diagnostics HUD + Bottom Obsidian Glass OSD Capsule
+                // Persistent Live Diagnostics Card (remains visible during playback when toggled with I)
+                if overlay.diagnostics, player.title != nil {
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlayerDiagnosticsCard(
+                            player: player,
+                            copied: overlay.copiedDiagnostics,
+                            onCopy: copyDiagnostics,
+                            onExport: exportDiagnostics
+                        )
+                        .padding(.top, Cinema.toolbarHeight + 8)
+                        .padding(.leading, overlay.isFullScreen ? 20 : 90)
+                        .padding(.trailing, 20)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .transition(reduceMotion ? .identity : .opacity)
+                }
+
+                // Top title bar + Bottom Obsidian Glass OSD Capsule
                 if showOSD {
                     VStack(spacing: 0) {
                         topBar
+                            .onHover { hovering in
+                                overlay.hoveringTopBar = hovering
+                                overlay.reveal()
+                            }
                         Spacer(minLength: 0)
                     }
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .identity : .opacity)
 
                     // Dismiss active popover on any click outside the popover/bottom controls
                     if overlay.activePopover != nil {
@@ -211,7 +235,7 @@ struct PlayerView: View {
                             }
                     }
 
-                    if !player.ended {
+                    if !player.ended && player.failure == nil {
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             VStack(spacing: 8) {
@@ -222,7 +246,7 @@ struct PlayerView: View {
                                         if popover == .speed { Spacer(minLength: 0) }
                                     }
                                     .frame(maxWidth: ObsidianPlayer.capsuleMaxWidth)
-                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
                                 }
 
                                 bottomCapsule
@@ -240,7 +264,7 @@ struct PlayerView: View {
                                 overlay.reveal()
                             }
                         }
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
             }
@@ -250,6 +274,9 @@ struct PlayerView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: player.videoReady)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showOSD)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: overlay.activePopover)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: overlay.volumePopoverVisible)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: overlay.diagnostics)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: player.activeSkipSegment != nil)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: overlay.hud)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: player.ended)
             .foregroundStyle(ObsidianPlayer.textPrimary)
@@ -257,17 +284,27 @@ struct PlayerView: View {
         }
         .ignoresSafeArea()
         .onAppear {
+            syncFullScreenState()
             overlay.reveal()
             installKeyMonitor()
             player.setSubtitleOSDShift(showOSD && !player.ended)
         }
         .onDisappear {
             overlay.cancelRightKeyHold(player: player)
+            overlay.resetTransientChrome()
             overlay.removeKeyMonitor()
             player.setSubtitleOSDShift(false)
         }
         .onChange(of: player.isPresented) { _, presented in
-            if !presented {
+            if presented {
+                syncFullScreenState()
+            } else {
+                overlay.cancelRightKeyHold(player: player)
+                overlay.resetTransientChrome()
+            }
+        }
+        .onChange(of: player.paused) { _, paused in
+            if paused {
                 overlay.cancelRightKeyHold(player: player)
             }
         }
@@ -277,8 +314,23 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             overlay.cancelRightKeyHold(player: player)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
+            overlay.isFullScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { _ in
+            overlay.isFullScreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { _ in
+            overlay.isFullScreen = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+            overlay.isFullScreen = false
+        }
         .onChange(of: showOSD) { _, visible in
             player.setSubtitleOSDShift(visible && !player.ended)
+            if !visible, player.isPresented, !player.paused, !player.ended, player.failure == nil, NSApp.modalWindow == nil {
+                NSCursor.setHiddenUntilMouseMoves(true)
+            }
         }
         .onChange(of: player.subtitleSizeCapability) { _, _ in
             player.setSubtitleOSDShift(showOSD && !player.ended)
@@ -286,90 +338,86 @@ struct PlayerView: View {
         .onChange(of: player.loading) { _, loading in if !loading { overlay.reveal() } }
         .onChange(of: player.ended) { _, ended in
             player.setSubtitleOSDShift(showOSD && !ended)
-            if ended { overlay.reveal() }
+            if ended {
+                overlay.cancelRightKeyHold(player: player)
+                overlay.resetTransientChrome()
+                overlay.reveal()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in player.close() }
+    }
+
+    private func syncFullScreenState() {
+        let hostWindow = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible }) ?? NSApp.keyWindow
+        overlay.isFullScreen = hostWindow?.styleMask.contains(.fullScreen) == true
     }
 
     // MARK: - Top Title Bar & Diagnostics HUD
 
     private var topBar: some View {
-        let isFullScreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                Button {
-                    player.minimize()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
+        HStack(alignment: .center, spacing: 12) {
+            Button {
+                player.minimize()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(ObsidianPlayer.textPrimary)
+                    .frame(width: 32, height: 32)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .background(ObsidianPlayer.pillFill, in: Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    )
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .help("收起为迷你播控 (Esc)")
+            .accessibilityLabel("收起为迷你播控")
+
+            VStack(alignment: .leading, spacing: 1) {
+                if let title = player.title {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .frame(width: 32, height: 32)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .background(ObsidianPlayer.pillFill, in: Circle())
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        )
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.65), radius: 6, y: 1)
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .help("收起为迷你播控 (Esc)")
-                .accessibilityLabel("收起为迷你播控")
-
-                VStack(alignment: .leading, spacing: 1) {
-                    if let title = player.title {
-                        Text(title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ObsidianPlayer.textPrimary)
-                            .lineLimit(1)
-                            .shadow(color: .black.opacity(0.65), radius: 6, y: 1)
-                    }
-                    if let subtitle = topBarSubtitle {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.white.opacity(0.74))
-                            .lineLimit(1)
-                            .shadow(color: .black.opacity(0.65), radius: 5, y: 1)
-                    }
+                if let subtitle = topBarSubtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.74))
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.65), radius: 5, y: 1)
                 }
-
-                WindowDragArea()
-                    .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32)
-
-                Button {
-                    player.close()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.86))
-                        .frame(width: 32, height: 32)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .background(ObsidianPlayer.pillFill, in: Circle())
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                                .allowsHitTesting(false)
-                        )
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .help("退出播放")
-                .accessibilityLabel("退出播放")
             }
-            .frame(height: Cinema.toolbarHeight)
 
-            if overlay.diagnostics {
-                PlayerDiagnosticsCard(
-                    player: player,
-                    copied: overlay.copiedDiagnostics,
-                    onCopy: copyDiagnostics,
-                    onExport: exportDiagnostics
-                )
-                .transition(.opacity)
+            WindowDragArea()
+                .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32)
+
+            Button {
+                player.close()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.86))
+                    .frame(width: 32, height: 32)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .background(ObsidianPlayer.pillFill, in: Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    )
             }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .help("退出播放")
+            .accessibilityLabel("退出播放")
         }
-        .padding(.leading, isFullScreen ? 20 : 90)
+        .frame(height: Cinema.toolbarHeight)
+        .padding(.leading, overlay.isFullScreen ? 20 : 90)
         .padding(.trailing, 20)
     }
 
@@ -420,7 +468,7 @@ struct PlayerView: View {
                         label: "播放诊断 (I)",
                         active: overlay.diagnostics,
                         size: 30,
-                        iconSize: 12.5
+                        iconSize: 12
                     ) {
                         overlay.activePopover = nil
                         overlay.diagnostics.toggle()
@@ -445,7 +493,7 @@ struct PlayerView: View {
                         .opacity(player.previous == nil ? 0.30 : 1)
                     }
 
-                    osdIconButton("gobackward.15", label: "后退 15 秒 (←)", size: 32, iconSize: 15) {
+                    osdIconButton("gobackward.15", label: "后退 15 秒 (J)", size: 32, iconSize: 15) {
                         overlay.activePopover = nil
                         player.skip(-15)
                     }
@@ -466,7 +514,7 @@ struct PlayerView: View {
                     .focusEffectDisabled()
                     .accessibilityLabel(player.paused ? "播放" : "暂停")
                     .help(player.paused ? "播放 (空格)" : "暂停 (空格)")
-                    osdIconButton("goforward.15", label: "快进 15 秒 (→)", size: 32, iconSize: 15) {
+                    osdIconButton("goforward.15", label: "快进 15 秒 (L)", size: 32, iconSize: 15) {
                         overlay.activePopover = nil
                         player.skip(15)
                     }
@@ -495,7 +543,7 @@ struct PlayerView: View {
                             label: "剧集列表 (E)",
                             active: overlay.activePopover == .episodes,
                             size: 30,
-                            iconSize: 12.5
+                            iconSize: 12
                         ) {
                             overlay.togglePopover(.episodes)
                         }
@@ -506,7 +554,7 @@ struct PlayerView: View {
                         label: "音轨",
                         active: overlay.activePopover == .audio,
                         size: 30,
-                        iconSize: 12.5
+                        iconSize: 12
                     ) {
                         overlay.togglePopover(.audio)
                     }
@@ -518,10 +566,10 @@ struct PlayerView: View {
                     volumeControlButton
 
                     osdIconButton(
-                        "arrow.up.left.and.arrow.down.right",
-                        label: "切换全屏 (F)",
+                        overlay.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        label: overlay.isFullScreen ? "退出全屏 (F)" : "进入全屏 (F)",
                         size: 30,
-                        iconSize: 12.5
+                        iconSize: 12
                     ) {
                         overlay.activePopover = nil
                         toggleFullScreen()
@@ -556,6 +604,12 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .semibold))
                     Text(segment.label)
                         .font(.system(size: 12, weight: .semibold))
+                    Text("Tab")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(ObsidianPlayer.background.opacity(0.70))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(ObsidianPlayer.background.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 .foregroundStyle(ObsidianPlayer.background)
                 .padding(.horizontal, 14)
@@ -645,14 +699,14 @@ struct PlayerView: View {
                 label: player.muted ? "取消静音 (M)" : "静音 (M)",
                 active: player.muted,
                 size: 30,
-                iconSize: 12.5
+                iconSize: 12
             ) {
                 overlay.activePopover = nil
                 player.toggleMute()
             }
         }
         .overlay(alignment: .bottom) {
-            if overlay.volumePopoverVisible {
+            if overlay.volumePopoverVisible && overlay.activePopover == nil {
                 VStack(spacing: 0) {
                     ObsidianVerticalVolumeSlider(
                         level: player.muted ? 0 : player.volumeLevel / 100,
@@ -674,13 +728,12 @@ struct PlayerView: View {
                 .onHover { hovering in
                     overlay.setVolumeSliderHovered(hovering)
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
             }
         }
         .onHover { hovering in
             overlay.setVolumeButtonHovered(hovering)
             if hovering {
-                overlay.activePopover = nil
                 overlay.reveal()
             }
         }
@@ -757,6 +810,42 @@ struct PlayerView: View {
                 }
                 .frame(maxHeight: 210)
 
+                switch player.subtitleSizeCapability {
+                case .adjustable:
+                    Divider().overlay(Color.white.opacity(0.08)).padding(.vertical, 4)
+                    HStack(spacing: 6) {
+                        Text("字号")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.55))
+                        Spacer(minLength: 4)
+                        ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.2)], id: \.0) { preset in
+                            let selected = abs(player.subtitleScale - preset.1) < 0.06
+                            Button {
+                                player.subtitleScale = preset.1
+                                overlay.reveal()
+                            } label: {
+                                Text(preset.0)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? ObsidianPlayer.background : Color.white.opacity(0.78))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(selected ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                case .bitmap(let codec):
+                    Text("当前为位图字幕 (\(codec))，不支持调整字号")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(0.52))
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
+                case .none:
+                    EmptyView()
+                }
+
                 Divider().overlay(Color.white.opacity(0.08)).padding(.vertical, 4)
 
                 Button {
@@ -787,9 +876,9 @@ struct PlayerView: View {
         }
         .padding(10)
         .frame(width: kind == .speed ? 168 : (kind == .episodes ? 364 : 272))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(ObsidianPlayer.popoverFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(specularBorder(radius: 16, opacity: 0.14))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
+        .background(ObsidianPlayer.popoverFill, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
+        .overlay(specularBorder(radius: Cinema.radiusXL, opacity: 0.14))
         .shadow(color: .black.opacity(0.70), radius: 26, y: 12)
     }
 
@@ -835,6 +924,7 @@ struct PlayerView: View {
                 .hideHorizontalScrollBar()
             }
             .scrollIndicators(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 4)
         }
 
@@ -1111,6 +1201,7 @@ struct PlayerView: View {
                                 .background(Color.white.opacity(0.10), in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
 
                         Spacer(minLength: 8)
 
@@ -1132,6 +1223,7 @@ struct PlayerView: View {
                                     )
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                         }
 
                         Button {
@@ -1146,14 +1238,15 @@ struct PlayerView: View {
                                 .background(Color.white, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                     }
                     .padding(.top, 2)
                 }
                 .padding(24)
                 .frame(maxWidth: 520)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(specularBorder(radius: 22, opacity: 0.14))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
                 .shadow(color: .black.opacity(0.80), radius: 36, y: 18)
                 .padding(24)
             } else {
@@ -1180,13 +1273,14 @@ struct PlayerView: View {
                             .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .padding(.top, 4)
                 }
                 .padding(28)
                 .frame(minWidth: 320, maxWidth: 440)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(specularBorder(radius: 22, opacity: 0.14))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
+                .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
                 .shadow(color: .black.opacity(0.80), radius: 36, y: 18)
                 .padding(24)
             }
@@ -1254,10 +1348,16 @@ struct PlayerView: View {
 
     private func installKeyMonitor() {
         overlay.installKeyMonitor { [player, store, overlay] event in
-            guard player.isPresented else {
+            guard player.isPresented, NSApp.modalWindow == nil else {
                 if event.type == .keyUp && event.keyCode == 124 {
                     overlay.cancelRightKeyHold(player: player)
                 }
+                return false
+            }
+            if let keyWindow = NSApp.keyWindow, keyWindow is NSPanel {
+                return false
+            }
+            if let eventWindow = event.window, eventWindow is NSPanel {
                 return false
             }
 
@@ -1280,9 +1380,13 @@ struct PlayerView: View {
             switch event.keyCode {
             case 49: // Space
                 overlay.activePopover = nil
+                overlay.cancelRightKeyHold(player: player)
+                let wasEndedOrFailed = player.ended || player.failure != nil
                 let wasPaused = player.paused
                 player.toggle()
-                if wasPaused {
+                if wasEndedOrFailed {
+                    overlay.showTransientHUD(icon: "arrow.counterclockwise", text: "重新播放")
+                } else if wasPaused {
                     overlay.dismissIfIdle()
                     overlay.showTransientHUD(icon: "play.fill", text: "继续播放")
                 } else {
@@ -1324,10 +1428,12 @@ struct PlayerView: View {
                 overlay.cancelRightKeyHold(player: player)
                 if overlay.activePopover != nil {
                     overlay.activePopover = nil
-                } else if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) {
-                    window.toggleFullScreen(nil)
                 } else if player.nextEpisodeCountdown != nil {
                     player.cancelNextEpisodeCountdown()
+                } else if overlay.diagnostics {
+                    overlay.diagnostics = false
+                } else if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) {
+                    window.toggleFullScreen(nil)
                 } else {
                     player.minimize()
                 }
@@ -1341,9 +1447,13 @@ struct PlayerView: View {
             switch chars {
             case "k":
                 overlay.activePopover = nil
+                overlay.cancelRightKeyHold(player: player)
+                let wasEndedOrFailed = player.ended || player.failure != nil
                 let wasPaused = player.paused
                 player.toggle()
-                if wasPaused {
+                if wasEndedOrFailed {
+                    overlay.showTransientHUD(icon: "arrow.counterclockwise", text: "重新播放")
+                } else if wasPaused {
                     overlay.dismissIfIdle()
                     overlay.showTransientHUD(icon: "play.fill", text: "继续播放")
                 } else {
@@ -1547,7 +1657,7 @@ private struct PlayerTimeline: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .frame(maxWidth: 240)
         .help("切换章节")
     }
 
@@ -1575,8 +1685,10 @@ private struct PlayerDiagnosticsCard: View {
                 Spacer(minLength: 12)
                 Button(copied ? "已复制" : "复制", action: onCopy)
                     .buttonStyle(ObsidianMiniPillButtonStyle())
+                    .focusEffectDisabled()
                 Button("导出…", action: onExport)
                     .buttonStyle(ObsidianMiniPillButtonStyle())
+                    .focusEffectDisabled()
             }
             Divider().overlay(Color.white.opacity(0.08))
             diagRow("渲染", d.renderBackend)
@@ -1600,9 +1712,9 @@ private struct PlayerDiagnosticsCard: View {
         .monospacedDigit()
         .padding(14)
         .frame(maxWidth: 440, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(ObsidianPlayer.hudFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(specularBorder(radius: 16, opacity: 0.13))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
+        .background(ObsidianPlayer.hudFill, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
+        .overlay(specularBorder(radius: Cinema.radiusXL, opacity: 0.13))
         .shadow(color: .black.opacity(0.62), radius: 24, y: 10)
     }
 
@@ -1710,11 +1822,13 @@ private struct ObsidianProgressBar: View {
                     let hoverTime = previewFraction * duration
                     let hoverChapter = chapters.count > 1 ? PlaybackLogic.currentChapter(at: hoverTime, in: chapters)?.title : nil
                     let tooltipText = hoverChapter.map { "\(formatTime(hoverTime)) · \($0)" } ?? formatTime(hoverTime)
-                    let tooltipX = min(max(width * previewFraction, 44), width - 44)
+                    let estimatedHalfWidth = min(max(CGFloat(tooltipText.count) * 4.5 + 16, 44), width / 2)
+                    let tooltipX = min(max(width * previewFraction, estimatedHalfWidth), width - estimatedHalfWidth)
                     Text(tooltipText)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .lineLimit(1)
+                        .frame(maxWidth: max(width - 24, 88))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -1887,7 +2001,7 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(Color.white.opacity(0.88))
             .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
+            .padding(.vertical, 4)
             .background(Color.white.opacity(configuration.isPressed ? 0.20 : 0.10), in: Capsule())
     }
 }
@@ -1907,9 +2021,11 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     }
 
     @Published var visible = true
+    @Published var isFullScreen = false
     @Published var diagnostics = false
     @Published var copiedDiagnostics = false
     @Published var hoveringControls = false
+    @Published var hoveringTopBar = false
     @Published var activePopover: PopoverKind? = nil
     @Published var volumePopoverVisible = false
     @Published var seeking = false
@@ -1957,19 +2073,36 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     }
 
     func dismissIfIdle() {
-        guard !hoveringControls, !seeking, activePopover == nil, !volumePopoverVisible else { return }
+        guard !hoveringControls, !hoveringTopBar, !seeking, activePopover == nil, !volumePopoverVisible else { return }
         hide?.cancel()
         visible = false
+    }
+
+    func resetTransientChrome() {
+        hoveringControls = false
+        hoveringTopBar = false
+        activePopover = nil
+        volumeButtonHovered = false
+        volumeSliderHovered = false
+        volumeDragging = false
+        volumeHideTask?.cancel()
+        volumeHideTask = nil
+        volumePopoverVisible = false
     }
 
     func showTransientHUD(icon: String, text: String, progress: Double? = nil, durationMs: Int = 650) {
         seekAccumulator.reset()
         hudHideTask?.cancel()
+        let savedBoostHUD = rightKeyBoosted ? hud : nil
         hud = TransientHUD(icon: icon, text: text, progress: progress, persistent: false)
         hudHideTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(durationMs))
             guard !Task.isCancelled, let self, self.hud?.persistent == false else { return }
-            self.hud = nil
+            if self.rightKeyBoosted, let savedBoostHUD {
+                self.hud = savedBoostHUD
+            } else {
+                self.hud = nil
+            }
         }
     }
 
@@ -2065,7 +2198,13 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     }
 
     func togglePopover(_ kind: PopoverKind) {
-        activePopover = (activePopover == kind) ? nil : kind
+        let next: PopoverKind? = (activePopover == kind) ? nil : kind
+        activePopover = next
+        if next != nil {
+            volumeHideTask?.cancel()
+            volumeHideTask = nil
+            volumePopoverVisible = false
+        }
     }
 
     func setVolumeButtonHovered(_ hovering: Bool) {
@@ -2084,6 +2223,14 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
     }
 
     private func updateVolumePopover() {
+        if activePopover != nil {
+            volumeHideTask?.cancel()
+            volumeHideTask = nil
+            if volumePopoverVisible {
+                volumePopoverVisible = false
+            }
+            return
+        }
         if volumeButtonHovered || volumeSliderHovered || volumeDragging {
             volumeHideTask?.cancel()
             volumeHideTask = nil
@@ -2107,7 +2254,7 @@ private struct ObsidianMiniPillButtonStyle: ButtonStyle {
         hide = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(1600))
             guard !Task.isCancelled, let self,
-                  !self.hoveringControls, !self.seeking,
+                  !self.hoveringControls, !self.hoveringTopBar, !self.seeking,
                   self.activePopover == nil, !self.volumePopoverVisible else { return }
             self.visible = false
         }

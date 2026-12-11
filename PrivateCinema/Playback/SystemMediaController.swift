@@ -308,7 +308,7 @@ final class SystemMediaController {
         } else if let backdrop = item.backdropImageTags?.first {
             artworkURL = client.imageURL(item: item.id, type: "Backdrop", tag: backdrop, width: 600)
         } else if let seriesID = item.seriesId, let tag = item.parentLogoImageTag {
-            artworkURL = client.imageURL(item: seriesID, type: "Primary", tag: tag, width: 600)
+            artworkURL = client.imageURL(item: seriesID, type: "Logo", tag: tag, width: 600)
         } else {
             artworkURL = nil
         }

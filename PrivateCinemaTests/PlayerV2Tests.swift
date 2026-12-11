@@ -515,4 +515,20 @@ final class PlayerV2Tests: XCTestCase {
         }
         wait(for: [settled], timeout: 2.0)
     }
+
+    @MainActor
+    func testUnmuteFromZeroVolumeRestoresAudibleLevel() {
+        let suiteName = "vesper.test.mute.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let session = PlaybackSession(defaults: defaults)
+        session.volume(0)
+        session.toggleMute() // mute
+        XCTAssertTrue(session.muted)
+
+        session.toggleMute() // unmute while volumeLevel == 0
+        XCTAssertFalse(session.muted)
+        XCTAssertEqual(session.volumeLevel, 50, accuracy: 0.01)
+    }
 }
