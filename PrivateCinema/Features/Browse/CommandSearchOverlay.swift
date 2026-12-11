@@ -47,6 +47,8 @@ struct CommandSearchOverlay: View {
                             .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .help("关闭搜索 (Esc)")
                     .keyboardShortcut(.escape, modifiers: [])
                 }
                 .padding(.horizontal, 16)
@@ -57,38 +59,53 @@ struct CommandSearchOverlay: View {
                     .fill(Color.white.opacity(0.06))
                     .frame(height: 1)
 
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 3) {
-                        if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.searchHistory.isEmpty {
-                            searchHistoryBar
-                        }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 3) {
+                            if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.searchHistory.isEmpty {
+                                searchHistoryBar
+                            }
 
-                        if let error = model.error, model.results.isEmpty {
-                            Text(error)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Cinema.amber)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 24)
-                        } else if model.results.isEmpty {
-                            let trimmed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                            Text(trimmed.isEmpty ? "输入关键词或拼音首字母查找影片、剧集" : "未找到匹配「\(trimmed)」的内容")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.white.opacity(0.45))
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 28)
-                        } else {
-                            ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
-                                resultRow(item, highlighted: index == model.selectedIndex)
-                                    .onHover { hovering in
-                                        if hovering { model.selectedIndex = index }
-                                    }
+                            if let error = model.error, model.results.isEmpty {
+                                Text(error)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Cinema.amber)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .padding(.vertical, 24)
+                            } else if model.results.isEmpty {
+                                let trimmed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if model.loading && !trimmed.isEmpty {
+                                    Text("正在搜索「\(trimmed)」…")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Color.white.opacity(0.48))
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                        .padding(.vertical, 28)
+                                } else {
+                                    Text(trimmed.isEmpty ? "输入关键词或拼音首字母查找影片、剧集" : "未找到匹配「\(trimmed)」的内容")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Color.white.opacity(0.45))
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                        .padding(.vertical, 28)
+                                }
+                            } else {
+                                ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
+                                    resultRow(item, highlighted: index == model.selectedIndex)
+                                        .id(item.id)
+                                        .onHover { hovering in
+                                            if hovering { model.selectedIndex = index }
+                                        }
+                                }
                             }
                         }
+                        .padding(8)
                     }
-                    .padding(8)
+                    .frame(maxHeight: 340)
+                    .scrollIndicators(.hidden)
+                    .onChange(of: model.selectedIndex) { _, newIndex in
+                        guard model.results.indices.contains(newIndex) else { return }
+                        proxy.scrollTo(model.results[newIndex].id, anchor: .center)
+                    }
                 }
-                .frame(maxHeight: 340)
-                .scrollIndicators(.hidden)
             }
             .frame(maxWidth: 576)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusOverlay, style: .continuous))
@@ -183,6 +200,7 @@ struct CommandSearchOverlay: View {
                 .hideHorizontalScrollBar()
             }
             .scrollIndicators(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 4)
         .padding(.bottom, 8)
@@ -237,6 +255,7 @@ struct CommandSearchOverlay: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
     }
 
     private func metaLine(for item: JellyfinItem) -> String {
@@ -259,6 +278,7 @@ struct CommandSearchOverlay: View {
         case "Series": "剧集"
         case "Episode": "单集"
         case "BoxSet": "合集"
+        case "Person": "演职员"
         default: "电影"
         }
     }
@@ -286,10 +306,17 @@ struct CommandSearchOverlay: View {
         do {
             let page = try await client.items(search: trimmed, limit: 15)
             guard !Task.isCancelled, model.requestID == token else { return }
+            let previousSelectedID = model.selectedItem?.id
             var seen = Set(page.items.map(\.id))
             let merged = page.items + localMatches.filter { seen.insert($0.id).inserted }
-            model.results = Array(merged.prefix(15))
-            model.selectedIndex = 0
+            let finalResults = Array(merged.prefix(15))
+            model.results = finalResults
+            if let previousSelectedID,
+               let preserved = finalResults.firstIndex(where: { $0.id == previousSelectedID }) {
+                model.selectedIndex = preserved
+            } else {
+                model.selectedIndex = 0
+            }
             model.loading = false
         } catch {
             guard !Task.isCancelled, model.requestID == token else { return }

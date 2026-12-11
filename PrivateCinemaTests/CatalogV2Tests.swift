@@ -218,6 +218,30 @@ final class CatalogV2Tests: XCTestCase {
         XCTAssertTrue(legacyDecoded.autoPlayNextEpisode)
     }
 
+    @MainActor
+    func testPendingSessionRestorePreventsOnboardingFlash() throws {
+        let suiteName = "vesper.test.restore.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let savedSession = ServerSession(
+            address: URL(string: "https://media.example.test")!,
+            alternateAddress: nil,
+            serverID: "srv-restore",
+            userID: "usr-restore",
+            userName: "tester",
+            serverName: "TestMedia"
+        )
+        defaults.set(try JSONEncoder().encode(savedSession), forKey: "serverSession")
+
+        let cache = OfflineCatalogCache(directory: makeTempDirectory(label: "restore"))
+        let store = VesperStore(defaults: defaults, catalogCache: cache)
+        XCTAssertTrue(store.hasPendingSessionRestore)
+
+        store.signOut()
+        XCTAssertFalse(store.hasPendingSessionRestore)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDirectory(label: String) -> URL {

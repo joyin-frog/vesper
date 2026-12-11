@@ -64,7 +64,6 @@ struct DetailPage: View {
         }
         .coordinateSpace(name: "detailScroll")
         .scrollIndicators(.hidden)
-        .background(Cinema.background)
         .task(id: initial.id) { await load(preserveSelection: false) }
         .onChange(of: refreshToken) { _, _ in
             Task { await load(preserveSelection: true) }
@@ -189,7 +188,7 @@ struct DetailPage: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: item.isSeries ? 335 : 385)
+        .frame(minHeight: item.isSeries ? 335 : 385)
         .clipped()
     }
 
@@ -300,6 +299,7 @@ struct DetailPage: View {
                         .hideHorizontalScrollBar()
                     }
                     .scrollIndicators(.hidden)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("季与剧集")
                         .font(.system(size: 15, weight: .semibold))
@@ -383,6 +383,7 @@ struct DetailPage: View {
                         .hideHorizontalScrollBar()
                     }
                     .scrollIndicators(.hidden)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider().overlay(.white.opacity(0.08))
             }
@@ -437,7 +438,7 @@ struct DetailPage: View {
         }
         .padding(16)
         .frame(width: 400)
-        .background(Cinema.surface)
+        .background(Cinema.popover)
         .preferredColorScheme(.dark)
     }
 
@@ -454,6 +455,7 @@ struct DetailPage: View {
                 .background(active ? Color.white : Color.white.opacity(0.06), in: Capsule())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
     }
 
     // MARK: - Overview
@@ -565,11 +567,14 @@ struct DetailPage: View {
             return
         }
 
+        let targetID = (initial.type == "Episode" ? initial.seriesId : nil) ?? initial.id
+
         do {
-            async let itemTask = client.item(id: initial.id)
-            async let similarTask = try? client.similar(item: initial.id)
+            async let itemTask = client.item(id: targetID)
+            async let similarTask = try? client.similar(item: targetID)
             let (fresh, similarItems) = (try await itemTask, await similarTask)
             guard !Task.isCancelled else { return }
+            model.error = nil
             model.item = fresh
             model.similar = similarItems ?? []
 
@@ -580,9 +585,10 @@ struct DetailPage: View {
                 guard !Task.isCancelled else { return }
                 model.seasons = seasons
                 model.nextUpEpisode = nextUp
+                let focusedEpisode = initial.type == "Episode" ? initial : nextUp
                 if !preserveSelection || model.seasonID.isEmpty {
-                    model.preferredEpisodeID = nextUp?.id
-                    model.seasonID = Self.preferredSeasonID(seasons: seasons, nextUp: nextUp) ?? ""
+                    model.preferredEpisodeID = focusedEpisode?.id
+                    model.seasonID = Self.preferredSeasonID(seasons: seasons, nextUp: focusedEpisode) ?? ""
                 } else {
                     await loadEpisodes()
                 }
@@ -619,6 +625,7 @@ struct DetailPage: View {
     private func loadSelectedEpisodeSources() async {
         guard item.isSeries, let episode = model.selectedEpisode, let client = store.client else { return }
         model.sourceID = ""
+        model.sources = []
         do {
             let sources = try await client.playbackInfo(item: episode.id, policy: store.policy).mediaSources ?? []
             guard !Task.isCancelled, model.selectedEpisode?.id == episode.id else { return }
@@ -826,6 +833,7 @@ private struct EpisodeListRow: View {
                                     Text(code)
                                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                                         .foregroundStyle(.white.opacity(0.50))
+                                        .fixedSize()
                                 }
                                 Text(episode.name)
                                     .font(.system(size: 14, weight: .medium))
@@ -835,6 +843,8 @@ private struct EpisodeListRow: View {
                                     Text("正在观看 · \(Int(episode.progress * 100))%")
                                         .font(.system(size: 10, weight: .medium).monospacedDigit())
                                         .foregroundStyle(.white.opacity(0.92))
+                                        .lineLimit(1)
+                                        .fixedSize()
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(.white.opacity(0.14), in: Capsule())
@@ -842,6 +852,8 @@ private struct EpisodeListRow: View {
                                     Text("下一集")
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundStyle(.white.opacity(0.75))
+                                        .lineLimit(1)
+                                        .fixedSize()
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(.white.opacity(0.08), in: Capsule())
@@ -1089,12 +1101,14 @@ private struct SimilarPosterCard: View {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Cinema.background)
+                                .offset(x: 1)
                                 .frame(width: 38, height: 38)
                                 .background(.white.opacity(0.95), in: Circle())
                                 .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
+                        .help("播放 \(item.title)")
                         .accessibilityLabel("播放 \(item.title)")
                     }
                     .transition(reduceMotion ? .identity : .opacity)

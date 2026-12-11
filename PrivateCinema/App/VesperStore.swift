@@ -16,6 +16,8 @@ final class VesperStore: ObservableObject {
     @Published private(set) var showingOfflineCache = false
     @Published private(set) var cachedAt: Date?
     @Published private(set) var loading = false
+    @Published private(set) var restoring = false
+    @Published private(set) var restoreAttempted = false
     @Published private(set) var demo = false
     @Published var alert: String?
     @Published private(set) var credentialNotice: String?
@@ -40,7 +42,6 @@ final class VesperStore: ObservableObject {
     private var connection: JellyfinClient?
     private let keychainService = "local.privatecinema.macos.jellyfin"
     private var generation = UUID()
-    private var restoring = false
 
     init(defaults: UserDefaults = .standard, catalogCache: OfflineCatalogCache = .shared,
          artworkCache: ArtworkCache = .shared) {
@@ -64,10 +65,21 @@ final class VesperStore: ObservableObject {
 
     var client: JellyfinClient? { connected ? connection : nil }
 
+    var hasPendingSessionRestore: Bool {
+        !demo && !connected && !showingOfflineCache && session != nil && (restoring || !restoreAttempted)
+    }
+
     func restore(reportFailure: Bool = true) async {
-        guard !restoring, let session, !demo else { return }
+        guard !restoring else { return }
+        guard let session, !demo else {
+            restoreAttempted = true
+            return
+        }
         restoring = true
-        defer { restoring = false }
+        defer {
+            restoring = false
+            restoreAttempted = true
+        }
         let generation = generation
         let token: String?
         if let existing = connection?.token {
@@ -198,6 +210,7 @@ final class VesperStore: ObservableObject {
         cachedAt = nil
         connection = JellyfinClient(address: client.address, token: result.accessToken, deviceID: device, userID: result.user.id)
         connected = true
+        restoreAttempted = true
         await reload()
     }
 
@@ -221,6 +234,7 @@ final class VesperStore: ObservableObject {
         connection = nil
         connected = false
         loading = false
+        restoreAttempted = true
         demo = false
         loadBrowsingPreferences()
         libraries = []

@@ -42,11 +42,34 @@ struct HomePage: View {
                 if let active = activeStageItem {
                     unifiedStage(active: active, items: stageItems)
                         .id("stage")
+                } else if store.loading {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .controlSize(.regular)
+                            .tint(.white)
+                        Text("正在载入媒体库…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Cinema.secondary)
+                    }
+                    .padding(.top, 140)
+                    .frame(maxWidth: .infinity)
                 } else {
-                    ContentUnavailableView(
-                        store.loading ? "正在载入媒体库" : "媒体库暂无内容",
-                        systemImage: store.loading ? "arrow.trianglehead.clockwise" : "film.stack"
-                    )
+                    ContentUnavailableView {
+                        Label("媒体库暂无内容", systemImage: "film.stack")
+                    } actions: {
+                        if store.connected || store.showingOfflineCache {
+                            Button("重新载入") {
+                                Task {
+                                    if store.showingOfflineCache && !store.connected {
+                                        await store.restore()
+                                    } else {
+                                        await store.reload()
+                                    }
+                                }
+                            }
+                            .buttonStyle(CinemaButtonStyle())
+                        }
+                    }
                     .padding(.top, 120)
                     .frame(maxWidth: .infinity)
                 }
@@ -75,6 +98,7 @@ struct HomePage: View {
                 BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
             }
         }
+        .scrollPosition(id: $carousel.verticalPosition)
         .coordinateSpace(name: "homeScroll")
         .scrollIndicators(.hidden)
         .onAppear {
@@ -331,7 +355,7 @@ private struct HomePosterShelf: View {
                     }
                 }
                 .padding(.horizontal, Cinema.sidePadding)
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
                 .hideHorizontalScrollBar(controller: shelfController)
             }
             .scrollIndicators(.hidden)
@@ -647,32 +671,35 @@ struct PosterCard: View {
                 }
             }
             .overlay {
-                // Pure cinema hover overlay: centered luminous white play + top-right ••• menu
-                if !selecting && hover.active {
+                // Pure cinema hover overlay: centered luminous white play + stable top-right ••• menu
+                if !selecting {
                     ZStack {
-                        RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                            .fill(
-                                LinearGradient(
-                                    colors: [.clear, Color.black.opacity(0.18), Color.black.opacity(0.72)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
+                        if hover.active {
+                            RoundedRectangle(cornerRadius: Cinema.cardRadius)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.clear, Color.black.opacity(0.18), Color.black.opacity(0.72)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
                                 )
-                            )
-                            .allowsHitTesting(false)
+                                .allowsHitTesting(false)
 
-                        if item.type != "BoxSet" {
-                            Button(action: play) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Cinema.background)
-                                    .offset(x: 1)
-                                    .frame(width: 40, height: 40)
-                                    .background(Color.white.opacity(0.95), in: Circle())
-                                    .shadow(color: .black.opacity(0.55), radius: 14, y: 5)
+                            if item.type != "BoxSet" {
+                                Button(action: play) {
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Cinema.background)
+                                        .offset(x: 1)
+                                        .frame(width: 40, height: 40)
+                                        .background(Color.white.opacity(0.95), in: Circle())
+                                        .shadow(color: .black.opacity(0.55), radius: 14, y: 5)
+                                }
+                                .buttonStyle(.plain)
+                                .focusEffectDisabled()
+                                .help("播放 \(item.title)")
+                                .accessibilityLabel("播放 \(item.title)")
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                            .accessibilityLabel("播放 \(item.title)")
                         }
 
                         Menu {
@@ -692,9 +719,12 @@ struct PosterCard: View {
                         .fixedSize()
                         .padding(8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .opacity(hover.active ? 1 : 0)
+                        .allowsHitTesting(hover.active)
+                        .help("更多操作")
                         .accessibilityLabel("更多操作")
                     }
-                    .transition(reduceMotion ? .identity : .opacity)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hover.active)
                 }
             }
             .overlay {
@@ -707,8 +737,8 @@ struct PosterCard: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                // Progress bar for wide cards
-                if wide && item.progress > 0 {
+                // Progress bar for partially watched items (both wide and 2:3 cards)
+                if item.progress > 0 && item.userData?.played != true {
                     GeometryReader { geometry in
                         Capsule()
                             .fill(Cinema.progressTrack)
@@ -926,6 +956,7 @@ struct CatalogPage: View {
                                 .foregroundStyle(Cinema.muted)
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                         .accessibilityLabel("清空搜索")
                     }
                 }
@@ -1011,23 +1042,33 @@ struct CatalogPage: View {
                 .background(active ? Color.white : Cinema.tonalFill, in: Capsule())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
     }
 
     private var batchActionPill: some View {
-        HStack(spacing: 12) {
-            Text("已选 \(model.selectedIDs.count) 项")
-                .font(.system(size: 12, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Cinema.text)
-                .padding(.leading, 4)
+        let shouldUnmarkWatched = model.filter == "IsPlayed"
+        let shouldRemoveFavorite = route == .favorites
+        return HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                if model.batchWorking {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.75)
+                }
+                Text("已选 \(model.selectedIDs.count) 项")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Cinema.text)
+            }
+            .padding(.leading, 4)
 
             Spacer(minLength: 8)
 
-            Button("标为已看") { batchMark(watched: true) }
+            Button(shouldUnmarkWatched ? "标为未看" : "标为已看") { batchMark(watched: !shouldUnmarkWatched) }
                 .buttonStyle(BatchPillButtonStyle())
                 .disabled(model.selectedIDs.isEmpty || model.batchWorking)
 
-            Button("加入收藏") { batchMark(favorite: true) }
+            Button(shouldRemoveFavorite ? "取消收藏" : "加入收藏") { batchMark(favorite: !shouldRemoveFavorite) }
                 .buttonStyle(BatchPillButtonStyle())
                 .disabled(model.selectedIDs.isEmpty || model.batchWorking)
 
@@ -1044,7 +1085,7 @@ struct CatalogPage: View {
             .buttonStyle(BatchPillButtonStyle(primary: true))
         }
         .padding(.horizontal, 12)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 540)
         .frame(height: 50)
         .background(.ultraThinMaterial, in: Capsule())
         .background(Cinema.popover, in: Capsule())
@@ -1089,8 +1130,16 @@ struct CatalogPage: View {
                         Task {
                             if let updated = await store.mark(item, favorite: favorite, watched: watched),
                                let index = model.items.firstIndex(where: { $0.id == item.id }) {
-                                if route == .favorites && favorite == false { model.items.remove(at: index) }
-                                else { model.items[index] = updated }
+                                let shouldRemove =
+                                    (route == .favorites && favorite == false) ||
+                                    (model.filter == "IsPlayed" && watched == false) ||
+                                    (model.filter == "IsUnplayed" && watched == true)
+                                if shouldRemove {
+                                    model.items.remove(at: index)
+                                    model.total = max(model.total - 1, model.items.count)
+                                } else {
+                                    model.items[index] = updated
+                                }
                             }
                         }
                     },
@@ -1118,9 +1167,6 @@ struct CatalogPage: View {
         if !model.selectedIDs.insert(id).inserted {
             model.selectedIDs.remove(id)
         }
-        if model.selectedIDs.isEmpty {
-            model.selecting = false
-        }
     }
 
     private func prefetchNextPageIfNeeded(currentItemID: String) {
@@ -1139,7 +1185,16 @@ struct CatalogPage: View {
             for item in targets {
                 if let updated = await store.mark(item, favorite: favorite, watched: watched),
                    let index = model.items.firstIndex(where: { $0.id == item.id }) {
-                    model.items[index] = updated
+                    let shouldRemove =
+                        (route == .favorites && favorite == false) ||
+                        (model.filter == "IsPlayed" && watched == false) ||
+                        (model.filter == "IsUnplayed" && watched == true)
+                    if shouldRemove {
+                        model.items.remove(at: index)
+                        model.total = max(model.total - 1, model.items.count)
+                    } else {
+                        model.items[index] = updated
+                    }
                     model.selectedIDs.remove(item.id)
                 }
             }
@@ -1173,7 +1228,17 @@ struct CatalogPage: View {
         model.error = nil
         model.pagingError = nil
         let key = key
-        if !append {
+        let isRefreshOnly = !append && model.completedKey.map {
+            $0.query == key.query &&
+            $0.searchLibraryID == key.searchLibraryID &&
+            $0.sort == key.sort &&
+            $0.filter == key.filter &&
+            $0.connected == key.connected &&
+            $0.demo == key.demo &&
+            $0.server == key.server &&
+            $0.user == key.user
+        } == true
+        if !append && !isRefreshOnly {
             model.items = []
             model.total = 0
             model.scrollID = nil
@@ -1220,6 +1285,8 @@ struct CatalogPage: View {
                     items.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
                 } else if model.sort == "CommunityRating" {
                     items.sort { ($0.communityRating ?? 0) > ($1.communityRating ?? 0) }
+                } else if model.sort == "DateCreated" {
+                    items.sort { ($0.productionYear ?? 0) > ($1.productionYear ?? 0) }
                 }
                 model.items = items
                 model.total = items.count
@@ -1241,12 +1308,25 @@ struct CatalogPage: View {
             }
             if model.filter == "IsPlayed" { items = items.filter { $0.userData?.played == true } }
             if model.filter == "IsUnplayed" { items = items.filter { $0.userData?.played != true } }
+            if model.sort == "SortName" {
+                items.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
+            } else if model.sort == "CommunityRating" {
+                items.sort { ($0.communityRating ?? 0) > ($1.communityRating ?? 0) }
+            } else if model.sort == "DateCreated" {
+                items.sort { ($0.productionYear ?? 0) > ($1.productionYear ?? 0) }
+            }
             model.items = items
             model.total = items.count
             model.completedKey = key
             return
         }
-        guard let client = store.client else { return }
+        guard let client = store.client else {
+            if store.showingOfflineCache {
+                model.error = "离线模式下仅支持浏览首页缓存，恢复连接后可查看完整媒体库。"
+                model.completedKey = key
+            }
+            return
+        }
         var parent: String?
         if case .library(let id, _) = route { parent = id }
         else if route == .search, !model.searchLibraryID.isEmpty { parent = model.searchLibraryID }
@@ -1258,10 +1338,15 @@ struct CatalogPage: View {
                 filter: model.filter.isEmpty ? nil : model.filter,
                 sort: model.sort,
                 order: model.sort == "SortName" ? "Ascending" : "Descending",
-                start: model.items.count
+                start: append ? model.items.count : 0,
+                limit: append ? 60 : max(model.items.count, 60)
             )
             guard model.request == request, !Task.isCancelled else { return }
-            model.items += result.items
+            if append {
+                model.items += result.items
+            } else {
+                model.items = result.items
+            }
             model.total = result.items.isEmpty ? model.items.count : (result.totalRecordCount ?? model.items.count)
             model.completedKey = key
         } catch {
@@ -1286,6 +1371,7 @@ private struct BatchPillButtonStyle: ButtonStyle {
                     : Color.white.opacity(configuration.isPressed ? 0.22 : 0.11),
                 in: Capsule()
             )
+            .focusEffectDisabled()
     }
 }
 
