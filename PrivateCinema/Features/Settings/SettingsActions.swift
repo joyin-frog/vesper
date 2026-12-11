@@ -1,0 +1,206 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+extension VesperSettings {
+
+    func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    var cardDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.06))
+            .frame(height: 1)
+            .padding(.horizontal, 14)
+    }
+
+    func settingsRow<Trailing: View>(
+        title: String,
+        subtitle: String,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Cinema.text)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 10)
+            trailing()
+        }
+        .padding(14)
+    }
+
+    func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Cinema.text)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.09), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+    }
+
+    func obsidianToggle(label: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            if reduceMotion {
+                isOn.wrappedValue.toggle()
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isOn.wrappedValue.toggle()
+                }
+            }
+        } label: {
+            Capsule()
+                .fill(isOn.wrappedValue ? Color.white : Color.white.opacity(0.16))
+                .frame(width: 36, height: 20)
+                .overlay(alignment: isOn.wrappedValue ? .trailing : .leading) {
+                    Circle()
+                        .fill(isOn.wrappedValue ? Cinema.background : Color.white)
+                        .frame(width: 16, height: 16)
+                        .padding(2)
+                }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    // MARK: - Actions
+
+    func reconnectServer() {
+        guard !state.reconnecting else { return }
+        if store.demo {
+            store.setDemo(false)
+        }
+        state.reconnecting = true
+        state.message = nil
+        Task {
+            defer { state.reconnecting = false }
+            await store.restore()
+            if store.connected {
+                state.message = "已重新连接服务器。"
+            } else if store.showingOfflineCache {
+                state.message = "服务器当前不可达，已保持离线缓存模式。"
+            }
+        }
+    }
+
+    static let cacheDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    func probeAlternate(_ address: URL) {
+        state.probing = true
+        state.alternateLatency = nil
+        Task {
+            defer { state.probing = false }
+            if let ms = await store.probeLatency(for: address) {
+                state.alternateLatency = ms
+                state.message = "备用节点测速正常：\(ms) ms。"
+            } else {
+                state.message = "备用节点当前不可达。"
+            }
+        }
+    }
+
+    func clearOfflineAndArtworkCache() {
+        guard !state.clearingCache else { return }
+        state.clearingCache = true
+        Task {
+            defer { state.clearingCache = false }
+            player.cachedSubtitleTask?.cancel()
+            await store.clearCaches()
+            state.message = "已清除封面、详情、演职员、离线目录与字幕缓存。"
+        }
+    }
+
+    func exportConfiguration() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Vesper.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(VesperConfiguration(
+                version: VesperConfiguration.currentVersion,
+                policy: store.policy,
+                pauseOnAudioOutputChange: player.pauseOnAudioOutputChange,
+                autoPlayNextEpisode: player.autoPlayNextEpisode,
+                autoSkipIntro: player.autoSkipIntro,
+                skipOutroToNext: player.skipOutroToNext,
+                playbackBufferMB: player.playbackBufferMB,
+                skipIntroEnabled: player.skipIntroEnabled,
+                hdrPassthrough: player.hdrPassthrough,
+                subtitleScale: player.subtitleScale,
+                subtitlePosition: player.subtitlePosition,
+                subtitleFont: player.subtitleFont,
+                preserveSubtitleStyle: player.preserveSubtitleStyle,
+                useVibrancy: store.useVibrancy,
+                backgroundCacheEnabled: store.backgroundCacheEnabled,
+                onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled
+            )).write(to: url, options: .atomic)
+            state.message = "已导出配置。"
+        } catch { state.message = error.localizedDescription }
+    }
+
+    func importConfiguration() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let configuration = try VesperConfiguration.decode(from: Data(contentsOf: url))
+            store.policy = configuration.policy
+            player.pauseOnAudioOutputChange = configuration.pauseOnAudioOutputChange
+            player.autoPlayNextEpisode = configuration.autoPlayNextEpisode
+            player.autoSkipIntro = configuration.autoSkipIntro
+            player.skipOutroToNext = configuration.skipOutroToNext
+            player.playbackBufferMB = configuration.playbackBufferMB
+            player.skipIntroEnabled = configuration.skipIntroEnabled
+            player.hdrPassthrough = configuration.hdrPassthrough
+            player.subtitleScale = configuration.subtitleScale
+            player.subtitlePosition = configuration.subtitlePosition
+            player.subtitleFont = configuration.subtitleFont
+            player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
+            store.useVibrancy = configuration.useVibrancy
+            store.backgroundCacheEnabled = configuration.backgroundCacheEnabled
+            store.onlineSubtitleSearchEnabled = configuration.onlineSubtitleSearchEnabled
+            state.message = "已导入配置。"
+        } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
+    }
+
+    func exportLogs() {
+        Task {
+            let text = await player.diagnosticsReportText()
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.plainText]
+            panel.nameFieldStringValue = "Vesper-Diagnostics.log"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+                state.message = "已导出脱敏日志。"
+            } catch { state.message = error.localizedDescription }
+        }
+    }
+}

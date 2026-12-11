@@ -20,10 +20,14 @@
 ## 播放与渲染
 
 - 使用 SPM 精确依赖 MPVKit 1.0.0，提交 `Package.resolved` 固定 revision。不读取 Homebrew libmpv。
-- `MPVMetalSurface.swift` 中的 `CAMetalLayer` 通过 `wid` 连接 `vo=gpu-next`、Vulkan/MoltenVK；mpv 命令、事件和属性读取放在后台串行队列。
+- `MPVMetalSurface.swift` 中的 `CAMetalLayer` 通过 `wid` 连接 `vo=gpu-next`、Vulkan/MoltenVK；mpv 命令、事件和属性读取由 `MPVEngine.swift` 放在后台串行队列。
 - 默认配置 `hwdec=videotoolbox` 与软件回退；HDR 相关参数在初始化时设置。EDR、HDR10 与 Dolby Vision 的实际显示正确性仍需对应设备和片源验收，配置参数不等于支持承诺。
 - 视频占主窗口播放，收起后由迷你播控继续控制同一会话；停止时保存进度并释放播放资源。
 - 原始流、流复制封装和兼容转码通过显式播放策略协商；返回的媒体地址检查同源。进度检查点按服务器、用户、影片和媒体源隔离，补偿前检查远端状态。
+
+播放器会话按装载、选轨、进度、快照、上报和播控拆成 `Playback*.swift`；`PlaybackControls` 是可测试的值状态机。字幕延迟与本集片头/片尾跳过记录按影片复位（收起为迷你播控条时不清空），音频延迟保留到退出 App。
+
+`SubtitleTranscoder` 复用 MPVKit 内置 uchardet，将所有文本字幕入口统一转为 UTF-8；`OpenSubtitlesClient` 使用无持久 Cookie 的临时会话并严格校验重定向，仅需从独立 Keychain 服务读取单条 API Key，开启并配置 Key 后由播放栏字幕弹窗打开居中 `PlayerSubtitleSearchModal` 触发。`SubtitleCache` 以服务器、用户、媒体或本地 moviehash 的哈希分区复用下载文件。API 行为依据 [OpenSubtitles 官方接口](https://ai.opensubtitles.com/api-docs)。截图通过快捷键 `S` 触发，由 mpv 的无字幕原始帧配合 `MPVScreenshot` 中的系统 ImageIO 编码输出 PNG；内置 FFmpeg 不含 PNG 编码器，不能使用 `screenshot-to-file` 直接编码。
 
 ## 账户与数据
 

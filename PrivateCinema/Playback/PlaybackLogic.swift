@@ -129,6 +129,7 @@ enum PlaybackLogic {
             seeking: Bool,
             pausedForCache: Bool,
             coreIdle: Bool,
+            paused: Bool = false,
             position: Double?,
             nowSeconds: TimeInterval
         ) -> Bool {
@@ -143,7 +144,7 @@ enum PlaybackLogic {
                 videoReady = true
                 return true
             }
-            guard videoReconfigured, voConfigured, !coreIdle else {
+            guard videoReconfigured, voConfigured, (!coreIdle || paused) else {
                 readyCandidateSince = nil
                 readyCandidatePosition = nil
                 return false

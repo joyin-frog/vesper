@@ -3,22 +3,22 @@ import SwiftUI
 struct BrowseView: View {
     @ObservedObject var store: VesperStore
     let player: PlaybackSession
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var navigation = BrowseNavigation()
-    @StateObject private var ambient = AmbientStageModel()
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @StateObject var navigation = BrowseNavigation()
+    @StateObject var ambient = AmbientStageModel()
 
-    private var isFullBleedRoute: Bool {
+    var isFullBleedRoute: Bool {
         switch navigation.route {
         case .home, .detail: true
         case .search, .favorites, .library, .collections, .collection, .person, .settings: false
         }
     }
 
-    private var showToolbarTitle: Bool {
+    var showToolbarTitle: Bool {
         navigation.toolbarFrosted || !isFullBleedRoute
     }
 
-    private var showMiniPlayer: Bool {
+    var showMiniPlayer: Bool {
         player.title != nil && !player.isPresented && !navigation.catalogSelecting
     }
 
@@ -194,7 +194,7 @@ struct BrowseView: View {
         }
     }
 
-    private var toolbar: some View {
+    var toolbar: some View {
         let leadingPad: CGFloat = (!navigation.sidebarVisible && !navigation.isFullScreen) ? 92 : 20
         return HStack(spacing: 8) {
             toolbarIcon("sidebar.left", label: "显示或隐藏侧栏 (⌃⌘S)") {
@@ -309,7 +309,7 @@ struct BrowseView: View {
         }
     }
 
-    private var sidebar: some View {
+    var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Flush 52pt header locking traffic lights, Vesper mark, right toolbar, and player topBar on the exact 26pt axis.
             // In fullscreen (no traffic lights), BrandMark + Vesper smoothly left-aligns with nav items below.
@@ -448,14 +448,14 @@ struct BrowseView: View {
         }
     }
 
-    private var accountInitial: String? {
+    var accountInitial: String? {
         if store.demo { return "V" }
         guard let name = store.session?.userName.trimmingCharacters(in: .whitespacesAndNewlines),
               let first = name.first else { return nil }
         return String(first).uppercased()
     }
 
-    private var connectionStatusColor: Color {
+    var connectionStatusColor: Color {
         if store.demo { return Color.white.opacity(0.65) }
         if store.connected {
             return store.credentialNotice == nil ? Cinema.online : Cinema.amber
@@ -464,7 +464,7 @@ struct BrowseView: View {
         return Cinema.muted
     }
 
-    private var serverSubtitle: String {
+    var serverSubtitle: String {
         if store.demo { return "设计预览" }
         if store.connected {
             if store.credentialNotice != nil { return "仅本次登录" }
@@ -478,7 +478,7 @@ struct BrowseView: View {
         return store.session == nil ? "未连接" : "离线"
     }
 
-    private func libraryIcon(for library: JellyfinItem) -> String {
+    func libraryIcon(for library: JellyfinItem) -> String {
         switch library.collectionType?.lowercased() {
         case "tvshows": "tv"
         case "boxsets": "square.stack.3d.up"
@@ -486,7 +486,7 @@ struct BrowseView: View {
         }
     }
 
-    private func navGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    func navGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.system(size: 11, weight: .medium))
@@ -497,7 +497,7 @@ struct BrowseView: View {
         }
     }
 
-    private func navRow(_ route: BrowseRoute, _ icon: String) -> some View {
+    func navRow(_ route: BrowseRoute, _ icon: String) -> some View {
         let selected = navigation.route == route
         return Button {
             navigation.go(route)
@@ -523,7 +523,7 @@ struct BrowseView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder private var page: some View {
+    @ViewBuilder var page: some View {
         switch navigation.route {
         case .home:
             if store.demo || store.connected || store.showingOfflineCache || store.hasCachedHomeContent {
@@ -629,7 +629,7 @@ struct BrowseView: View {
         }
     }
 
-    private func toolbarIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    func toolbarIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
@@ -643,265 +643,4 @@ struct BrowseView: View {
         .help(label)
     }
 
-    private func show(_ item: JellyfinItem) {
-        if item.type == "BoxSet" {
-            navigation.go(.collection(item.id, item.name))
-        } else if item.type == "Person" {
-            let person = JellyfinItem.Person(
-                id: item.id,
-                name: item.name,
-                role: nil,
-                type: nil,
-                primaryImageTag: item.imageTags?["Primary"]
-            )
-            navigation.go(.person(person))
-        } else {
-            navigation.go(.detail(item))
-        }
-    }
-
-    private func play(_ item: JellyfinItem, source: String? = nil, restart: Bool = false) {
-        Task {
-            _ = await player.open(item, store: store, sourceID: source, restart: restart)
-        }
-    }
-
-    private func openLocal() {
-        if let url = FilePicker.video() {
-            player.openLocal(url)
-        }
-    }
-}
-
-private struct MiniPlayer: View {
-    let player: PlaybackSession
-    let client: JellyfinClient?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { player.present() } label: {
-                    HStack(spacing: 10) {
-                        Group {
-                            if let item = player.item {
-                                MediaArtwork(item: item, client: client, wide: true)
-                            } else {
-                                Image(systemName: "film")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Cinema.secondary)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .background(Cinema.raised)
-                            }
-                        }
-                        .frame(width: 40, height: 32)
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(player.title ?? "")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Cinema.text)
-                                .lineLimit(1)
-                            MiniPlayerSubtitle(player: player)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .accessibilityLabel("展开播放器")
-                .help("展开播放器")
-
-                HStack(spacing: 4) {
-                    miniControl("gobackward.15", label: "后退 15 秒") { player.skip(-15) }
-
-                    Button { player.toggle() } label: {
-                        Image(systemName: player.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Cinema.text)
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.16), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .accessibilityLabel(player.paused ? "播放" : "暂停")
-                    .help(player.paused ? "播放" : "暂停")
-
-                    miniControl("goforward.15", label: "快进 15 秒") { player.skip(15) }
-                }
-
-                HStack(spacing: 2) {
-                    miniControl("arrow.up.left.and.arrow.down.right", label: "展开播放器") {
-                        player.present()
-                    }
-
-                    Button {
-                        player.close()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.55))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .accessibilityLabel("关闭播放")
-                    .help("关闭播放")
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(maxHeight: .infinity)
-
-            MiniPlayerProgress(player: player)
-            .frame(height: 2)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 1)
-        }
-        .frame(maxWidth: 520)
-        .frame(height: 54)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(Cinema.capsule, in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.13), .white.opacity(0.03)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: Cinema.hairlineWidth
-                )
-                .allowsHitTesting(false)
-        }
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
-    }
-
-    private func miniControl(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.78))
-                .frame(width: 30, height: 30)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(label)
-        .help(label)
-    }
-}
-
-private struct MiniPlayerProgress: View {
-    let player: PlaybackSession
-
-    var body: some View {
-        GeometryReader { line in
-            Capsule()
-                .fill(Cinema.progressTrack)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(Cinema.progressPlayed)
-                        .frame(width: line.size.width * min(max(player.progress, 0), 1))
-                }
-        }
-    }
-}
-
-private struct MiniPlayerSubtitle: View {
-    let player: PlaybackSession
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11))
-            .monospacedDigit()
-            .foregroundStyle((player.syncPending || player.failure != nil) ? Cinema.amber : Color.white.opacity(0.55))
-            .lineLimit(1)
-    }
-
-    private var text: String {
-        if player.failure != nil { return "播放失败 · 点击展开重试" }
-        if let seconds = player.nextEpisodeCountdown { return "\(seconds) 秒后自动播放下一集" }
-        if player.ended { return "播放结束" }
-        if player.syncPending { return "观看进度待同步" }
-        if player.duration > 0 {
-            let remaining = max(Int((player.duration - player.position) / 60), 0)
-            if remaining >= 60 {
-                return "剩 \(remaining / 60) 小时 \(remaining % 60) 分"
-            } else if remaining > 0 {
-                return "剩 \(remaining) 分钟"
-            }
-        }
-        return player.method ?? "本地文件"
-    }
-}
-
-enum BrowseRoute: Hashable {
-    case home, search, favorites, collections, library(String, String), collection(String, String), detail(JellyfinItem), person(JellyfinItem.Person), settings
-
-    var title: String {
-        switch self {
-        case .home: "首页"
-        case .search: "搜索"
-        case .favorites: "我的收藏"
-        case .collections: "合集"
-        case .library(_, let title): title
-        case .collection(_, let title): title
-        case .detail(let item): item.name
-        case .person(let person): person.name
-        case .settings: "设置"
-        }
-    }
-}
-
-@MainActor
-private final class BrowseNavigation: ObservableObject {
-    @Published var route: BrowseRoute = .home
-    @Published var sidebarVisible = true
-    @Published var isFullScreen = false
-    @Published var connecting = false
-    @Published var searchOpen = false
-    @Published var refreshID = UUID()
-    @Published var toolbarFrosted = false
-    @Published var catalogSelecting = false
-
-    let carousel = CarouselModel()
-    private var catalogs: [BrowseRoute: CatalogModel] = [:]
-
-    func catalog(for route: BrowseRoute) -> CatalogModel {
-        if let existing = catalogs[route] { return existing }
-        let catalog = CatalogModel()
-        catalogs[route] = catalog
-        return catalog
-    }
-
-    private var history: [BrowseRoute] = [.home]
-    private var index = 0
-    var canGoBack: Bool { index > 0 }
-    var canGoForward: Bool { index + 1 < history.count }
-
-    func go(_ target: BrowseRoute) {
-        guard target != route else { return }
-        history = Array(history.prefix(index + 1)) + [target]
-        index += 1
-        route = target
-    }
-
-    func move(_ offset: Int) {
-        let target = index + offset
-        guard history.indices.contains(target) else { return }
-        index = target
-        route = history[index]
-    }
-
-    func reset() {
-        history = [.home]
-        index = 0
-        route = .home
-        catalogs.removeAll()
-        toolbarFrosted = false
-        catalogSelecting = false
-        searchOpen = false
-    }
 }

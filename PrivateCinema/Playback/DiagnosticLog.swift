@@ -127,14 +127,15 @@ actor DiagnosticLog {
     nonisolated static func sanitize(_ input: String) -> String {
         var text = input
         let patterns: [(String, String)] = [
+            (#"(?i)(Api[-_]?Key\s*:\s*)[^\r\n]+"#, "$1<redacted>"),
             // Authorization / Jellyfin token headers
             (#"(?i)(Authorization\s*:\s*)[^\r\n]+"#, "$1<redacted>"),
             (#"(?i)(X-(?:Emby|MediaBrowser)-Token\s*:\s*)[^\r\n]+"#, "$1<redacted>"),
             (#"(?i)(Token\s*=\s*")[^"]+(")"#, "$1<redacted>$2"),
             // Query parameters or key=value pairs with secrets
-            (#"(?i)((?:[?&]|\b)(?:api_key|token|access_token|password|pw|secret)=)[^&\s"'<>]+"#, "$1<redacted>"),
+            (#"(?i)((?:[?&]|\b)(?:api[-_]?key|token|access_token|password|pw|secret)=)[^&\s"'<>]+"#, "$1<redacted>"),
             // JSON fields with secrets
-            (#"(?i)("(?:Pw|Password|AccessToken|Token|Secret)"\s*:\s*")[^"]*(")"#, "$1<redacted>$2"),
+            (#"(?i)("(?:Pw|Password|AccessToken|Token|Secret|ApiKey|api_key|api-key)"\s*:\s*")[^"]*(")"#, "$1<redacted>$2"),
             // URL userinfo credentials
             (#"(?i)(https?://)([^/@\s:]+):([^/@\s]+)@"#, "$1<redacted>:<redacted>@")
         ]

@@ -66,7 +66,13 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
             if ".fixedSize(horizontal: false, vertical: true)" not in block:
                 errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .fixedSize(horizontal: false, vertical: true)")
 
+for source_root in ["PrivateCinema", "PrivateCinemaTests"]:
+    for path in root.joinpath(source_root).rglob("*.swift"):
+        count = len(path.read_text().splitlines())
+        if count > 800:
+            errors.append(f"{path.relative_to(root)}: {count} lines; split Swift sources at 800 lines")
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
-print("Repository checks passed: local documentation links, version source, dependency lock and UI guardrails.")
+print("Repository checks passed: local documentation links, version source, dependency lock, Swift file size and UI guardrails.")

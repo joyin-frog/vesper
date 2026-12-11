@@ -13,6 +13,7 @@ struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     var type: String? = nil
+    var providerIds: [String: String]? = nil
     var originalTitle: String? = nil
     var overview: String? = nil
     var productionYear: Int? = nil
@@ -625,7 +626,9 @@ struct JellyfinClient: Sendable {
             .appendingPathComponent("vesper-subtitle-\(UUID().uuidString)")
             .appendingPathExtension(format.fileExtension)
         try FileManager.default.moveItem(at: temporaryFile, to: localFile)
-        return localFile
+        let normalized = try SubtitleTranscoder.normalize(localFile)
+        if normalized != localFile { try? FileManager.default.removeItem(at: localFile) }
+        return normalized
     }
 
     func report(_ action: String, _ report: PlaybackReport) async throws {
