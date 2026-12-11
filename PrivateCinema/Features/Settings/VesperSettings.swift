@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 struct VesperConfiguration: Codable, Equatable {
     static let currentVersion = 1
+    private static let supportedSubtitleFonts: Set<String> = [
+        "PingFang SC", "PingFang TC", "Songti SC", "Heiti SC"
+    ]
     let version: Int
     let policy: PlaybackPolicy
     let pauseOnAudioOutputChange: Bool
@@ -11,6 +14,11 @@ struct VesperConfiguration: Codable, Equatable {
     let playbackBufferMB: Int
     let skipIntroEnabled: Bool
     let hdrPassthrough: Bool
+    let subtitleScale: Double
+    let subtitlePosition: Double
+    let subtitleFont: String
+    let preserveSubtitleStyle: Bool
+    let useVibrancy: Bool
 
     init(
         version: Int = currentVersion,
@@ -19,7 +27,12 @@ struct VesperConfiguration: Codable, Equatable {
         autoPlayNextEpisode: Bool = true,
         playbackBufferMB: Int = 512,
         skipIntroEnabled: Bool = true,
-        hdrPassthrough: Bool = true
+        hdrPassthrough: Bool = true,
+        subtitleScale: Double = 1.0,
+        subtitlePosition: Double = 100,
+        subtitleFont: String = "PingFang SC",
+        preserveSubtitleStyle: Bool = true,
+        useVibrancy: Bool = false
     ) {
         self.version = version
         self.policy = policy
@@ -28,6 +41,11 @@ struct VesperConfiguration: Codable, Equatable {
         self.playbackBufferMB = PlaybackSession.normalizeBufferMB(playbackBufferMB)
         self.skipIntroEnabled = skipIntroEnabled
         self.hdrPassthrough = hdrPassthrough
+        self.subtitleScale = min(max(subtitleScale, 0.6), 1.8)
+        self.subtitlePosition = subtitlePosition.isFinite ? min(max(subtitlePosition, 50), 100) : 100
+        self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
+        self.preserveSubtitleStyle = preserveSubtitleStyle
+        self.useVibrancy = useVibrancy
     }
 
     init(from decoder: Decoder) throws {
@@ -40,6 +58,14 @@ struct VesperConfiguration: Codable, Equatable {
         playbackBufferMB = PlaybackSession.normalizeBufferMB(decodedBuffer)
         skipIntroEnabled = try container.decodeIfPresent(Bool.self, forKey: .skipIntroEnabled) ?? true
         hdrPassthrough = try container.decodeIfPresent(Bool.self, forKey: .hdrPassthrough) ?? true
+        let decodedScale = try container.decodeIfPresent(Double.self, forKey: .subtitleScale) ?? 1.0
+        subtitleScale = decodedScale.isFinite ? min(max(decodedScale, 0.6), 1.8) : 1.0
+        let decodedPosition = try container.decodeIfPresent(Double.self, forKey: .subtitlePosition) ?? 100
+        subtitlePosition = decodedPosition.isFinite ? min(max(decodedPosition, 50), 100) : 100
+        let decodedFont = try container.decodeIfPresent(String.self, forKey: .subtitleFont) ?? "PingFang SC"
+        subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
+        preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
+        useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? false
     }
 
     static func decode(from data: Data) throws -> VesperConfiguration {
@@ -56,6 +82,7 @@ struct VesperSettings: View {
     @ObservedObject var store: VesperStore
     @Bindable var player: PlaybackSession
     @StateObject private var state = SettingsState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -82,13 +109,38 @@ struct VesperSettings: View {
             .frame(maxWidth: 780, alignment: .leading)
             .padding(.top, Cinema.toolbarHeight + 18)
             .padding(.horizontal, Cinema.sidePadding)
-            .padding(.bottom, 48)
+            .padding(.bottom, 96)
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .coordinateSpace(name: "settings-scroll")
         .scrollIndicators(.hidden)
         .foregroundStyle(Cinema.text)
         .sheet(isPresented: $state.connect) { ConnectionView(store: store) }
+        .confirmationDialog(
+            "断开当前 Jellyfin 服务器？",
+            isPresented: $state.confirmDisconnect,
+            titleVisibility: .visible
+        ) {
+            Button("断开连接", role: .destructive) {
+                player.close()
+                store.signOut()
+                state.message = nil
+                state.alternateLatency = nil
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将停止当前播放，并清除此账户保存在本机的登录凭证、搜索历史与离线片库缓存。")
+        }
+        .onChange(of: state.tab) { _, _ in
+            state.message = nil
+        }
+        .onChange(of: store.session) { oldSession, newSession in
+            state.alternateLatency = nil
+            if let oldSession,
+               oldSession.serverID != newSession?.serverID || oldSession.userID != newSession?.userID {
+                player.close()
+            }
+        }
         .task(id: store.session?.userID) {
             await store.refreshCacheMetadata()
         }
@@ -153,6 +205,7 @@ struct VesperSettings: View {
                             .background(Color.white.opacity(0.10), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
 
                 cardDivider
@@ -195,7 +248,7 @@ struct VesperSettings: View {
                 cardDivider
 
                 settingsRow(title: "设计预览片库", subtitle: "离线查看内置示例海报与交互布局") {
-                    obsidianToggle(isOn: Binding(get: { store.demo }, set: {
+                    obsidianToggle(label: "设计预览片库", isOn: Binding(get: { store.demo }, set: {
                         store.setDemo($0)
                         if !$0 { Task { await store.restore() } }
                     }))
@@ -210,6 +263,20 @@ struct VesperSettings: View {
                         pillButton("导出日志", action: exportLogs)
                     }
                 }
+            }
+
+            settingsCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("常用快捷键")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Cinema.text)
+                    Text("空格 / K 播放暂停 · ←/→ 快退进 10 秒（长按 → 2×） · J/L 15 秒 · Tab 跳片头 · E 选集 · [/] 上下集 · F 全屏 · I 诊断 · M 静音 · Esc 收起 · ⌘K 搜索 · ⌘O 本地文件 · ⌘[/] 后退前进 · ⌃⌘S 侧栏")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
             }
         }
     }
@@ -276,12 +343,14 @@ struct VesperSettings: View {
                         }
 
                         HStack(spacing: 8) {
-                            pillButton("重新连接") { Task { await store.restore() } }
+                            pillButton(state.reconnecting ? "重连中…" : "重新连接") {
+                                reconnectServer()
+                            }
+                            .disabled(state.reconnecting)
                             pillButton("修改连接") { state.connect = true }
                             Spacer()
                             Button {
-                                player.close()
-                                store.signOut()
+                                state.confirmDisconnect = true
                             } label: {
                                 Text("断开连接")
                                     .font(.system(size: 11, weight: .medium))
@@ -291,6 +360,7 @@ struct VesperSettings: View {
                                     .background(Color.red.opacity(0.12), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                         }
                         .padding(.top, 2)
                     }
@@ -316,6 +386,7 @@ struct VesperSettings: View {
                                 .background(Color.white, in: Capsule())
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                     }
                     .padding(16)
                 }
@@ -350,6 +421,7 @@ struct VesperSettings: View {
                                     .background(selected ? Color.white : Color.white.opacity(0.07), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                         }
                     }
                 }
@@ -401,25 +473,25 @@ struct VesperSettings: View {
                     title: "HDR / EDR 真高动态范围直出",
                     subtitle: "适配 MacBook Pro XDR 与 HDR 显示器；切换后下次开播生效，SDR 屏幕自动色调映射"
                 ) {
-                    obsidianToggle(isOn: $player.hdrPassthrough)
+                    obsidianToggle(label: "HDR / EDR 直出", isOn: $player.hdrPassthrough)
                 }
 
                 cardDivider
 
                 settingsRow(title: "片头 / 片尾跳过提示", subtitle: "识别 Jellyfin 分段或 MKV 章节时提供一键跳过（按 Tab 键）") {
-                    obsidianToggle(isOn: $player.skipIntroEnabled)
+                    obsidianToggle(label: "片头片尾跳过提示", isOn: $player.skipIntroEnabled)
                 }
 
                 cardDivider
 
                 settingsRow(title: "耳机断开或切换音频设备自动暂停", subtitle: "检测到系统默认音频输出变更时暂停播放") {
-                    obsidianToggle(isOn: $player.pauseOnAudioOutputChange)
+                    obsidianToggle(label: "切换音频设备自动暂停", isOn: $player.pauseOnAudioOutputChange)
                 }
 
                 cardDivider
 
                 settingsRow(title: "剧集自动连播下一集", subtitle: "单集播完后展示 10 秒终幕衔接卡片") {
-                    obsidianToggle(isOn: $player.autoPlayNextEpisode)
+                    obsidianToggle(label: "剧集自动连播下一集", isOn: $player.autoPlayNextEpisode)
                 }
             }
         }
@@ -450,9 +522,9 @@ struct VesperSettings: View {
                 .padding(.horizontal, 16)
             }
             .frame(height: 112)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
                     .allowsHitTesting(false)
             }
@@ -473,6 +545,7 @@ struct VesperSettings: View {
                                     .background(selected ? Color.white : Color.white.opacity(0.07), in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .focusEffectDisabled()
                         }
                     }
                 }
@@ -497,6 +570,7 @@ struct VesperSettings: View {
                             get: { 100 - player.subtitlePosition },
                             set: { player.subtitlePosition = 100 - $0 }
                         ), in: 0...50, step: 1)
+                        .tint(.white)
                         .accessibilityLabel("字幕抬高位置")
                         .frame(width: 130)
                         Text("\(Int(100 - player.subtitlePosition))%")
@@ -508,7 +582,7 @@ struct VesperSettings: View {
                 cardDivider
 
                 settingsRow(title: "保留 ASS 原样式", subtitle: "保留字幕字体与特效排版；关闭后使用统一字体，排版可能变化") {
-                    obsidianToggle(isOn: $player.preserveSubtitleStyle)
+                    obsidianToggle(label: "保留 ASS 原样式", isOn: $player.preserveSubtitleStyle)
                 }
 
                 cardDivider
@@ -525,19 +599,6 @@ struct VesperSettings: View {
                 ) {
                     EmptyView()
                 }
-
-                cardDivider
-
-                HStack {
-                    Text("快捷键")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.60))
-                    Spacer()
-                    Text("空格 播放 · ←/→ 快进退 · [/] 上下集 · ⌃⌘S 侧栏 · ⌘K 搜索 · ⌘, 设置")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                }
-                .padding(14)
             }
         }
     }
@@ -548,9 +609,9 @@ struct VesperSettings: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
                 .allowsHitTesting(false)
         }
@@ -597,9 +658,15 @@ struct VesperSettings: View {
         .focusEffectDisabled()
     }
 
-    private func obsidianToggle(isOn: Binding<Bool>) -> some View {
+    private func obsidianToggle(label: String, isOn: Binding<Bool>) -> some View {
         Button {
-            isOn.wrappedValue.toggle()
+            if reduceMotion {
+                isOn.wrappedValue.toggle()
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isOn.wrappedValue.toggle()
+                }
+            }
         } label: {
             Capsule()
                 .fill(isOn.wrappedValue ? Color.white : Color.white.opacity(0.16))
@@ -613,10 +680,30 @@ struct VesperSettings: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
         .accessibilityAddTraits(.isButton)
     }
 
     // MARK: - Actions
+
+    private func reconnectServer() {
+        guard !state.reconnecting else { return }
+        if store.demo {
+            store.setDemo(false)
+        }
+        state.reconnecting = true
+        state.message = nil
+        Task {
+            defer { state.reconnecting = false }
+            await store.restore()
+            if store.connected {
+                state.message = "已重新连接服务器。"
+            } else if store.showingOfflineCache {
+                state.message = "服务器当前不可达，已保持离线缓存模式。"
+            }
+        }
+    }
 
     private static let cacheDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -664,7 +751,12 @@ struct VesperSettings: View {
                 autoPlayNextEpisode: player.autoPlayNextEpisode,
                 playbackBufferMB: player.playbackBufferMB,
                 skipIntroEnabled: player.skipIntroEnabled,
-                hdrPassthrough: player.hdrPassthrough
+                hdrPassthrough: player.hdrPassthrough,
+                subtitleScale: player.subtitleScale,
+                subtitlePosition: player.subtitlePosition,
+                subtitleFont: player.subtitleFont,
+                preserveSubtitleStyle: player.preserveSubtitleStyle,
+                useVibrancy: store.useVibrancy
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
         } catch { state.message = error.localizedDescription }
@@ -682,6 +774,11 @@ struct VesperSettings: View {
             player.playbackBufferMB = configuration.playbackBufferMB
             player.skipIntroEnabled = configuration.skipIntroEnabled
             player.hdrPassthrough = configuration.hdrPassthrough
+            player.subtitleScale = configuration.subtitleScale
+            player.subtitlePosition = configuration.subtitlePosition
+            player.subtitleFont = configuration.subtitleFont
+            player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
+            store.useVibrancy = configuration.useVibrancy
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
     }
@@ -725,6 +822,8 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 @MainActor private final class SettingsState: ObservableObject {
     @Published var tab: SettingsTab = .general
     @Published var connect = false
+    @Published var confirmDisconnect = false
+    @Published var reconnecting = false
     @Published var clearingCache = false
     @Published var probing = false
     @Published var alternateLatency: Int?

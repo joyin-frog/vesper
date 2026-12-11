@@ -146,10 +146,17 @@ final class HorizontalShelfController: ObservableObject {
         guard maxX > 1 else { return }
         let step = max(visible.width * 0.78, 320)
         let targetX = min(max(visible.origin.x + direction * step, 0), maxX)
+        let targetPoint = NSPoint(x: round(targetX), y: visible.origin.y)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            scrollView.contentView.setBoundsOrigin(targetPoint)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            refreshBounds()
+            return
+        }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.30
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            scrollView.contentView.animator().setBoundsOrigin(NSPoint(x: round(targetX), y: visible.origin.y))
+            scrollView.contentView.animator().setBoundsOrigin(targetPoint)
             scrollView.reflectScrolledClipView(scrollView.contentView)
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
@@ -645,6 +652,7 @@ struct CinemaButtonStyle: ButtonStyle {
                 }
             }
             .shadow(color: primary ? .black.opacity(0.35) : .clear, radius: 12, y: 4)
+            .focusEffectDisabled()
     }
 }
 

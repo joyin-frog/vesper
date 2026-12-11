@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ConnectionView: View {
@@ -34,14 +35,44 @@ struct ConnectionView: View {
             .opacity(form.loading ? 0.6 : 1)
 
             if let code = form.code {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Quick Connect · \(code)")
-                        .font(.system(size: 18, weight: .bold, design: .monospaced))
-                        .monospacedDigit()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Text("Quick Connect · \(code)")
+                            .font(.system(size: 18, weight: .bold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(Cinema.text)
+                            .textSelection(.enabled)
+                        Spacer()
+                        Button(form.copiedCode ? "已复制" : "复制") {
+                            copyQuickConnectCode(code)
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Cinema.text)
-                    Text("在已登录的 Jellyfin 客户端输入此代码完成授权。")
-                        .font(.system(size: 11))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+
+                        Button("取消等待") {
+                            cancelQuickConnect()
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Cinema.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.06), in: Capsule())
+                    }
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.75)
+                        Text("在已登录的 Jellyfin 客户端输入此代码完成授权，正在等待确认…")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Cinema.secondary)
+                    }
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -153,12 +184,34 @@ struct ConnectionView: View {
         }
     }
 
+    private func copyQuickConnectCode(_ code: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        form.copiedCode = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            form.copiedCode = false
+        }
+    }
+
+    private func cancelQuickConnect() {
+        form.task?.cancel()
+        form.task = nil
+        form.code = nil
+        form.loading = false
+    }
+
     private func startQuickConnect() {
         form.loading = true
         form.error = nil
+        form.copiedCode = false
         form.task = Task {
             defer { form.loading = false; form.code = nil }
             do {
+                let trimmedAlternate = form.alternate.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedAlternate.isEmpty {
+                    _ = try JellyfinClient.parseAddress(trimmedAlternate)
+                }
                 let client = try store.publicClient(address: form.address)
                 _ = try await client.serverInfo()
                 let quick = try await client.initiateQuickConnect()
@@ -185,6 +238,7 @@ struct ConnectionView: View {
     @Published var username = ""
     @Published var password = ""
     @Published var code: String?
+    @Published var copiedCode = false
     @Published var error: String?
     @Published var loading = false
     var task: Task<Void, Never>?
