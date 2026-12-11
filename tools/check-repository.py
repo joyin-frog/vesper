@@ -41,7 +41,32 @@ else:
     if not re.search(r"kind = exactVersion;\s*version = " + re.escape(state["version"]) + r";", project):
         errors.append("project.pbxproj and Package.resolved: exact versions disagree")
 
+for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
+    rel = path.relative_to(root)
+    lines = path.read_text().splitlines()
+    for i, line in enumerate(lines):
+        if re.search(r"\b(?:Color|NSColor)\s*\(\s*red:", line):
+            errors.append(f"{rel}:{i + 1}: hardcoded RGB color; use Cinema.* token from VesperDesign.swift")
+        if ".buttonStyle(.plain)" in line:
+            window = "\n".join(lines[max(0, i - 2):min(len(lines), i + 7)])
+            if ".focusEffectDisabled()" not in window:
+                errors.append(f"{rel}:{i + 1}: .buttonStyle(.plain) must include .focusEffectDisabled()")
+        if "ScrollView(.horizontal" in line:
+            indent = len(line) - len(line.lstrip())
+            end = i + 1
+            while end < len(lines):
+                stripped = lines[end].lstrip()
+                cur_indent = len(lines[end]) - len(stripped)
+                if stripped.startswith("}") and cur_indent <= indent:
+                    break
+                end += 1
+            block = "\n".join(lines[i:min(len(lines), end + 8)])
+            if ".hideHorizontalScrollBar" not in block:
+                errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .hideHorizontalScrollBar")
+            if ".fixedSize(horizontal: false, vertical: true)" not in block:
+                errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .fixedSize(horizontal: false, vertical: true)")
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
-print("Repository checks passed: local documentation links, version source and dependency lock.")
+print("Repository checks passed: local documentation links, version source, dependency lock and UI guardrails.")

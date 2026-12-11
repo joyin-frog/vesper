@@ -5,7 +5,8 @@ Vesper（暮影）是原生 macOS SwiftUI + AppKit Jellyfin 客户端，工程�
 ## 设计与界面改动
 
 - 修改任何 UI、布局、样式或动效前，**必须先阅读 [DESIGN.md](DESIGN.md)**（Obsidian Ambient Cinema v2）。
-- 颜色、圆角、间距等优先复用 `PrivateCinema/DesignSystem/VesperDesign.swift` 中的 `Cinema.*` Token，避免在业务视图硬编码零散数值。
+- 颜色、圆角、间距等优先复用 `PrivateCinema/DesignSystem/VesperDesign.swift` 中的 `Cinema.*` Token，避免在业务视图硬编码零散数值；机械红线（硬编码 RGB、`.plain` 按钮 `.focusEffectDisabled()`、横向 `ScrollView` 隐藏滚动槽与 `.fixedSize`）由 `tools/check-repository.py` 自动拦截。
+- **轻重分层验收**：日常 UI 改动只需自查本次涉及的用户路径接缝（加载/空态/报错、键盘与 `Esc` 退路、`960×620` 窄窗），交互状态机改动同步补单测；仅在大改版或发正式版前再做全量端到端走查。
 
 ## 工程红线
 
