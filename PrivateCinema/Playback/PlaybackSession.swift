@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -183,6 +184,8 @@ final class PlaybackSession {
     @ObservationIgnored private var appliedAutoTrackSelection = false
     @ObservationIgnored private var lastLoadedState = false
     @ObservationIgnored private var snapshotInFlight = false
+    @ObservationIgnored private var pendingSeekTarget: (seconds: Double, deadline: Date)?
+    @ObservationIgnored nonisolated(unsafe) private var sleepObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored private var lastCheckpoint = Date.distantPast
     @ObservationIgnored private var currentID = UUID()
@@ -282,6 +285,25 @@ final class PlaybackSession {
                 self.speed(formatted)
             }
         ))
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let sleepNames: [Notification.Name] = [
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.screensDidSleepNotification
+        ]
+        sleepObservers = sleepNames.map { name in
+            workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleSystemSleep()
+                }
+            }
+        }
+    }
+
+    deinit {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in sleepObservers {
+            workspaceCenter.removeObserver(observer)
+        }
     }
 
     var progress: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }
@@ -297,7 +319,7 @@ final class PlaybackSession {
 
     @discardableResult
     func open(_ item: JellyfinItem, store: VesperStore, sourceID: String? = nil, restart: Bool = false,
-              policyOverride: PlaybackPolicy? = nil) async -> Bool {
+              policyOverride: PlaybackPolicy? = nil, presentPlayer: Bool = true) async -> Bool {
         cancelNextEpisodeCountdown()
         compatibleRetry = nil
         guard let client = store.client, let session = store.session else {
@@ -362,7 +384,8 @@ final class PlaybackSession {
             )
             startPlayback(Request(title: target.type == "Episode" ? "\(target.title) · \(target.episodeLabel)" : target.name,
                                   url: url, item: target, client: client, source: source, session: playback.playSessionId,
-                                  method: method, serverID: session.serverID, route: route, start: start))
+                                  method: method, serverID: session.serverID, route: route, start: start),
+                          presentPlayer: presentPlayer)
             store.unhideFromContinueWatching(target)
             let id = currentID
             Task { [weak self] in
@@ -415,11 +438,12 @@ final class PlaybackSession {
         }
     }
 
-    private func startPlayback(_ request: Request) {
+    private func startPlayback(_ request: Request, presentPlayer: Bool = true) {
         countdownTask?.cancel()
         countdownTask = nil
         countdownState.reset()
         nextEpisodeCountdown = nil
+        pendingSeekTarget = nil
         finishCurrent()
         resetSubtitleDownloads()
         currentID = UUID()
@@ -477,7 +501,9 @@ final class PlaybackSession {
         subtitleOSDRaised = false
         applySubtitlePosition()
         surface.dispatchCommand(["set", "speed", "1"])
-        isPresented = true
+        if presentPlayer {
+            isPresented = true
+        }
         surface.load(url: request.url, authorization: request.client?.authorization,
                      proxyURL: request.route?.proxyURL, position: request.start)
         updateSleepAssertion()
@@ -515,14 +541,18 @@ final class PlaybackSession {
     func seek(_ seconds: Double) {
         surface.dispatchCommand(["seek", String(seconds), "absolute+exact"])
         if seconds.isFinite && seconds >= 0 {
-            position = seconds
+            let clamped = duration > 0 ? min(seconds, duration) : seconds
+            position = clamped
+            pendingSeekTarget = (clamped, Date().addingTimeInterval(1.5))
             syncSystemMedia(force: true)
         }
     }
     func skip(_ seconds: Double) {
         surface.dispatchCommand(["seek", String(seconds), "relative+exact"])
         let estimated = max(0, position + seconds)
-        position = duration > 0 ? min(estimated, duration) : estimated
+        let clamped = duration > 0 ? min(estimated, duration) : estimated
+        position = clamped
+        pendingSeekTarget = (clamped, Date().addingTimeInterval(1.5))
         syncSystemMedia(force: true)
     }
     func volume(_ volume: Double) {
@@ -538,6 +568,10 @@ final class PlaybackSession {
     func adjustVolume(by delta: Double) { volume(volumeLevel + delta) }
     func toggleMute() {
         muted.toggle()
+        if !muted && volumeLevel <= 0.1 {
+            volumeLevel = 50
+            defaults.set(volumeLevel, forKey: "playerVolume")
+        }
         defaults.set(muted, forKey: "playerMuted")
         applyAudioOutputSettings()
     }
@@ -825,11 +859,23 @@ final class PlaybackSession {
 
     private func handleAudioOutputChanged() {
         guard pauseOnAudioOutputChange, current != nil, !paused, !ended, failure == nil else { return }
+        if isSpeedBoosting {
+            endSpeedBoost()
+        }
         surface.dispatchCommand(["set", "pause", "yes"])
         paused = true
         updateSleepAssertion()
         syncSystemMedia(force: true)
         DiagnosticLog.log(.info, .playback, "Default audio output device changed; paused playback automatically")
+    }
+
+    private func handleSystemSleep() {
+        guard current != nil, !ended, failure == nil else { return }
+        if !paused {
+            setPaused(true)
+        }
+        checkpoint()
+        DiagnosticLog.log(.info, .playback, "System sleep detected; paused playback and saved checkpoint")
     }
 
     func diagnosticsReportText() async -> String {
@@ -880,7 +926,8 @@ final class PlaybackSession {
               !countdownState.cancelledForCurrentEpisode, countdownTask == nil else { return }
         startNextEpisodeCountdown { [weak self] in
             guard let self, self.ended, let store = self.activeStore else { return }
-            Task { await self.open(following, store: store) }
+            let keepPresented = self.isPresented
+            Task { await self.open(following, store: store, presentPlayer: keepPresented) }
         }
     }
 
@@ -930,6 +977,7 @@ final class PlaybackSession {
         loadedChapters = false
         lastLoadedState = false
         snapshotInFlight = false
+        pendingSeekTarget = nil
         videoReady = false
         ended = false
         bufferedProgress = 0
@@ -986,13 +1034,14 @@ final class PlaybackSession {
                 updateSleepAssertion()
                 syncSystemMedia(force: true)
                 startAutoPlayCountdownIfNeeded()
-                if let item = current.item, let series = item.seriesId, let client = current.client {
+                if self.next == nil, let item = current.item, let series = item.seriesId, let client = current.client {
                     let id = currentID
                     let queue = reportQueue
                     Task { [weak self] in
                         await queue?.value
                         let following = try? await client.nextUp(series: series).first
-                        guard let self, self.currentID == id, following?.id != item.id else { return }
+                        guard let self, self.currentID == id, self.next == nil,
+                              let following, following.id != item.id else { return }
                         self.next = following
                         self.startAutoPlayCountdownIfNeeded()
                     }
@@ -1001,10 +1050,20 @@ final class PlaybackSession {
             return
         }
 
-        if loading != snapshot.pausedForCache { loading = snapshot.pausedForCache }
+        let isLoadingNow = snapshot.pausedForCache || !videoReady
+        if loading != isLoadingNow { loading = isLoadingNow }
         if paused != snapshot.paused { paused = snapshot.paused }
         updateSleepAssertion()
-        if let value = snapshot.position, value.isFinite, position != value { position = value }
+        if let value = snapshot.position, value.isFinite {
+            if let pending = pendingSeekTarget {
+                if abs(value - pending.seconds) <= 2.5 || Date() >= pending.deadline {
+                    pendingSeekTarget = nil
+                    if position != value { position = value }
+                }
+            } else if position != value {
+                position = value
+            }
+        }
         if let value = snapshot.duration, value.isFinite, duration != value { duration = value }
         let computedBuffered = PlaybackLogic.bufferedProgress(
             position: position,
@@ -1153,7 +1212,7 @@ final class PlaybackSession {
         activeSubtitleDescription = activeSubtitleDesc
         hasActiveTextSubtitle = nil
 
-        if !appliedAutoTrackSelection {
+        if !appliedAutoTrackSelection && (!audioCandidates.isEmpty || !subtitleCandidates.isEmpty) {
             appliedAutoTrackSelection = true
             applyDefaultTracksIfNeeded(
                 seriesID: current.item?.seriesId,
