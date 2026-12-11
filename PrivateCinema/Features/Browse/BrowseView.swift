@@ -144,6 +144,12 @@ struct BrowseView: View {
                 }
             }
         }
+        .onChange(of: player.paused) { _, _ in
+            store.setBackgroundWarmingPaused(player.title != nil && !player.paused)
+        }
+        .onChange(of: player.title) { _, _ in
+            store.setBackgroundWarmingPaused(player.title != nil && !player.paused)
+        }
         .sheet(isPresented: $navigation.connecting) {
             ConnectionView(store: store)
         }
@@ -520,7 +526,7 @@ struct BrowseView: View {
     @ViewBuilder private var page: some View {
         switch navigation.route {
         case .home:
-            if store.demo || store.connected || store.showingOfflineCache {
+            if store.demo || store.connected || store.showingOfflineCache || store.hasCachedHomeContent {
                 HomePage(
                     store: store,
                     carousel: navigation.carousel,

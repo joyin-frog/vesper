@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import Vesper
@@ -242,7 +243,138 @@ final class CatalogV2Tests: XCTestCase {
         XCTAssertFalse(store.hasPendingSessionRestore)
     }
 
+    // MARK: - Default Catalog Sorting (DateCreated Descending)
+
+    @MainActor
+    func testCatalogDefaultSortIsDateCreatedDescendingAndSortsNewestFirst() throws {
+        let model = CatalogModel()
+        XCTAssertEqual(model.sort, "DateCreated")
+        XCTAssertEqual(CatalogSort.sortOrder(for: model.sort), "Descending")
+        XCTAssertEqual(CatalogSort.sortOrder(for: "SortName"), "Ascending")
+
+        let json = """
+        [
+          { "Id": "old", "Name": "A Old Movie", "Type": "Movie", "ProductionYear": 2020, "DateCreated": "2024-01-10T08:00:00Z" },
+          { "Id": "new", "Name": "Z New Movie", "Type": "Movie", "ProductionYear": 2019, "DateCreated": "2026-06-15T12:30:00.5000000Z" },
+          { "Id": "mid", "Name": "M Mid Movie", "Type": "Movie", "ProductionYear": 2025, "DateCreated": "2025-03-01T00:00:00Z" },
+          { "Id": "nodate", "Name": "B No Date", "Type": "Movie", "ProductionYear": 2026 }
+        ]
+        """
+        let items = try JellyfinClient.makeDecoder().decode([JellyfinItem].self, from: Data(json.utf8))
+        XCTAssertEqual(CatalogSort.sorted(items, by: "DateCreated").map(\.id), ["new", "mid", "old", "nodate"])
+        XCTAssertEqual(CatalogSort.sorted(items, by: "SortName").map(\.id), ["old", "nodate", "mid", "new"])
+    }
+
+    // MARK: - MetadataCache & ArtworkCache Prefetch
+
+    func testMetadataCacheRoundTripAccountIsolationAndFreshness() async {
+        let tempDir = makeTempDirectory(label: "metadata")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date(timeIntervalSince1970: 1_760_000_500)
+        let cache = MetadataCache(directory: tempDir)
+        let cast = JellyfinItem.Person(id: "p1", name: "Timothée Chalamet", role: "Paul", type: "Actor", primaryImageTag: "t1")
+        let movie = JellyfinItem(id: "m1", name: "沙丘 2", type: "Movie", productionYear: 2024, people: [cast])
+        let detail = MetadataCache.ItemDetailEntry(
+            item: movie,
+            similar: [JellyfinItem(id: "m2", name: "降临", type: "Movie")],
+            seasons: [],
+            nextUp: nil,
+            cachedAt: now
+        )
+        let episodes = MetadataCache.SeasonEpisodesEntry(
+            episodes: [JellyfinItem(id: "ep1", name: "第一集", type: "Episode")],
+            cachedAt: now
+        )
+        let person = MetadataCache.PersonEntry(bio: "美国演员", items: [movie], cachedAt: now)
+        let catalog = MetadataCache.CatalogPageEntry(items: [movie], total: 42, cachedAt: now)
+
+        await cache.saveDetail(detail, itemID: "m1", serverID: "srv-a", userID: "alice")
+        await cache.saveEpisodes(episodes, seriesID: "s1", seasonID: "sea1", serverID: "srv-a", userID: "alice")
+        await cache.savePerson(person, personID: "p1", serverID: "srv-a", userID: "alice")
+        await cache.saveCatalog(catalog, key: "library:lib1:DateCreated", serverID: "srv-a", userID: "alice")
+
+        // Same account reads back cleanly even from a fresh instance (disk persistence)
+        let reader = MetadataCache(directory: tempDir)
+        let loadedDetail = await reader.loadDetail(itemID: "m1", serverID: "srv-a", userID: "alice")
+        let loadedEpisodes = await reader.loadEpisodes(seriesID: "s1", seasonID: "sea1", serverID: "srv-a", userID: "alice")
+        let loadedPerson = await reader.loadPerson(personID: "p1", serverID: "srv-a", userID: "alice")
+        let loadedCatalog = await reader.loadCatalog(key: "library:lib1:DateCreated", serverID: "srv-a", userID: "alice")
+        XCTAssertEqual(loadedDetail, detail)
+        XCTAssertEqual(loadedEpisodes, episodes)
+        XCTAssertEqual(loadedPerson, person)
+        XCTAssertEqual(loadedCatalog, catalog)
+
+        // Different user or server is strictly isolated
+        let bobDetail = await reader.loadDetail(itemID: "m1", serverID: "srv-a", userID: "bob")
+        let otherServerDetail = await reader.loadDetail(itemID: "m1", serverID: "srv-b", userID: "alice")
+        XCTAssertNil(bobDetail)
+        XCTAssertNil(otherServerDetail)
+
+        // Disk usage reports positive bytes and clears per-account
+        let bytesBefore = await reader.diskUsageBytes()
+        XCTAssertGreaterThan(bytesBefore, 0)
+        await reader.saveDetail(detail, itemID: "m1", serverID: "srv-a", userID: "bob")
+        await reader.clear(serverID: "srv-a", userID: "alice")
+        let clearedAlice = await reader.loadDetail(itemID: "m1", serverID: "srv-a", userID: "alice")
+        let keptBob = await reader.loadDetail(itemID: "m1", serverID: "srv-a", userID: "bob")
+        XCTAssertNil(clearedAlice)
+        XCTAssertEqual(keptBob, detail)
+
+        await reader.clearAll()
+        let bytesAfter = await reader.diskUsageBytes()
+        XCTAssertEqual(bytesAfter, 0)
+
+        // TTL freshness check
+        XCTAssertTrue(MetadataCache.isFresh(now, ttl: 600, now: now.addingTimeInterval(300)))
+        XCTAssertFalse(MetadataCache.isFresh(now, ttl: 600, now: now.addingTimeInterval(601)))
+    }
+
+    func testArtworkCachePrefetchStoresToDiskWithoutRAMAndReadsOffline() async throws {
+        let tempDir = makeTempDirectory(label: "artwork-prefetch")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let image = NSImage(size: CGSize(width: 16, height: 16))
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSBezierPath.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        image.unlockFocus()
+        let pngData = try XCTUnwrap(image.tiffRepresentation)
+
+        let cache = ArtworkCache(directory: tempDir)
+        let url = URL(string: "https://media.example.test/Items/1/Images/Primary?tag=abc")!
+        let counter = FetchCounter()
+
+        await cache.prefetch(url: url) { _ in
+            await counter.increment()
+            return pngData
+        }
+        let firstCount = await counter.count
+        XCTAssertEqual(firstCount, 1)
+        // Prefetch must keep RAM lean (not inserted into memory NSCache)
+        XCTAssertNil(cache.cachedImage(for: url))
+
+        // Second prefetch skips network because disk already has it
+        await cache.prefetch(url: url) { _ in
+            await counter.increment()
+            return pngData
+        }
+        let secondCount = await counter.count
+        XCTAssertEqual(secondCount, 1)
+
+        // Offline disk read succeeds without any fetcher
+        let offline = await cache.cachedImageFromDiskOrMemory(for: url)
+        XCTAssertNotNil(offline)
+        let usage = await cache.diskUsageBytes()
+        XCTAssertGreaterThan(usage, 0)
+    }
+
     // MARK: - Helpers
+
+    private actor FetchCounter {
+        private(set) var count = 0
+        func increment() { count += 1 }
+    }
 
     private func makeTempDirectory(label: String) -> URL {
         FileManager.default.temporaryDirectory

@@ -14,12 +14,14 @@ final class SettingsUXTests: XCTestCase {
             subtitlePosition: 82,
             subtitleFont: "Songti SC",
             preserveSubtitleStyle: false,
-            useVibrancy: true
+            useVibrancy: true,
+            backgroundCacheEnabled: false
         )
 
         let data = try JSONEncoder().encode(config)
         let decoded = try VesperConfiguration.decode(from: data)
         XCTAssertEqual(decoded, config)
+        XCTAssertFalse(decoded.backgroundCacheEnabled)
     }
 
     func testConfigurationDecodesLegacyPayloadWithSafeSubtitleDefaults() throws {
@@ -38,5 +40,12 @@ final class SettingsUXTests: XCTestCase {
         XCTAssertEqual(decoded.subtitleFont, "PingFang SC")
         XCTAssertTrue(decoded.preserveSubtitleStyle)
         XCTAssertFalse(decoded.useVibrancy)
+        XCTAssertTrue(decoded.backgroundCacheEnabled)
+    }
+
+    func testSettingsIncludesDedicatedShortcutsTab() {
+        XCTAssertTrue(SettingsTab.allCases.contains(.shortcuts))
+        XCTAssertEqual(SettingsTab.shortcuts.title, "快捷键")
+        XCTAssertEqual(SettingsTab.shortcuts.symbol, "keyboard")
     }
 }

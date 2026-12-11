@@ -681,6 +681,7 @@ struct TonalPanel: ViewModifier {
 struct MediaArtwork: View {
     let item: JellyfinItem
     var client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
     var wide = false
     var onImageLoaded: ((NSImage) -> Void)? = nil
 
@@ -714,6 +715,27 @@ struct MediaArtwork: View {
                         return
                     }
                     guard let image = await ArtworkCache.shared.image(for: url, client: client),
+                          !Task.isCancelled else { return }
+                    artwork.wrappedValue = Artwork(url: url, image: image)
+                    onImageLoaded?(image)
+                }
+            } else if let cacheServerAddress, let reference = imageReference {
+                let url = JellyfinClient(address: cacheServerAddress, deviceID: "")
+                    .imageURL(item: item.id, type: reference.type, tag: reference.tag, width: wide ? 1400 : 360)
+                let resolved = (artwork.wrappedValue?.url == url ? artwork.wrappedValue?.image : nil) ?? ArtworkCache.shared.cachedImage(for: url)
+                Group {
+                    if let image = resolved {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    } else {
+                        placeholder
+                    }
+                }
+                .task(id: url) {
+                    guard let image = await ArtworkCache.shared.cachedImageFromDiskOrMemory(for: url),
                           !Task.isCancelled else { return }
                     artwork.wrappedValue = Artwork(url: url, image: image)
                     onImageLoaded?(image)
