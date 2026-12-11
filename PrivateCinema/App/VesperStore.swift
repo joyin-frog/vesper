@@ -5,24 +5,25 @@ import SwiftUI
 
 @MainActor
 final class VesperStore: ObservableObject {
-    @Published private(set) var session: ServerSession?
-    @Published private(set) var connected = false
-    @Published private(set) var libraries: [JellyfinItem] = []
-    @Published private(set) var shelves: [Shelf] = []
-    @Published private(set) var continueWatching: [JellyfinItem] = []
-    @Published private(set) var collections: [JellyfinItem] = []
-    @Published private(set) var hiddenContinueWatchingIDs: Set<String> = []
-    @Published private(set) var searchHistory: [String] = []
-    @Published private(set) var showingOfflineCache = false
-    @Published private(set) var cachedAt: Date?
-    @Published private(set) var cacheSizeBytes = 0
-    @Published private(set) var warmingCache = false
-    @Published private(set) var loading = false
-    @Published private(set) var restoring = false
-    @Published private(set) var restoreAttempted = false
-    @Published private(set) var demo = false
+    @Published var settingsTab: SettingsTab = .general
+    @Published var session: ServerSession?
+    @Published var connected = false
+    @Published var libraries: [JellyfinItem] = []
+    @Published var shelves: [Shelf] = []
+    @Published var continueWatching: [JellyfinItem] = []
+    @Published var collections: [JellyfinItem] = []
+    @Published var hiddenContinueWatchingIDs: Set<String> = []
+    @Published var searchHistory: [String] = []
+    @Published var showingOfflineCache = false
+    @Published var cachedAt: Date?
+    @Published var cacheSizeBytes = 0
+    @Published var warmingCache = false
+    @Published var loading = false
+    @Published var restoring = false
+    @Published var restoreAttempted = false
+    @Published var demo = false
     @Published var alert: String?
-    @Published private(set) var credentialNotice: String?
+    @Published var credentialNotice: String?
     @Published var policy: PlaybackPolicy {
         didSet { defaults.set(policy.rawValue, forKey: "playbackPolicy") }
     }
@@ -39,6 +40,19 @@ final class VesperStore: ObservableObject {
             }
         }
     }
+    @Published var onlineSubtitleSearchEnabled: Bool {
+        didSet {
+            defaults.set(onlineSubtitleSearchEnabled, forKey: "onlineSubtitleSearchEnabled")
+            if onlineSubtitleSearchEnabled {
+                Task { await refreshOpenSubtitlesKeyStatus() }
+            }
+        }
+    }
+    @Published var hasOpenSubtitlesAPIKey = false
+
+    func refreshOpenSubtitlesKeyStatus() async {
+        hasOpenSubtitlesAPIKey = !(await OpenSubtitlesCredentials.readAPIKey() ?? "").isEmpty
+    }
 
     struct Shelf: Identifiable, Codable, Equatable, Sendable {
         let title: String
@@ -47,17 +61,17 @@ final class VesperStore: ObservableObject {
         var id: String { libraryID }
     }
 
-    private let defaults: UserDefaults
-    private let catalogCache: OfflineCatalogCache
-    private let metadataCache: MetadataCache
-    private let artworkCache: ArtworkCache
-    private let device: String
-    private var connection: JellyfinClient?
-    private let keychainService = "local.privatecinema.macos.jellyfin"
-    private var generation = UUID()
-    private var backgroundWarmTask: Task<Void, Never>?
-    private var detailPrefetchTask: Task<Void, Never>?
-    private let warmingPause = WarmingPauseFlag()
+    let defaults: UserDefaults
+    let catalogCache: OfflineCatalogCache
+    let metadataCache: MetadataCache
+    let artworkCache: ArtworkCache
+    let device: String
+    var connection: JellyfinClient?
+    let keychainService = "local.privatecinema.macos.jellyfin"
+    var generation = UUID()
+    var backgroundWarmTask: Task<Void, Never>?
+    var detailPrefetchTask: Task<Void, Never>?
+    let warmingPause = WarmingPauseFlag()
 
     init(defaults: UserDefaults = .standard, catalogCache: OfflineCatalogCache = .shared,
          artworkCache: ArtworkCache = .shared, metadataCache: MetadataCache = .shared) {
@@ -71,6 +85,12 @@ final class VesperStore: ObservableObject {
         policy = PlaybackPolicy(rawValue: defaults.string(forKey: "playbackPolicy") ?? "") ?? .direct
         useVibrancy = defaults.bool(forKey: "useVibrancy")
         backgroundCacheEnabled = defaults.object(forKey: "backgroundCacheEnabled") as? Bool ?? true
+        onlineSubtitleSearchEnabled = defaults.bool(forKey: "onlineSubtitleSearchEnabled")
+        if onlineSubtitleSearchEnabled {
+            Task { @MainActor [weak self] in
+                await self?.refreshOpenSubtitlesKeyStatus()
+            }
+        }
         // Legacy global records have no reliable account owner. Do not assign them
         // to whichever account happens to be signed in during an upgrade.
         defaults.removeObject(forKey: "hiddenContinueWatchingIDs")
@@ -143,7 +163,7 @@ final class VesperStore: ObservableObject {
     }
 
     @discardableResult
-    private func loadOfflineSnapshotIfAvailable(
+    func loadOfflineSnapshotIfAvailable(
         for session: ServerSession,
         generation: UUID,
         markOffline: Bool = true
@@ -207,14 +227,14 @@ final class VesperStore: ObservableObject {
         try await establish(client, alternate: second, info: info, result: result)
     }
 
-    private func verifyAlternate(_ value: String, serverID: String) async throws -> URL? {
+    func verifyAlternate(_ value: String, serverID: String) async throws -> URL? {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let client = try publicClient(address: value)
         guard try await client.serverInfo().id == serverID else { throw JellyfinError.wrongServer }
         return client.address
     }
 
-    private func establish(_ client: JellyfinClient, alternate: URL?, info: ServerInfo,
+    func establish(_ client: JellyfinClient, alternate: URL?, info: ServerInfo,
                            result: JellyfinClient.LoginResult) async throws {
         let newSession = ServerSession(address: client.address, alternateAddress: alternate, serverID: info.id,
                                        userID: result.user.id, userName: result.user.name, serverName: info.serverName.isEmpty ? "Jellyfin" : info.serverName)
@@ -350,7 +370,8 @@ final class VesperStore: ObservableObject {
         async let artBytes = artworkCache.diskUsageBytes()
         async let catalogBytes = catalogCache.diskUsageBytes()
         async let metaBytes = metadataCache.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes)
+        async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + subtitleBytes)
     }
 
     func clearCaches() async {
@@ -358,6 +379,7 @@ final class VesperStore: ObservableObject {
         await artworkCache.clearSync()
         await catalogCache.clearAll()
         await metadataCache.clearAll()
+        await SubtitleCache.shared.clear()
         cachedAt = nil
         cacheSizeBytes = 0
         if !connected && showingOfflineCache {
@@ -446,7 +468,7 @@ final class VesperStore: ObservableObject {
 
     // MARK: - Polite Background Pre-Caching
 
-    private func cancelBackgroundWarming() {
+    func cancelBackgroundWarming() {
         backgroundWarmTask?.cancel()
         backgroundWarmTask = nil
         detailPrefetchTask?.cancel()
@@ -454,7 +476,7 @@ final class VesperStore: ObservableObject {
         warmingCache = false
     }
 
-    private func scheduleBackgroundWarming() {
+    func scheduleBackgroundWarming() {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard backgroundCacheEnabled, connected, !demo, let client, let session else { return }
 
@@ -741,105 +763,4 @@ final class VesperStore: ObservableObject {
         persistBrowsingPreference([], name: "searchHistory")
     }
 
-    private func browsingKey(_ name: String, for session: ServerSession) -> String {
-        // A length prefix prevents collisions between server/user pairs containing
-        // separators. Hashing keeps identifiers out of UserDefaults key names.
-        let identity = "\(session.serverID.utf8.count):\(session.serverID)\(session.userID)"
-        let digest = SHA256.hash(data: Data(identity.utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        return "browsing.v1.\(digest).\(name)"
-    }
-
-    private func loadBrowsingPreferences() {
-        guard let session, !demo else {
-            searchHistory = []
-            hiddenContinueWatchingIDs = []
-            return
-        }
-        searchHistory = defaults.stringArray(forKey: browsingKey("searchHistory", for: session)) ?? []
-        hiddenContinueWatchingIDs = Set(defaults.stringArray(forKey: browsingKey("hiddenContinueWatchingIDs", for: session)) ?? [])
-    }
-
-    private func persistBrowsingPreference(_ values: [String], name: String) {
-        // Guest and preview activity lasts only for the current in-memory scope.
-        guard let session, !demo else { return }
-        let key = browsingKey(name, for: session)
-        if values.isEmpty {
-            defaults.removeObject(forKey: key)
-        } else {
-            defaults.set(values, forKey: key)
-        }
-    }
-
-    func localSearch(_ query: String, limit: Int = 15) -> [JellyfinItem] {
-        var seen: Set<String> = []
-        let pool = (continueWatching + shelves.flatMap(\.items) + collections)
-            .filter { seen.insert($0.id).inserted }
-        return LocalSearch.filter(pool, query: query, limit: limit)
-    }
-
-    private func account(_ session: ServerSession) -> String { "\(session.serverID)/\(session.userID)" }
-
-    private nonisolated static func keychainQuery(service: String, account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
-
-    private func credential(for session: ServerSession) async -> String? {
-        let service = keychainService
-        let account = account(session)
-        return await Task.detached(priority: .userInitiated) {
-            var query = Self.keychainQuery(service: service, account: account)
-            query[kSecReturnData as String] = true
-            var result: CFTypeRef?
-            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-                  let data = result as? Data else { return nil }
-            return String(data: data, encoding: .utf8)
-        }.value
-    }
-
-    private func saveCredential(_ token: String, for session: ServerSession) async -> OSStatus {
-        let service = keychainService
-        let account = account(session)
-        return await Task.detached(priority: .userInitiated) {
-            let query = Self.keychainQuery(service: service, account: account)
-            let payload = [kSecValueData as String: Data(token.utf8)]
-            var status = SecItemUpdate(query as CFDictionary, payload as CFDictionary)
-            if status == errSecItemNotFound {
-                let item = query.merging(payload) { _, value in value }
-                status = SecItemAdd(item as CFDictionary, nil)
-                if status == errSecDuplicateItem {
-                    status = SecItemUpdate(query as CFDictionary, payload as CFDictionary)
-                }
-            }
-            return status
-        }.value
-    }
-
-    private func deleteCredential(for session: ServerSession) {
-        let service = keychainService
-        let account = account(session)
-        Task.detached(priority: .utility) {
-            let query = Self.keychainQuery(service: service, account: account)
-            SecItemDelete(query as CFDictionary)
-        }
-    }
-}
-
-private final class WarmingPauseFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var paused = false
-
-    func setPaused(_ value: Bool) {
-        lock.lock()
-        paused = value
-        lock.unlock()
-    }
-
-    var isPaused: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return paused
-    }
 }

@@ -440,6 +440,18 @@ final class AudioOutputMonitor: @unchecked Sendable {
         stop()
     }
 
+    static func currentOutputName() -> String {
+        let device = currentDefaultOutputDevice()
+        guard device != kAudioObjectUnknown else { return "系统默认输出" }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                mScope: kAudioObjectPropertyScopeGlobal,
+                                                mElement: kAudioObjectPropertyElementMain)
+        var name: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        let status = AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name)
+        return status == noErr ? name as String : "系统默认输出"
+    }
+
     private static func currentDefaultOutputDevice() -> AudioDeviceID {
         var deviceID = AudioDeviceID(kAudioObjectUnknown)
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)

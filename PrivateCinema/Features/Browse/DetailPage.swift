@@ -8,21 +8,21 @@ struct DetailPage: View {
     let play: (JellyfinItem, String?, Bool) -> Void
     var show: ((JellyfinItem) -> Void)? = nil
     var showPerson: ((JellyfinItem.Person) -> Void)? = nil
-    @StateObject private var model = DetailModel()
-    @StateObject private var castShelfController = HorizontalShelfController()
-    @StateObject private var similarShelfController = HorizontalShelfController()
+    @StateObject var model = DetailModel()
+    @StateObject var castShelfController = HorizontalShelfController()
+    @StateObject var similarShelfController = HorizontalShelfController()
 
-    private var item: JellyfinItem { model.item ?? initial }
-    private var primaryPlayTarget: JellyfinItem {
+    var item: JellyfinItem { model.item ?? initial }
+    var primaryPlayTarget: JellyfinItem {
         item.isSeries ? (model.selectedEpisode ?? model.nextUpEpisode ?? item) : item
     }
-    private var selectedSourceID: String? {
+    var selectedSourceID: String? {
         model.sourceID.isEmpty ? nil : model.sourceID
     }
-    private var activeSource: MediaSource? {
+    var activeSource: MediaSource? {
         model.sources.first(where: { $0.id == model.sourceID }) ?? model.sources.first
     }
-    private var canPlay: Bool {
+    var canPlay: Bool {
         store.client != nil || store.demo
     }
 
@@ -74,7 +74,7 @@ struct DetailPage: View {
 
     // MARK: - Full-Bleed Obsidian Ambient Header
 
-    private var header: some View {
+    var header: some View {
         let isWatched = item.userData?.played == true
         let isFavorite = item.userData?.isFavorite == true
         let canResume = primaryPlayTarget.progress > 0 && primaryPlayTarget.userData?.played != true
@@ -140,46 +140,29 @@ struct DetailPage: View {
                     .buttonStyle(CinemaButtonStyle(primary: true))
                     .disabled(!canPlay)
 
-                    if primaryPlayTarget.progress > 0 {
-                        Button {
-                            play(primaryPlayTarget, selectedSourceID, true)
-                        } label: {
-                            Label("从头播放", systemImage: "arrow.counterclockwise")
-                        }
-                        .buttonStyle(CinemaButtonStyle())
-                        .disabled(!canPlay)
-                    }
-
                     Button {
                         Task { model.item = await store.mark(item, favorite: !isFavorite) ?? item }
                     } label: {
-                        Label(isFavorite ? "已收藏" : "收藏", systemImage: isFavorite ? "heart.fill" : "heart")
+                        Image(systemName: isFavorite ? "heart.fill" : "heart")
+                            .foregroundStyle(isFavorite ? Color.red.opacity(0.88) : Cinema.text)
                     }
-                    .buttonStyle(CinemaButtonStyle())
+                    .buttonStyle(CinemaButtonStyle(iconOnly: true))
                     .disabled(!canPlay)
+                    .opacity(canPlay ? 1 : 0.35)
+                    .help(isFavorite ? "取消收藏" : "收藏")
+                    .accessibilityLabel(isFavorite ? "取消收藏" : "收藏")
 
                     Button {
                         Task { model.item = await store.mark(item, watched: !isWatched) ?? item }
                     } label: {
-                        Label(isWatched ? "已观看" : "标为已看", systemImage: isWatched ? "checkmark" : "eye")
+                        Image(systemName: isWatched ? "checkmark" : "eye")
+                            .foregroundStyle(isWatched ? Cinema.text : Color.white.opacity(0.76))
                     }
-                    .buttonStyle(CinemaButtonStyle())
-                    .focusEffectDisabled()
+                    .buttonStyle(CinemaButtonStyle(iconOnly: true))
                     .disabled(!canPlay)
-
-                    if !model.sources.isEmpty {
-                        Button {
-                            model.showingSpecs.toggle()
-                        } label: {
-                            Label(model.sources.count > 1 ? "片源与规格" : "规格", systemImage: "info.circle")
-                        }
-                        .buttonStyle(CinemaButtonStyle())
-                        .focusEffectDisabled()
-                        .help("查看片源与媒体规格")
-                        .popover(isPresented: $model.showingSpecs, arrowEdge: .bottom) {
-                            mediaSpecsPopover
-                        }
-                    }
+                    .opacity(canPlay ? 1 : 0.35)
+                    .help(isWatched ? "已观看（点击标为未看）" : "标为已看")
+                    .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
                 }
                 .padding(.top, 4)
             }
@@ -192,12 +175,12 @@ struct DetailPage: View {
         .clipped()
     }
 
-    private var hasLogo: Bool {
+    var hasLogo: Bool {
         guard store.client != nil else { return false }
         return item.imageTags?["Logo"] != nil || (item.parentLogoItemId != nil && item.parentLogoImageTag != nil)
     }
 
-    private var metadataRow: some View {
+    var metadataRow: some View {
         HStack(spacing: 8) {
             if let year = item.productionYear {
                 Text(String(year))
@@ -231,16 +214,48 @@ struct DetailPage: View {
                             .strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
                     }
             }
+            if let source = activeSource {
+                let tags = Self.specSummaryTags(for: source)
+                Button {
+                    model.showingSpecs.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(tags.joined(separator: " · "))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.82))
+                        if model.sources.count > 1 {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Cinema.radiusXS)
+                            .strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help(model.sources.count > 1 ? "切换版本或查看媒体规格" : "查看完整媒体规格")
+                .accessibilityLabel("媒体规格 \(tags.joined(separator: " "))")
+                .popover(isPresented: $model.showingSpecs, arrowEdge: .bottom) {
+                    mediaSpecsPopover
+                }
+            }
         }
         .font(.system(size: 12).monospacedDigit())
         .foregroundStyle(.white.opacity(0.72))
     }
 
-    private var metadataDot: some View {
+    var metadataDot: some View {
         Text("·").foregroundStyle(.white.opacity(0.35))
     }
 
-    private func primaryPlayLabel(canResume: Bool) -> String {
+    func primaryPlayLabel(canResume: Bool) -> String {
         if canResume {
             if item.isSeries, let code = Self.shortEpisodeCode(primaryPlayTarget) {
                 return "继续观看 \(code)"
@@ -257,7 +272,7 @@ struct DetailPage: View {
         return "立即播放"
     }
 
-    private var offlineBanner: some View {
+    var offlineBanner: some View {
         HStack(spacing: 10) {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 13, weight: .medium))
@@ -274,7 +289,7 @@ struct DetailPage: View {
 
     // MARK: - Series Season Switcher & Episode List
 
-    private var episodeSection: some View {
+    var episodeSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 12) {
                 if !model.seasons.isEmpty {
@@ -369,7 +384,7 @@ struct DetailPage: View {
 
     // MARK: - Multi-Version & Media Specs Popover (Progressive Disclosure)
 
-    private var mediaSpecsPopover: some View {
+    var mediaSpecsPopover: some View {
         VStack(alignment: .leading, spacing: 14) {
             if model.sources.count > 1 {
                 VStack(alignment: .leading, spacing: 8) {
@@ -445,7 +460,7 @@ struct DetailPage: View {
         .preferredColorScheme(.dark)
     }
 
-    private func versionPill(title: String, tag: String) -> some View {
+    func versionPill(title: String, tag: String) -> some View {
         let active = model.sourceID == tag
         return Button {
             model.sourceID = tag
@@ -463,7 +478,7 @@ struct DetailPage: View {
 
     // MARK: - Overview
 
-    private func overviewSection(_ overview: String) -> some View {
+    func overviewSection(_ overview: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("剧情简介")
                 .font(.system(size: 15, weight: .semibold))
@@ -478,7 +493,7 @@ struct DetailPage: View {
 
     // MARK: - Cast & Crew Strip
 
-    private func castSection(_ people: [JellyfinItem.Person]) -> some View {
+    func castSection(_ people: [JellyfinItem.Person]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("演职员")
                 .font(.system(size: 15, weight: .semibold))
@@ -510,7 +525,7 @@ struct DetailPage: View {
 
     // MARK: - Similar Recommendations Strip
 
-    private func similarSection(_ items: [JellyfinItem]) -> some View {
+    func similarSection(_ items: [JellyfinItem]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("相似推荐")
                 .font(.system(size: 15, weight: .semibold))
@@ -542,724 +557,4 @@ struct DetailPage: View {
 
     // MARK: - Loading & Helpers
 
-    private func load(preserveSelection: Bool) async {
-        if store.demo {
-            if !preserveSelection {
-                model.error = nil
-                model.sources = []
-                model.sourceID = ""
-                model.seasons = []
-                model.episodes = []
-                model.selectedEpisode = nil
-                model.nextUpEpisode = nil
-                model.expandedEpisodeID = nil
-            }
-            model.item = initial
-            model.similar = Array(
-                store.shelves.flatMap(\.items)
-                    .filter { $0.id != initial.id }
-                    .prefix(8)
-            )
-            return
-        }
-
-        let targetID = (initial.type == "Episode" ? initial.seriesId : nil) ?? initial.id
-        let cached = await store.cachedDetail(itemID: targetID)
-        guard !Task.isCancelled else { return }
-
-        if let cached {
-            model.error = nil
-            model.item = cached.item
-            model.similar = cached.similar
-            model.seasons = cached.seasons
-            model.nextUpEpisode = cached.nextUp
-            store.prefetchDetailArtwork(item: cached.item, similar: cached.similar)
-            if cached.item.isSeries {
-                let focusedEpisode = initial.type == "Episode" ? initial : cached.nextUp
-                if !preserveSelection || model.seasonID.isEmpty {
-                    model.preferredEpisodeID = focusedEpisode?.id
-                    let targetSeason = Self.preferredSeasonID(seasons: cached.seasons, nextUp: focusedEpisode) ?? ""
-                    if !targetSeason.isEmpty,
-                       let cachedEps = await store.cachedEpisodes(seriesID: cached.item.id, seasonID: targetSeason),
-                       !Task.isCancelled {
-                        model.episodes = cachedEps.episodes
-                        model.selectedEpisode = Self.preferredEpisode(
-                            in: cachedEps.episodes,
-                            preferredID: model.preferredEpisodeID
-                        )
-                    }
-                    model.seasonID = targetSeason
-                }
-            } else if !preserveSelection {
-                model.seasons = []
-                model.episodes = []
-                model.selectedEpisode = nil
-                model.expandedEpisodeID = nil
-            }
-        } else if !preserveSelection {
-            model.error = nil
-            model.sources = []
-            model.sourceID = ""
-            model.seasons = []
-            model.episodes = []
-            model.selectedEpisode = nil
-            model.nextUpEpisode = nil
-            model.expandedEpisodeID = nil
-            model.similar = []
-            model.item = initial
-        }
-
-        guard let client = store.client else {
-            if cached == nil { model.item = initial }
-            return
-        }
-
-        // Fresh cached detail: avoid redundant metadata network requests on repeat navigation.
-        if !preserveSelection, let cached, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.detailTTL) {
-            if !cached.item.isSeries && model.sources.isEmpty {
-                if let sources = try? await client.playbackInfo(item: cached.item.id, policy: store.policy).mediaSources,
-                   !Task.isCancelled {
-                    model.sources = sources
-                }
-            }
-            return
-        }
-
-        do {
-            async let itemTask = client.item(id: targetID)
-            async let similarTask = try? client.similar(item: targetID)
-            let (fresh, similarItems) = (try await itemTask, await similarTask ?? [])
-            guard !Task.isCancelled else { return }
-            model.error = nil
-            model.item = fresh
-            model.similar = similarItems
-            store.prefetchDetailArtwork(item: fresh, similar: similarItems)
-
-            if fresh.isSeries {
-                async let seasonsTask = client.seasons(series: fresh.id)
-                async let nextUpTask = try? client.nextUp(series: fresh.id).first
-                let (seasons, nextUp) = (try await seasonsTask, await nextUpTask)
-                guard !Task.isCancelled else { return }
-                model.seasons = seasons
-                model.nextUpEpisode = nextUp
-                await store.saveCachedDetail(
-                    MetadataCache.ItemDetailEntry(
-                        item: fresh,
-                        similar: similarItems,
-                        seasons: seasons,
-                        nextUp: nextUp,
-                        cachedAt: Date()
-                    ),
-                    itemID: targetID
-                )
-                let focusedEpisode = initial.type == "Episode" ? initial : nextUp
-                if !preserveSelection || model.seasonID.isEmpty {
-                    model.preferredEpisodeID = focusedEpisode?.id
-                    model.seasonID = Self.preferredSeasonID(seasons: seasons, nextUp: focusedEpisode) ?? ""
-                } else {
-                    await loadEpisodes(forceRefresh: true)
-                }
-            } else {
-                await store.saveCachedDetail(
-                    MetadataCache.ItemDetailEntry(
-                        item: fresh,
-                        similar: similarItems,
-                        seasons: [],
-                        nextUp: nil,
-                        cachedAt: Date()
-                    ),
-                    itemID: targetID
-                )
-                let sources = try await client.playbackInfo(item: fresh.id, policy: store.policy).mediaSources ?? []
-                guard !Task.isCancelled else { return }
-                model.sources = sources
-            }
-        } catch {
-            if !Task.isCancelled && cached == nil { model.error = error.localizedDescription }
-        }
-    }
-
-    private func loadEpisodes(forceRefresh: Bool = false) async {
-        guard !model.seasonID.isEmpty else { return }
-        let season = model.seasonID
-        let previouslySelectedID = model.selectedEpisode?.id
-
-        let cached = await store.cachedEpisodes(seriesID: item.id, seasonID: season)
-        guard model.seasonID == season, !Task.isCancelled else { return }
-        if let cached {
-            model.episodes = cached.episodes
-            model.selectedEpisode = Self.preferredEpisode(
-                in: cached.episodes,
-                preferredID: model.preferredEpisodeID ?? previouslySelectedID
-            )
-            model.preferredEpisodeID = nil
-            if !forceRefresh, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.episodesTTL) {
-                return
-            }
-        }
-
-        guard let client = store.client else { return }
-        model.loadingEpisodes = model.episodes.isEmpty
-        defer { if model.seasonID == season { model.loadingEpisodes = false } }
-        do {
-            let episodes = try await client.episodes(series: item.id, season: season)
-            guard model.seasonID == season, !Task.isCancelled else { return }
-            model.episodes = episodes
-            model.selectedEpisode = Self.preferredEpisode(
-                in: episodes,
-                preferredID: model.preferredEpisodeID ?? previouslySelectedID
-            )
-            model.preferredEpisodeID = nil
-            await store.saveCachedEpisodes(episodes, seriesID: item.id, seasonID: season)
-        } catch {
-            if !Task.isCancelled && cached == nil { model.error = error.localizedDescription }
-        }
-    }
-
-    private func loadSelectedEpisodeSources() async {
-        guard item.isSeries, let episode = model.selectedEpisode, let client = store.client else { return }
-        model.sourceID = ""
-        model.sources = []
-        do {
-            let sources = try await client.playbackInfo(item: episode.id, policy: store.policy).mediaSources ?? []
-            guard !Task.isCancelled, model.selectedEpisode?.id == episode.id else { return }
-            model.sources = sources
-        } catch {
-            if !Task.isCancelled, model.selectedEpisode?.id == episode.id { model.sources = [] }
-        }
-    }
-
-    nonisolated static func preferredSeasonID(seasons: [JellyfinItem], nextUp: JellyfinItem?) -> String? {
-        if let seasonID = nextUp?.seasonId, seasons.contains(where: { $0.id == seasonID }) {
-            return seasonID
-        }
-        if let parentIndex = nextUp?.parentIndexNumber,
-           let matched = seasons.first(where: { $0.indexNumber == parentIndex }) {
-            return matched.id
-        }
-        if let firstRegular = seasons.first(where: { ($0.indexNumber ?? 1) > 0 }) {
-            return firstRegular.id
-        }
-        return seasons.first?.id
-    }
-
-    static func preferredEpisode(in episodes: [JellyfinItem], preferredID: String?) -> JellyfinItem? {
-        if let preferredID, let matched = episodes.first(where: { $0.id == preferredID }) {
-            return matched
-        }
-        if let firstUnwatched = episodes.first(where: { $0.userData?.played != true }) {
-            return firstUnwatched
-        }
-        return episodes.first
-    }
-
-    private static func shortEpisodeCode(_ episode: JellyfinItem) -> String? {
-        if let season = episode.parentIndexNumber, let number = episode.indexNumber {
-            return String(format: "S%dE%02d", season, number)
-        }
-        if let number = episode.indexNumber {
-            return String(format: "E%02d", number)
-        }
-        return nil
-    }
-
-    private static func formattedDuration(seconds: Double) -> String {
-        let totalMinutes = max(Int(seconds / 60), 1)
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours > 0 {
-            return "\(hours) 小时 \(minutes) 分"
-        }
-        return "\(totalMinutes) 分钟"
-    }
-
-    private static func streamTypeLabel(_ type: String?) -> String {
-        switch type {
-        case "Video": "视频"
-        case "Audio": "音轨"
-        case "Subtitle": "字幕"
-        default: type ?? "流"
-        }
-    }
-
-    private static func compactSpecLine(for source: MediaSource) -> String {
-        var parts: [String] = []
-        if let container = source.container, !container.isEmpty {
-            parts.append(container.uppercased())
-        }
-        if let video = source.mediaStreams?.first(where: { $0.type == "Video" }) {
-            let label = video.displayTitle ?? video.codec?.uppercased() ?? ""
-            if !label.isEmpty { parts.append(label) }
-            if let range = video.videoRangeType, !range.isEmpty { parts.append(range) }
-        }
-        if let audio = source.mediaStreams?.first(where: { $0.type == "Audio" }) {
-            let label = audio.displayTitle ?? audio.codec?.uppercased() ?? ""
-            if !label.isEmpty { parts.append(label) }
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private static func deduplicatedPeople(_ people: [JellyfinItem.Person], limit: Int) -> [JellyfinItem.Person] {
-        var seen: Set<String> = []
-        var output: [JellyfinItem.Person] = []
-        for person in people where seen.insert(person.id).inserted {
-            output.append(person)
-            if output.count >= limit { break }
-        }
-        return output
-    }
-
-    private static func personSubtitle(_ person: JellyfinItem.Person) -> String? {
-        if let role = person.role?.trimmingCharacters(in: .whitespacesAndNewlines), !role.isEmpty {
-            return role
-        }
-        switch person.type {
-        case "Director": return "导演"
-        case "Writer": return "编剧"
-        case "Producer": return "制片"
-        case "Actor": return "演员"
-        case "Composer": return "配乐"
-        default: return person.type
-        }
-    }
-}
-
-// MARK: - Episode List Row (Click Row to Play Immediately, Disclosure Button for Full Synopsis/Specs)
-
-private struct EpisodeListRow: View {
-    let episode: JellyfinItem
-    let client: JellyfinClient?
-    let isSelected: Bool
-    let isExpanded: Bool
-    let isNextUp: Bool
-    let canPlay: Bool
-    let episodeCode: String?
-    let expandedSpecLine: String?
-    let onPlay: () -> Void
-    let onRestart: () -> Void
-    let onToggleExpand: () -> Void
-    let onToggleWatched: () -> Void
-
-    @StateObject private var hover = HoverState()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var isWatched: Bool { episode.userData?.played == true }
-    private var isInProgress: Bool { episode.progress > 0 && !isWatched }
-    private var showNextUpBadge: Bool { isNextUp && !isInProgress }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                Button(action: onPlay) {
-                    HStack(spacing: 14) {
-                        // 16:9 Episode Still with luminous hover play badge
-                        ZStack {
-                            MediaArtwork(item: episode, client: client, wide: true)
-                                .frame(width: 128, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM))
-
-                            if hover.active && canPlay {
-                                Color.black.opacity(0.38)
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Cinema.background)
-                                    .offset(x: 1)
-                                    .frame(width: 34, height: 34)
-                                    .background(Color.white.opacity(0.95), in: Circle())
-                                    .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
-                                    .transition(reduceMotion ? .identity : .opacity)
-                            }
-
-                            if isWatched && !hover.active {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .frame(width: 20, height: 20)
-                                    .background(.black.opacity(0.58), in: Circle())
-                                    .overlay {
-                                        Circle().strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
-                                    }
-                                    .padding(6)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                                    .accessibilityLabel("已观看")
-                            }
-
-                            if isInProgress {
-                                VStack {
-                                    Spacer()
-                                    ZStack(alignment: .bottom) {
-                                        LinearGradient(
-                                            colors: [.clear, .black.opacity(0.85)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                        .frame(height: 20)
-                                        GeometryReader { geo in
-                                            Capsule()
-                                                .fill(.white.opacity(0.25))
-                                                .overlay(alignment: .leading) {
-                                                    Capsule()
-                                                        .fill(.white.opacity(0.95))
-                                                        .frame(width: geo.size.width * episode.progress)
-                                                }
-                                        }
-                                        .frame(height: 2.5)
-                                        .padding(.horizontal, 6)
-                                        .padding(.bottom, 6)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(width: 128, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Cinema.radiusSM)
-                                .strokeBorder(
-                                    LinearGradient(colors: [.white.opacity(hover.active ? 0.18 : 0.10), .clear], startPoint: .top, endPoint: .bottom),
-                                    lineWidth: Cinema.hairlineWidth
-                                )
-                        }
-
-                        // Episode Metadata
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 7) {
-                                if let code = episodeCode {
-                                    Text(code)
-                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.50))
-                                        .fixedSize()
-                                }
-                                Text(episode.name)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Cinema.text)
-                                    .lineLimit(1)
-                                if isInProgress {
-                                    Text("正在观看 · \(Int(episode.progress * 100))%")
-                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(.white.opacity(0.92))
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(.white.opacity(0.14), in: Capsule())
-                                } else if showNextUpBadge {
-                                    Text("下一集")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.75))
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(.white.opacity(0.08), in: Capsule())
-                                }
-                            }
-
-                            if let overview = episode.overview, !overview.isEmpty {
-                                Text(overview)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Cinema.secondary)
-                                    .lineLimit(isExpanded ? nil : 2)
-                                    .lineSpacing(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .disabled(!canPlay)
-                .accessibilityLabel("播放 \(episode.name)")
-
-                // Duration + Secondary Disclosure Button for Synopsis / Specs
-                HStack(spacing: 10) {
-                    if episode.seconds > 0 {
-                        Text("\(max(Int(episode.seconds / 60), 1)) 分钟")
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.45))
-                    }
-                    Button(action: onToggleExpand) {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(isExpanded ? 0.86 : 0.48))
-                            .frame(width: 28, height: 28)
-                            .background(.white.opacity(isExpanded ? 0.12 : 0.05), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .help(isExpanded ? "收起简介与规格" : "展开完整简介与规格")
-                    .accessibilityLabel(isExpanded ? "收起简介与规格" : "展开完整简介与规格")
-                }
-            }
-            .padding(10)
-
-            if isExpanded, let specLine = expandedSpecLine, !specLine.isEmpty {
-                Divider()
-                    .overlay(.white.opacity(0.07))
-                    .padding(.horizontal, 12)
-                HStack(spacing: 12) {
-                    Text(specLine)
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(2)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-            }
-        }
-        .modifier(TonalPanel(radius: Cinema.radiusLG, color: (isSelected || hover.active) ? Cinema.raised : Cinema.surface))
-        .overlay {
-            if isSelected || hover.active {
-                RoundedRectangle(cornerRadius: Cinema.radiusLG)
-                    .strokeBorder(.white.opacity(isSelected ? 0.18 : 0.12), lineWidth: Cinema.borderWidth)
-                    .allowsHitTesting(false)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hover.active)
-        .onHover { hover.active = $0 }
-        .contextMenu {
-            Button("立即播放", action: onPlay)
-            if episode.progress > 0 {
-                Button("从头播放", action: onRestart)
-            }
-            Button(isExpanded ? "收起简介与规格" : "展开简介与规格", action: onToggleExpand)
-            Divider()
-            Button(isWatched ? "标为未看" : "标为已看", action: onToggleWatched)
-        }
-    }
-}
-
-// MARK: - Cast Portrait View
-
-private struct PersonChipCard: View {
-    let person: JellyfinItem.Person
-    let subtitle: String?
-    let client: JellyfinClient?
-    let onSelect: (() -> Void)?
-
-    @StateObject private var hover = HoverState()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button {
-            onSelect?()
-        } label: {
-            VStack(spacing: 8) {
-                PersonAvatar(person: person, client: client, size: 64, highlighted: hover.active && onSelect != nil)
-                VStack(spacing: 2) {
-                    Text(person.name)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(hover.active ? Cinema.text : .white.opacity(0.88))
-                        .lineLimit(1)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Cinema.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .frame(width: 88)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .disabled(onSelect == nil)
-        .offset(y: reduceMotion || !hover.active || onSelect == nil ? 0 : -2)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hover.active)
-        .onHover { hover.active = $0 }
-        .help(onSelect != nil ? "查看 \(person.name) 的全部作品" : person.name)
-        .accessibilityLabel(onSelect != nil ? "查看 \(person.name) 的作品" : person.name)
-    }
-}
-
-struct PersonAvatar: View {
-    let person: JellyfinItem.Person
-    let client: JellyfinClient?
-    var size: CGFloat = 64
-    var highlighted = false
-
-    private var loaded = State<(URL, NSImage)?>(wrappedValue: nil)
-
-    private var imageURL: URL? {
-        guard let client, let tag = person.primaryImageTag, !tag.isEmpty else { return nil }
-        return client.imageURL(item: person.id, type: "Primary", tag: tag, width: size > 72 ? 320 : 200)
-    }
-
-    private var monogram: String {
-        let trimmed = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = trimmed.first else { return "?" }
-        return String(first).uppercased()
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(.white.opacity(0.08))
-            if let url = imageURL, let client {
-                let resolved = (loaded.wrappedValue?.0 == url ? loaded.wrappedValue?.1 : nil)
-                    ?? ArtworkCache.shared.cachedImage(for: url)
-                Group {
-                    if let image = resolved {
-                        Image(nsImage: image)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        monogramView
-                    }
-                }
-                .task(id: url) {
-                    if let cached = ArtworkCache.shared.cachedImage(for: url) {
-                        loaded.wrappedValue = (url, cached)
-                        return
-                    }
-                    guard let image = await ArtworkCache.shared.image(for: url, client: client),
-                          !Task.isCancelled else { return }
-                    loaded.wrappedValue = (url, image)
-                }
-            } else {
-                monogramView
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay {
-            Circle()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(highlighted ? 0.34 : 0.14), .white.opacity(highlighted ? 0.12 : 0.03)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: highlighted ? Cinema.borderWidth : Cinema.hairlineWidth
-                )
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var monogramView: some View {
-        Text(monogram)
-            .font(.system(size: size > 72 ? 28 : 18, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.78))
-    }
-}
-
-// MARK: - Similar Recommendation Card
-
-private struct SimilarPosterCard: View {
-    let item: JellyfinItem
-    let client: JellyfinClient?
-    let onSelect: () -> Void
-    let onPlay: () -> Void
-    @StateObject private var hover = HoverState()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Button(action: onSelect) {
-                MediaArtwork(item: item, client: client)
-                    .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius))
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .accessibilityLabel(item.title)
-            .overlay(alignment: .topTrailing) {
-                if item.userData?.played == true && !hover.active {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.90))
-                        .frame(width: 20, height: 20)
-                        .background(.black.opacity(0.55), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75)
-                        }
-                        .padding(8)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if hover.active {
-                    ZStack {
-                        LinearGradient(
-                            colors: [.black.opacity(0.70), .black.opacity(0.12), .clear],
-                            startPoint: .bottom,
-                            endPoint: .top
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius))
-                        .allowsHitTesting(false)
-
-                        Button(action: onPlay) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Cinema.background)
-                                .offset(x: 1)
-                                .frame(width: 38, height: 38)
-                                .background(.white.opacity(0.95), in: Circle())
-                                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
-                        }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
-                        .help("播放 \(item.title)")
-                        .accessibilityLabel("播放 \(item.title)")
-                    }
-                    .transition(reduceMotion ? .identity : .opacity)
-                }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                    .strokeBorder(
-                        LinearGradient(colors: [.white.opacity(hover.active ? 0.14 : 0.075), .clear], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-            }
-            .shadow(color: .black.opacity(hover.active ? 0.55 : 0.35), radius: hover.active ? 18 : 10, y: hover.active ? 10 : 6)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Cinema.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 2)
-        }
-        .frame(width: 146)
-        .offset(y: reduceMotion || !hover.active ? 0 : -4)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hover.active)
-        .onHover { hover.active = $0 }
-        .contextMenu {
-            Button("查看详情", action: onSelect)
-            Button("立即播放", action: onPlay)
-        }
-    }
-
-    private var subtitle: String {
-        let kind = item.isSeries ? "剧集" : "电影"
-        if let year = item.productionYear { return "\(year) · \(kind)" }
-        return kind
-    }
-}
-
-@MainActor private final class DetailModel: ObservableObject {
-    @Published var item: JellyfinItem?
-    @Published var seasons: [JellyfinItem] = []
-    @Published var episodes: [JellyfinItem] = []
-    @Published var selectedEpisode: JellyfinItem?
-    @Published var nextUpEpisode: JellyfinItem?
-    @Published var expandedEpisodeID: String?
-    @Published var seasonID = ""
-    @Published var sources: [MediaSource] = []
-    @Published var sourceID = ""
-    @Published var similar: [JellyfinItem] = []
-    @Published var loadingEpisodes = false
-    @Published var showingSpecs = false
-    @Published var error: String?
-    var preferredEpisodeID: String?
 }

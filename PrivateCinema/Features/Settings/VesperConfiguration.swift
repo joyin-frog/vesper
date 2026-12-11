@@ -1,0 +1,95 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct VesperConfiguration: Codable, Equatable {
+    static let currentVersion = 1
+    static let supportedSubtitleFonts: Set<String> = [
+        "PingFang SC", "PingFang TC", "Songti SC", "Heiti SC"
+    ]
+    let version: Int
+    let policy: PlaybackPolicy
+    let pauseOnAudioOutputChange: Bool
+    let autoSkipIntro: Bool
+    let skipOutroToNext: Bool
+    let autoPlayNextEpisode: Bool
+    let playbackBufferMB: Int
+    let skipIntroEnabled: Bool
+    let hdrPassthrough: Bool
+    let subtitleScale: Double
+    let subtitlePosition: Double
+    let subtitleFont: String
+    let preserveSubtitleStyle: Bool
+    let useVibrancy: Bool
+    let backgroundCacheEnabled: Bool
+    let onlineSubtitleSearchEnabled: Bool
+
+    init(
+        version: Int = currentVersion,
+        policy: PlaybackPolicy,
+        pauseOnAudioOutputChange: Bool = true,
+        autoPlayNextEpisode: Bool = true,
+        autoSkipIntro: Bool = false,
+        skipOutroToNext: Bool = false,
+        playbackBufferMB: Int = 512,
+        skipIntroEnabled: Bool = true,
+        hdrPassthrough: Bool = true,
+        subtitleScale: Double = 1.0,
+        subtitlePosition: Double = 100,
+        subtitleFont: String = "PingFang SC",
+        preserveSubtitleStyle: Bool = true,
+        useVibrancy: Bool = false,
+        backgroundCacheEnabled: Bool = true,
+        onlineSubtitleSearchEnabled: Bool = false
+    ) {
+        self.version = version
+        self.policy = policy
+        self.pauseOnAudioOutputChange = pauseOnAudioOutputChange
+        self.autoPlayNextEpisode = autoPlayNextEpisode
+        self.autoSkipIntro = autoSkipIntro
+        self.skipOutroToNext = skipOutroToNext
+        self.playbackBufferMB = PlaybackSession.normalizeBufferMB(playbackBufferMB)
+        self.skipIntroEnabled = skipIntroEnabled
+        self.hdrPassthrough = hdrPassthrough
+        self.subtitleScale = min(max(subtitleScale, 0.6), 1.8)
+        self.subtitlePosition = subtitlePosition.isFinite ? min(max(subtitlePosition, 50), 100) : 100
+        self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
+        self.preserveSubtitleStyle = preserveSubtitleStyle
+        self.useVibrancy = useVibrancy
+        self.backgroundCacheEnabled = backgroundCacheEnabled
+        self.onlineSubtitleSearchEnabled = onlineSubtitleSearchEnabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        policy = try container.decode(PlaybackPolicy.self, forKey: .policy)
+        pauseOnAudioOutputChange = try container.decodeIfPresent(Bool.self, forKey: .pauseOnAudioOutputChange) ?? true
+        autoSkipIntro = try container.decodeIfPresent(Bool.self, forKey: .autoSkipIntro) ?? false
+        skipOutroToNext = try container.decodeIfPresent(Bool.self, forKey: .skipOutroToNext) ?? false
+        autoPlayNextEpisode = try container.decodeIfPresent(Bool.self, forKey: .autoPlayNextEpisode) ?? true
+        let decodedBuffer = try container.decodeIfPresent(Int.self, forKey: .playbackBufferMB) ?? 512
+        playbackBufferMB = PlaybackSession.normalizeBufferMB(decodedBuffer)
+        skipIntroEnabled = try container.decodeIfPresent(Bool.self, forKey: .skipIntroEnabled) ?? true
+        hdrPassthrough = try container.decodeIfPresent(Bool.self, forKey: .hdrPassthrough) ?? true
+        let decodedScale = try container.decodeIfPresent(Double.self, forKey: .subtitleScale) ?? 1.0
+        subtitleScale = decodedScale.isFinite ? min(max(decodedScale, 0.6), 1.8) : 1.0
+        let decodedPosition = try container.decodeIfPresent(Double.self, forKey: .subtitlePosition) ?? 100
+        subtitlePosition = decodedPosition.isFinite ? min(max(decodedPosition, 50), 100) : 100
+        let decodedFont = try container.decodeIfPresent(String.self, forKey: .subtitleFont) ?? "PingFang SC"
+        subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
+        preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
+        useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? false
+        backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
+        onlineSubtitleSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .onlineSubtitleSearchEnabled) ?? false
+    }
+
+    static func decode(from data: Data) throws -> VesperConfiguration {
+        let config = try JSONDecoder().decode(VesperConfiguration.self, from: data)
+        guard config.version == currentVersion else {
+            throw NSError(domain: "VesperConfiguration", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "此配置版本不受支持。"])
+        }
+        return config
+    }
+}
