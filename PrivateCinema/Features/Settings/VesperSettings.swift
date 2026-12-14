@@ -5,40 +5,46 @@ import UniformTypeIdentifiers
 struct VesperSettings: View {
     @ObservedObject var store: VesperStore
     @Bindable var player: PlaybackSession
+    var openYearReview: (() -> Void)? = nil
     @StateObject var state = SettingsState()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                BrowseScrollOffsetReader(coordinateSpaceName: "settings-scroll")
+        GeometryReader { geometry in
+            let contentWidth = Cinema.settingsContentWidth(for: geometry.size.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
 
-                header
-
-                VStack(alignment: .leading, spacing: 16) {
-                    switch store.settingsTab {
-                    case .general: generalTab
-                    case .servers: serversTab
-                    case .playback: playbackTab
-                    case .subtitles: subtitlesTab
-                    case .shortcuts: shortcutsTab
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch store.settingsTab {
+                        case .general: generalTab
+                        case .servers: serversTab
+                        case .playback: playbackTab
+                        case .subtitles: subtitlesTab
+                        case .shortcuts: shortcutsTab
+                        }
+                        if let message = state.message {
+                            Text(message)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Cinema.secondary)
+                                .padding(.horizontal, 4)
+                        }
                     }
-                    if let message = state.message {
-                        Text(message)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Cinema.secondary)
-                            .padding(.horizontal, 4)
-                    }
+                    .frame(width: contentWidth, alignment: .leading)
+                }
+                .frame(width: contentWidth, alignment: .leading)
+                .padding(.top, Cinema.toolbarHeight + 18)
+                .padding(.horizontal, Cinema.sidePadding)
+                .padding(.bottom, 96)
+                .frame(width: geometry.size.width, alignment: .center)
+                .background(alignment: .top) {
+                    BrowseScrollOffsetReader(coordinateSpaceName: "settings-scroll")
                 }
             }
-            .frame(maxWidth: 780, alignment: .leading)
-            .padding(.top, Cinema.toolbarHeight + 18)
-            .padding(.horizontal, Cinema.sidePadding)
-            .padding(.bottom, 96)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .coordinateSpace(name: "settings-scroll")
+            .scrollIndicators(.hidden)
         }
-        .coordinateSpace(name: "settings-scroll")
-        .scrollIndicators(.hidden)
         .foregroundStyle(Cinema.text)
         .sheet(isPresented: $state.connect) { ConnectionView(store: store) }
         .confirmationDialog(
@@ -79,7 +85,7 @@ struct VesperSettings: View {
                 Text("设置")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(Cinema.text)
-                Text("服务器连接、Metal 播放引擎、字幕、快捷键与外观偏好")
+                Text("外观、服务器、播放、字幕与快捷键")
                     .font(.system(size: 13))
                     .foregroundStyle(Cinema.secondary)
             }
@@ -96,11 +102,11 @@ struct VesperSettings: View {
                             Text(tab.title)
                                 .font(.system(size: 12, weight: active ? .semibold : .medium))
                         }
-                        .foregroundStyle(active ? Cinema.background : Color.white.opacity(0.68))
+                        .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.68))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(
-                            active ? Color.white : Color.white.opacity(0.06),
+                            active ? Cinema.primaryFill : Cinema.tonalFill,
                             in: Capsule()
                         )
                         .contentShape(Capsule())
@@ -118,25 +124,14 @@ struct VesperSettings: View {
     var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             settingsCard {
-                settingsRow(title: "窗口材质", subtitle: "影院深黑或跟随系统磨砂透视") {
-                    Button {
-                        store.useVibrancy.toggle()
-                    } label: {
-                        Text(store.useVibrancy ? "macOS 透视" : "影院深黑")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Cinema.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.10), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                settingsRow(title: "外观", subtitle: "跟随系统、日间或夜间影院主题（播放画面保持暗房模式）") {
+                    appearanceModeSwitcher
                 }
 
                 cardDivider
 
                 settingsRow(
-                    title: "封面、详情与演职员缓存",
+                    title: "本地缓存",
                     subtitle: cacheSubtitle
                 ) {
                     Button {
@@ -147,7 +142,7 @@ struct VesperSettings: View {
                             .foregroundStyle(Cinema.text)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.10), in: Capsule())
+                            .background(Cinema.ink(0.09), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -157,18 +152,18 @@ struct VesperSettings: View {
                 cardDivider
 
                 settingsRow(
-                    title: "后台自动预缓存",
-                    subtitle: "空闲时低速缓存封面、详情、演职员与片库首页，减少重复刷新；播放视频时自动暂停"
+                    title: "后台预缓存",
+                    subtitle: "空闲时低速缓存封面、详情、演职员与片库索引；播放视频时自动暂停"
                 ) {
-                    obsidianToggle(label: "后台自动预缓存", isOn: $store.backgroundCacheEnabled)
+                    obsidianToggle(label: "后台预缓存", isOn: $store.backgroundCacheEnabled)
                 }
 
                 if !store.hiddenContinueWatchingIDs.isEmpty {
                     cardDivider
 
                     settingsRow(
-                        title: "已隐藏的继续观看",
-                        subtitle: "当前隐藏了 \(store.hiddenContinueWatchingIDs.count) 部影片或剧集（再次播放时也会自动恢复）"
+                        title: "已隐藏续看",
+                        subtitle: "当前隐藏了 \(store.hiddenContinueWatchingIDs.count) 部影片或剧集（再次播放时自动恢复）"
                     ) {
                         pillButton("全部恢复") {
                             Task {
@@ -181,8 +176,17 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "设计预览片库", subtitle: "离线查看内置示例海报与交互布局") {
-                    obsidianToggle(label: "设计预览片库", isOn: Binding(get: { store.demo }, set: {
+                settingsRow(title: "年度回顾", subtitle: "按年份浏览已看海报墙，并导出暗房长图或桌面壁纸") {
+                    pillButton("打开") {
+                        openYearReview?()
+                    }
+                    .disabled(openYearReview == nil || (!store.connected && !store.demo))
+                }
+
+                cardDivider
+
+                settingsRow(title: "预览模式", subtitle: "离线查看内置示例海报与交互布局") {
+                    obsidianToggle(label: "预览模式", isOn: Binding(get: { store.demo }, set: {
                         store.setDemo($0)
                         if !$0 { Task { await store.restore() } }
                     }))
@@ -190,7 +194,7 @@ struct VesperSettings: View {
             }
 
             settingsCard {
-                settingsRow(title: "配置与脱敏日志", subtitle: "配置不含登录凭证；日志导出自动遮蔽 Token 与认证头") {
+                settingsRow(title: "配置与日志", subtitle: "配置不含登录凭证；日志导出自动遮蔽 Token 与认证头") {
                     HStack(spacing: 8) {
                         pillButton("导出配置", action: exportConfiguration)
                         pillButton("导入配置", action: importConfiguration)
@@ -198,6 +202,53 @@ struct VesperSettings: View {
                     }
                 }
             }
+        }
+    }
+
+    var appearanceModeSwitcher: some View {
+        HStack(spacing: 2) {
+            ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                let active = store.appearanceMode == mode
+                Button {
+                    if reduceMotion {
+                        store.appearanceMode = mode
+                    } else {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            store.appearanceMode = mode
+                        }
+                    }
+                } label: {
+                    Image(systemName: mode.symbol)
+                        .font(.system(size: 12, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? Cinema.text : Cinema.secondary)
+                        .frame(width: 30, height: 26)
+                        .background {
+                            if active {
+                                Capsule()
+                                    .fill(Cinema.surface)
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
+                                            .allowsHitTesting(false)
+                                    }
+                                    .shadow(color: .black.opacity(0.16), radius: 4, y: 1)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help(mode.title)
+                .accessibilityLabel(mode.title)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Cinema.tonalFill, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
+                .allowsHitTesting(false)
         }
     }
 
@@ -229,7 +280,7 @@ struct VesperSettings: View {
                                     .font(.system(size: 13, weight: .semibold))
                                 Text(session.address.absoluteString)
                                     .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Color.white.opacity(0.50))
+                                    .foregroundStyle(Cinema.secondary)
                                     .lineLimit(1)
                             }
                             Spacer()
@@ -243,7 +294,7 @@ struct VesperSettings: View {
                             }
                         }
                         .padding(12)
-                        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                        .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
 
                         if let alternate = session.alternateAddress {
                             HStack {
@@ -252,14 +303,14 @@ struct VesperSettings: View {
                                         .font(.system(size: 12, weight: .medium))
                                     Text(alternate.absoluteString)
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Color.white.opacity(0.45))
+                                        .foregroundStyle(Cinema.secondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
                                 if let ping = state.alternateLatency {
                                     Text("\(ping) ms")
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Color.white.opacity(0.75))
+                                        .foregroundStyle(Cinema.ink(0.75))
                                 }
                                 pillButton(state.probing ? "测速中…" : "测速") {
                                     probeAlternate(alternate)
@@ -267,7 +318,7 @@ struct VesperSettings: View {
                                 .disabled(state.probing)
                             }
                             .padding(12)
-                            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                            .background(Cinema.ink(0.03), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
                         }
 
                         if let notice = store.credentialNotice {
@@ -307,7 +358,7 @@ struct VesperSettings: View {
                                 .font(.system(size: 13, weight: .semibold))
                             Text("支持账号密码、Quick Connect 以及同源主备双地址自动切换。")
                                 .font(.system(size: 11))
-                                .foregroundStyle(Color.white.opacity(0.50))
+                                .foregroundStyle(Cinema.secondary)
                         }
                         Spacer()
                         Button {
@@ -315,10 +366,10 @@ struct VesperSettings: View {
                         } label: {
                             Text("连接 Jellyfin")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Cinema.background)
+                                .foregroundStyle(Cinema.primaryText)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .background(Color.white, in: Capsule())
+                                .background(Cinema.primaryFill, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
@@ -340,7 +391,7 @@ struct VesperSettings: View {
                             .font(.system(size: 12, weight: .medium))
                         Text("严格原始流为默认策略；开启封装或转码前请确认 NAS 负载。")
                             .font(.system(size: 11))
-                            .foregroundStyle(Color.white.opacity(0.45))
+                            .foregroundStyle(Cinema.secondary)
                     }
                     HStack(spacing: 6) {
                         ForEach(PlaybackPolicy.allCases) { policy in
@@ -350,10 +401,10 @@ struct VesperSettings: View {
                             } label: {
                                 Text(policy.title)
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.background : Color.white.opacity(0.75))
+                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(selected ? Color.white : Color.white.opacity(0.07), in: Capsule())
+                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -377,10 +428,10 @@ struct VesperSettings: View {
                             } label: {
                                 Text(label)
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.background : Color.white.opacity(0.75))
+                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 5)
-                                    .background(selected ? Color.white : Color.white.opacity(0.07), in: Capsule())
+                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -396,10 +447,10 @@ struct VesperSettings: View {
                 ) {
                     Text("已启用")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(Cinema.ink(0.75))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .background(Cinema.tonalFill, in: Capsule())
                 }
 
                 cardDivider
@@ -447,7 +498,7 @@ struct VesperSettings: View {
         return VStack(alignment: .leading, spacing: 14) {
             ZStack(alignment: .bottom) {
                 LinearGradient(
-                    colors: [Cinema.raised, Cinema.background],
+                    colors: [Cinema.darkCanvas.opacity(0.84), Cinema.darkCanvas],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -458,7 +509,7 @@ struct VesperSettings: View {
                         .shadow(color: .black.opacity(0.75), radius: 4, y: 1)
                     Text("May thy knife chip and shatter.")
                         .font(.custom(player.subtitleFont, size: max(previewFontSize - 3, 10)))
-                        .foregroundStyle(Color.white.opacity(0.76))
+                        .foregroundStyle(Color.white.opacity(0.76)) // cinema-dark-surface
                         .shadow(color: .black.opacity(0.75), radius: 4, y: 1)
                 }
                 .padding(.bottom, 16 + (100 - player.subtitlePosition) * 0.8)
@@ -468,7 +519,7 @@ struct VesperSettings: View {
             .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(Cinema.cardBorder(0.10), lineWidth: 1)
                     .allowsHitTesting(false)
             }
 
@@ -482,10 +533,10 @@ struct VesperSettings: View {
                             } label: {
                                 Text(label)
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.background : Color.white.opacity(0.75))
+                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 5)
-                                    .background(selected ? Color.white : Color.white.opacity(0.07), in: Capsule())
+                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -513,7 +564,7 @@ struct VesperSettings: View {
                             get: { 100 - player.subtitlePosition },
                             set: { player.subtitlePosition = 100 - $0.rounded() }
                         ), in: 0...50)
-                        .tint(.white)
+                        .tint(Cinema.primaryFill)
                         .accessibilityLabel("字幕抬高位置")
                         .frame(width: 130)
                         Text("\(Int(100 - player.subtitlePosition))%")

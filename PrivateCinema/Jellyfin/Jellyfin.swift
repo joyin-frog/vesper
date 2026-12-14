@@ -35,6 +35,19 @@ struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     var taglines: [String]? = nil
     var officialRating: String? = nil
     var dateCreated: String? = nil
+    var width: Int? = nil
+    var height: Int? = nil
+    var trickplay: [String: [String: TrickplayInfo]]? = nil
+
+    struct TrickplayInfo: Codable, Hashable, Sendable {
+        let width: Int
+        let height: Int
+        let tileWidth: Int
+        let tileHeight: Int
+        let thumbnailCount: Int
+        let interval: Int
+        let bandwidth: Int?
+    }
 
     struct Person: Codable, Identifiable, Hashable, Sendable {
         let id: String
@@ -53,6 +66,7 @@ struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
         var lastPlayedDate: String?
     }
     var isSeries: Bool { type == "Series" }
+    var is4K: Bool { (width ?? 0) >= 3800 || (height ?? 0) >= 2100 }
     var title: String { seriesName ?? name }
     var seconds: Double { Double(runTimeTicks ?? 0) / 10_000_000 }
     var position: Double { Double(userData?.playbackPositionTicks ?? 0) / 10_000_000 }
@@ -317,15 +331,15 @@ struct JellyfinClient: Sendable {
         get async { await HTTPSRoutes.shared.current(address) }
     }
 
-    private func url(_ path: String, _ query: [String: String]) -> URL {
+    func url(_ path: String, _ query: [String: String]) -> URL {
         let target = path.split(separator: "/").reduce(address) { $0.appendingPathComponent(String($1)) }
         guard !query.isEmpty, var parts = URLComponents(url: target, resolvingAgainstBaseURL: true) else { return target }
         parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         return parts.url ?? target
     }
 
-    private func request(_ path: String, query: [String: String] = [:], method: String = "GET",
-                         body: Data? = nil, timeout: TimeInterval = 15, sendAuthorization: Bool = true) async throws -> Data {
+    func request(_ path: String, query: [String: String] = [:], method: String = "GET",
+                 body: Data? = nil, timeout: TimeInterval = 15, sendAuthorization: Bool = true) async throws -> Data {
         var request = URLRequest(url: url(path, query), timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
@@ -358,7 +372,7 @@ struct JellyfinClient: Sendable {
         return decoder
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         try Self.makeDecoder().decode(type, from: data)
     }
 
@@ -405,8 +419,8 @@ struct JellyfinClient: Sendable {
         try decode(ItemPage.self, await request("UserViews", query: ["userId": userID])).items
     }
 
-    private var itemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated" }
-    private var detailItemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated,People,Taglines" }
+    var itemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated,Width,Height" }
+    var detailItemFields: String { "Overview,Genres,OriginalTitle,ProviderIds,DateCreated,People,Taglines,Width,Height,Trickplay" }
 
     func recent(library: String) async throws -> [JellyfinItem] {
         try decode([JellyfinItem].self, await request("Items/Latest", query: [
@@ -427,15 +441,21 @@ struct JellyfinClient: Sendable {
     }
 
     func items(parent: String? = nil, search: String? = nil, favorites: Bool = false, filter: String? = nil,
+               genres: [String]? = nil, years: [Int]? = nil, is4K: Bool? = nil,
+               includeItemTypes: String? = nil,
                sort: String = "DateCreated", order: String = "Descending", start: Int = 0, limit: Int = 60) async throws -> ItemPage {
+        let types = includeItemTypes ?? (search == nil ? "Movie,Series" : "Movie,Series,Episode,Person")
         var query = ["userId": userID, "limit": "\(limit)", "startIndex": "\(start)", "sortBy": sort,
-                     "sortOrder": order, "recursive": "true", "includeItemTypes": search == nil ? "Movie,Series" : "Movie,Series,Episode,Person",
+                     "sortOrder": order, "recursive": "true", "includeItemTypes": types,
                      "fields": itemFields, "enableTotalRecordCount": "true"]
         query["parentId"] = parent
         query["searchTerm"] = search
         var filters = favorites ? ["IsFavorite"] : []
-        if let filter { filters.append(filter) }
+        if let filter, !filter.isEmpty { filters.append(filter) }
         if !filters.isEmpty { query["filters"] = filters.joined(separator: ",") }
+        if let genres, !genres.isEmpty { query["genres"] = genres.joined(separator: "|") }
+        if let years, !years.isEmpty { query["years"] = years.map(String.init).joined(separator: ",") }
+        if is4K == true { query["is4K"] = "true" }
         return try decode(ItemPage.self, await request("Items", query: query))
     }
 

@@ -18,6 +18,10 @@ final class VesperStore: ObservableObject {
     @Published var cachedAt: Date?
     @Published var cacheSizeBytes = 0
     @Published var warmingCache = false
+    @Published var indexedLibraryRecords: [LocalSearch.PrecomputedRecord] = []
+    @Published var indexingLibrary = false
+    var libraryIndexUpdatedAt: Date?
+    var libraryIndexTask: Task<Void, Never>?
     @Published var loading = false
     @Published var restoring = false
     @Published var restoreAttempted = false
@@ -27,6 +31,9 @@ final class VesperStore: ObservableObject {
     @Published var policy: PlaybackPolicy {
         didSet { defaults.set(policy.rawValue, forKey: "playbackPolicy") }
     }
+    @Published var appearanceMode: AppearanceMode {
+        didSet { defaults.set(appearanceMode.rawValue, forKey: "appearanceMode") }
+    }
     @Published var useVibrancy: Bool {
         didSet { defaults.set(useVibrancy, forKey: "useVibrancy") }
     }
@@ -35,6 +42,7 @@ final class VesperStore: ObservableObject {
             defaults.set(backgroundCacheEnabled, forKey: "backgroundCacheEnabled")
             if backgroundCacheEnabled {
                 scheduleBackgroundWarming()
+            scheduleLibraryIndexSync()
             } else {
                 cancelBackgroundWarming()
             }
@@ -65,6 +73,7 @@ final class VesperStore: ObservableObject {
     let catalogCache: OfflineCatalogCache
     let metadataCache: MetadataCache
     let artworkCache: ArtworkCache
+    let searchIndex: LibrarySearchIndex
     let device: String
     var connection: JellyfinClient?
     let keychainService = "local.privatecinema.macos.jellyfin"
@@ -74,16 +83,19 @@ final class VesperStore: ObservableObject {
     let warmingPause = WarmingPauseFlag()
 
     init(defaults: UserDefaults = .standard, catalogCache: OfflineCatalogCache = .shared,
-         artworkCache: ArtworkCache = .shared, metadataCache: MetadataCache = .shared) {
+         artworkCache: ArtworkCache = .shared, metadataCache: MetadataCache = .shared,
+         searchIndex: LibrarySearchIndex = .shared) {
         self.defaults = defaults
         self.catalogCache = catalogCache
         self.metadataCache = metadataCache
         self.artworkCache = artworkCache
+        self.searchIndex = searchIndex
         let device = defaults.string(forKey: "deviceID") ?? UUID().uuidString
         self.device = device
         defaults.set(device, forKey: "deviceID")
         policy = PlaybackPolicy(rawValue: defaults.string(forKey: "playbackPolicy") ?? "") ?? .direct
-        useVibrancy = defaults.bool(forKey: "useVibrancy")
+        appearanceMode = AppearanceMode(rawValue: defaults.string(forKey: "appearanceMode") ?? "") ?? .dark
+        useVibrancy = defaults.object(forKey: "useVibrancy") as? Bool ?? true
         backgroundCacheEnabled = defaults.object(forKey: "backgroundCacheEnabled") as? Bool ?? true
         onlineSubtitleSearchEnabled = defaults.bool(forKey: "onlineSubtitleSearchEnabled")
         if onlineSubtitleSearchEnabled {
@@ -129,6 +141,9 @@ final class VesperStore: ObservableObject {
         // right away while server reachability and fresh data resolve in parallel.
         if !hasCachedHomeContent {
             _ = await loadOfflineSnapshotIfAvailable(for: session, generation: generation, markOffline: false)
+        }
+        if indexedLibraryRecords.isEmpty {
+            await hydrateSearchIndexIfAvailable(for: session, generation: generation)
         }
         let token: String?
         if let existing = connection?.token {
@@ -256,14 +271,19 @@ final class VesperStore: ObservableObject {
         }
         generation = UUID()
         cancelBackgroundWarming()
+        cancelLibraryIndexSync()
         loading = false
         session = newSession
         demo = false
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         loadBrowsingPreferences()
         libraries = []
         shelves = []
         continueWatching = []
         collections = []
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         showingOfflineCache = false
         cachedAt = nil
         connection = JellyfinClient(address: client.address, token: result.accessToken, deviceID: device, userID: result.user.id)
@@ -275,17 +295,21 @@ final class VesperStore: ObservableObject {
     func signOut() {
         generation = UUID()
         cancelBackgroundWarming()
+        cancelLibraryIndexSync()
         if let session {
             defaults.removeObject(forKey: browsingKey("searchHistory", for: session))
             defaults.removeObject(forKey: browsingKey("hiddenContinueWatchingIDs", for: session))
+            defaults.removeObject(forKey: browsingKey("catalogPreferences", for: session))
             deleteCredential(for: session)
             let cache = catalogCache
             let meta = metadataCache
+            let idx = searchIndex
             let serverID = session.serverID
             let userID = session.userID
             Task.detached(priority: .utility) {
                 await cache.clear(serverID: serverID, userID: userID)
                 await meta.clear(serverID: serverID, userID: userID)
+                await idx.clear(serverID: serverID, userID: userID)
             }
         }
         defaults.removeObject(forKey: "serverSession")
@@ -302,6 +326,8 @@ final class VesperStore: ObservableObject {
         shelves = []
         continueWatching = []
         collections = []
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         showingOfflineCache = false
         cachedAt = nil
         cacheSizeBytes = 0
@@ -352,6 +378,7 @@ final class VesperStore: ObservableObject {
                 await catalogCache.save(snapshot, serverID: session.serverID, userID: session.userID)
             }
             scheduleBackgroundWarming()
+            scheduleLibraryIndexSync()
         } catch {
             guard self.generation == generation, !Task.isCancelled else { return }
             if case JellyfinError.response(401) = error {
@@ -370,16 +397,21 @@ final class VesperStore: ObservableObject {
         async let artBytes = artworkCache.diskUsageBytes()
         async let catalogBytes = catalogCache.diskUsageBytes()
         async let metaBytes = metadataCache.diskUsageBytes()
+        async let indexBytes = searchIndex.diskUsageBytes()
         async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + subtitleBytes)
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes)
     }
 
     func clearCaches() async {
         cancelBackgroundWarming()
+        cancelLibraryIndexSync()
         await artworkCache.clearSync()
         await catalogCache.clearAll()
         await metadataCache.clearAll()
+        await searchIndex.clearAll()
         await SubtitleCache.shared.clear()
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         cachedAt = nil
         cacheSizeBytes = 0
         if !connected && showingOfflineCache {
@@ -466,200 +498,23 @@ final class VesperStore: ObservableObject {
         }
     }
 
-    // MARK: - Polite Background Pre-Caching
-
-    func cancelBackgroundWarming() {
-        backgroundWarmTask?.cancel()
-        backgroundWarmTask = nil
-        detailPrefetchTask?.cancel()
-        detailPrefetchTask = nil
-        warmingCache = false
-    }
-
-    func scheduleBackgroundWarming() {
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        guard backgroundCacheEnabled, connected, !demo, let client, let session else { return }
-
-        backgroundWarmTask?.cancel()
-        let currentGeneration = generation
-        let homeResume = Array(continueWatching.prefix(8))
-        let homeShelves = shelves
-        let currentLibraries = libraries
-        let meta = metadataCache
-        let art = artworkCache
-
-        let pauseFlag = warmingPause
-        warmingCache = true
-        backgroundWarmTask = Task.detached(priority: .background) { [weak self] in
-            defer {
-                Task { @MainActor [weak self] in
-                    guard let self, self.generation == currentGeneration else { return }
-                    self.warmingCache = false
-                    await self.refreshCacheMetadata()
-                }
-            }
-
-            // Brief settle delay after initial home load so foreground rendering stays silky smooth.
-            try? await Task.sleep(for: .seconds(1))
-
-            @Sendable func waitUntilUnpaused() async -> Bool {
-                while !Task.isCancelled {
-                    if !pauseFlag.isPaused { return true }
-                    try? await Task.sleep(for: .seconds(1))
-                }
-                return false
-            }
-
-            // Phase 1: Prefetch home stage backdrops & shelf posters to disk.
-            var homeArtworkURLs: [URL] = []
-            for item in homeResume {
-                if let tag = item.backdropImageTags?.first {
-                    homeArtworkURLs.append(client.imageURL(item: item.id, type: "Backdrop", tag: tag, width: 1400))
-                } else if let tag = item.imageTags?["Primary"] {
-                    homeArtworkURLs.append(client.imageURL(item: item.id, type: "Primary", tag: tag, width: 1400))
-                }
-            }
-            for shelf in homeShelves {
-                for item in shelf.items.prefix(16) {
-                    if let tag = item.imageTags?["Primary"] {
-                        homeArtworkURLs.append(client.imageURL(item: item.id, type: "Primary", tag: tag, width: 360))
-                    }
-                }
-            }
-            for url in homeArtworkURLs {
-                guard await waitUntilUnpaused() else { return }
-                await art.prefetch(url: url, client: client)
-                try? await Task.sleep(for: .milliseconds(40))
-            }
-
-            // Phase 2: Warm first page of each library (default DateCreated desc) & their posters.
-            for library in currentLibraries.prefix(6) {
-                guard await waitUntilUnpaused() else { return }
-                let catalogKey = "library:\(library.id):\(CatalogSort.defaultKey)"
-                let existing = await meta.loadCatalog(key: catalogKey, serverID: session.serverID, userID: session.userID)
-                let items: [JellyfinItem]
-                if let existing, MetadataCache.isFresh(existing.cachedAt, ttl: MetadataCache.catalogTTL) {
-                    items = existing.items
-                } else if let page = try? await client.items(
-                    parent: library.id,
-                    sort: CatalogSort.defaultKey,
-                    order: CatalogSort.sortOrder(for: CatalogSort.defaultKey),
-                    start: 0,
-                    limit: 60
-                ) {
-                    let total = page.items.isEmpty ? 0 : (page.totalRecordCount ?? page.items.count)
-                    await meta.saveCatalog(
-                        MetadataCache.CatalogPageEntry(items: page.items, total: total, cachedAt: Date()),
-                        key: catalogKey,
-                        serverID: session.serverID,
-                        userID: session.userID
-                    )
-                    items = page.items
-                } else {
-                    continue
-                }
-
-                for item in items.prefix(24) {
-                    guard await waitUntilUnpaused() else { return }
-                    if let tag = item.imageTags?["Primary"] {
-                        let url = client.imageURL(item: item.id, type: "Primary", tag: tag, width: 360)
-                        await art.prefetch(url: url, client: client)
-                        try? await Task.sleep(for: .milliseconds(45))
-                    }
-                }
-            }
-
-            // Phase 3: Warm item details (overview, cast, similar, seasons/episodes) & cast avatars
-            // for Continue Watching + top recent items across shelves.
-            var seenTargets: Set<String> = []
-            var detailTargets: [JellyfinItem] = []
-            for item in homeResume + homeShelves.flatMap({ $0.items.prefix(8) }) {
-                let targetID = (item.type == "Episode" ? item.seriesId : nil) ?? item.id
-                if seenTargets.insert(targetID).inserted {
-                    detailTargets.append(item)
-                }
-                if detailTargets.count >= 24 { break }
-            }
-
-            for candidate in detailTargets {
-                guard await waitUntilUnpaused() else { return }
-                let targetID = (candidate.type == "Episode" ? candidate.seriesId : nil) ?? candidate.id
-                let existing = await meta.loadDetail(itemID: targetID, serverID: session.serverID, userID: session.userID)
-                let resolvedDetail: JellyfinItem
-                if let existing, MetadataCache.isFresh(existing.cachedAt, ttl: MetadataCache.detailTTL) {
-                    resolvedDetail = existing.item
-                } else {
-                    do {
-                        async let itemTask = client.item(id: targetID)
-                        async let similarTask = try? client.similar(item: targetID)
-                        let (fresh, similarItems) = (try await itemTask, await similarTask ?? [])
-                        var seasons: [JellyfinItem] = []
-                        var nextUp: JellyfinItem?
-                        if fresh.isSeries {
-                            async let seasonsTask = try? client.seasons(series: fresh.id)
-                            async let nextUpTask = try? client.nextUp(series: fresh.id).first
-                            seasons = await seasonsTask ?? []
-                            nextUp = await nextUpTask
-                            if let preferredSeason = DetailPage.preferredSeasonID(seasons: seasons, nextUp: nextUp),
-                               let episodes = try? await client.episodes(series: fresh.id, season: preferredSeason) {
-                                await meta.saveEpisodes(
-                                    MetadataCache.SeasonEpisodesEntry(episodes: episodes, cachedAt: Date()),
-                                    seriesID: fresh.id,
-                                    seasonID: preferredSeason,
-                                    serverID: session.serverID,
-                                    userID: session.userID
-                                )
-                            }
-                        }
-                        await meta.saveDetail(
-                            MetadataCache.ItemDetailEntry(
-                                item: fresh,
-                                similar: similarItems,
-                                seasons: seasons,
-                                nextUp: nextUp,
-                                cachedAt: Date()
-                            ),
-                            itemID: targetID,
-                            serverID: session.serverID,
-                            userID: session.userID
-                        )
-                        resolvedDetail = fresh
-                    } catch {
-                        continue
-                    }
-                }
-
-                // Prefetch hero backdrop, logo, and top cast portraits to disk.
-                if let backdrop = resolvedDetail.backdropImageTags?.first {
-                    let url = client.imageURL(item: resolvedDetail.id, type: "Backdrop", tag: backdrop, width: 1400)
-                    await art.prefetch(url: url, client: client)
-                }
-                if let logoTag = resolvedDetail.imageTags?["Logo"] {
-                    let url = client.imageURL(item: resolvedDetail.id, type: "Logo", tag: logoTag, width: 640)
-                    await art.prefetch(url: url, client: client)
-                }
-                for person in (resolvedDetail.people ?? []).prefix(10) {
-                    guard await waitUntilUnpaused() else { return }
-                    if let tag = person.primaryImageTag, !tag.isEmpty {
-                        let url = client.imageURL(item: person.id, type: "Primary", tag: tag, width: 200)
-                        await art.prefetch(url: url, client: client)
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(160))
-            }
-        }
-    }
+    // Background warming & library index sync live in VesperStore+Index.swift.
 
     func setDemo(_ enabled: Bool) {
         generation = UUID()
         cancelBackgroundWarming()
+        cancelLibraryIndexSync()
         loading = false
         demo = enabled
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         loadBrowsingPreferences()
         libraries = []
         shelves = []
         continueWatching = []
         collections = []
+        indexedLibraryRecords = []
+        libraryIndexUpdatedAt = nil
         showingOfflineCache = false
         cachedAt = nil
         if enabled {
@@ -691,6 +546,7 @@ final class VesperStore: ObservableObject {
         }
         continueWatching = continueWatching.map { $0.id == item.id ? changed : $0 }
         collections = collections.map { $0.id == item.id ? changed : $0 }
+        updateIndexedItem(changed)
         if !demo, let session {
             let meta = metadataCache
             let updated = changed

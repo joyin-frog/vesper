@@ -224,13 +224,15 @@ struct AmbientGlowLayer: View {
     let tint: AmbientTint
     var intensity: Double = 1.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let scale = colorScheme == .light ? intensity * 0.45 : intensity
         ZStack {
             RadialGradient(
                 colors: [
-                    tint.color.opacity(0.32 * intensity),
-                    tint.color.opacity(0.11 * intensity),
+                    tint.color.opacity(0.32 * scale),
+                    tint.color.opacity(0.11 * scale),
                     .clear
                 ],
                 center: UnitPoint(x: 0.62, y: 0.05),
@@ -239,7 +241,7 @@ struct AmbientGlowLayer: View {
             )
             RadialGradient(
                 colors: [
-                    tint.color.opacity(0.14 * intensity),
+                    tint.color.opacity(0.14 * scale),
                     .clear
                 ],
                 center: UnitPoint(x: 0.18, y: 0.02),

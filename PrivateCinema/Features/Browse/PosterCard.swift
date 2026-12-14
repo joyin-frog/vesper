@@ -17,6 +17,7 @@ struct PosterCard: View {
     @StateObject var hover = HoverState()
     @FocusState var focused: Bool
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorScheme) var colorScheme
 
     var isWatched: Bool { item.userData?.played == true }
 
@@ -39,7 +40,7 @@ struct PosterCard: View {
                             .strokeBorder(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(hover.active ? 0.14 : 0.08),
+                                        Cinema.cardBorder(hover.active ? 0.16 : 0.08),
                                         .clear,
                                         .clear
                                     ],
@@ -80,7 +81,7 @@ struct PosterCard: View {
                             if selected {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Cinema.background)
+                                    .foregroundStyle(Cinema.darkCanvas)
                             }
                         }
                         .frame(width: 20, height: 20)
@@ -142,11 +143,11 @@ struct PosterCard: View {
                                 Button(action: play) {
                                     Image(systemName: "play.fill")
                                         .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Cinema.background)
+                                        .foregroundStyle(Cinema.darkCanvas)
                                         .offset(x: 1)
                                         .frame(width: 40, height: 40)
                                         .background(Color.white.opacity(0.95), in: Circle())
-                                        .shadow(color: .black.opacity(0.55), radius: 14, y: 5)
+                                        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                                 }
                                 .buttonStyle(.plain)
                                 .focusEffectDisabled()
@@ -194,10 +195,10 @@ struct PosterCard: View {
                 if item.progress > 0 && item.userData?.played != true {
                     GeometryReader { geometry in
                         Capsule()
-                            .fill(Cinema.progressTrack)
+                            .fill(Color.white.opacity(0.28))
                             .overlay(alignment: .leading) {
                                 Capsule()
-                                    .fill(Cinema.progressPlayed)
+                                    .fill(Color.white.opacity(0.95))
                                     .frame(width: geometry.size.width * item.progress)
                             }
                     }
@@ -207,9 +208,9 @@ struct PosterCard: View {
                 }
             }
             .shadow(
-                color: .black.opacity(hover.active ? 0.56 : 0.36),
-                radius: hover.active ? 20 : 12,
-                y: hover.active ? 10 : 6
+                color: .black.opacity(Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).opacity),
+                radius: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).radius,
+                y: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).y
             )
 
             VStack(alignment: .leading, spacing: 2) {
@@ -248,8 +249,8 @@ struct PosterCard: View {
             Button("立即播放", action: play)
             Button("查看详情", action: show)
             Divider()
-            Button(isWatched ? "标为未看" : "标记为已看") { mark(nil, !isWatched) }
-            Button(item.userData?.isFavorite == true ? "取消收藏" : "加入我的收藏") {
+            Button(isWatched ? "标为未看" : "标为已看") { mark(nil, !isWatched) }
+            Button(item.userData?.isFavorite == true ? "取消收藏" : "加入收藏") {
                 mark(item.userData?.isFavorite != true, nil)
             }
             if let onStartSelect {

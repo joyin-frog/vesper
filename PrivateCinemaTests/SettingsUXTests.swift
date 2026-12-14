@@ -2,7 +2,7 @@ import XCTest
 @testable import Vesper
 
 final class SettingsUXTests: XCTestCase {
-    func testConfigurationRoundTripsSubtitleAndVibrancyPreferences() throws {
+    func testConfigurationRoundTripsSubtitleAndAppearancePreferences() throws {
         let config = VesperConfiguration(
             policy: .remux,
             pauseOnAudioOutputChange: false,
@@ -14,6 +14,7 @@ final class SettingsUXTests: XCTestCase {
             subtitlePosition: 82,
             subtitleFont: "Songti SC",
             preserveSubtitleStyle: false,
+            appearanceMode: .light,
             useVibrancy: true,
             backgroundCacheEnabled: false
         )
@@ -21,6 +22,7 @@ final class SettingsUXTests: XCTestCase {
         let data = try JSONEncoder().encode(config)
         let decoded = try VesperConfiguration.decode(from: data)
         XCTAssertEqual(decoded, config)
+        XCTAssertEqual(decoded.appearanceMode, .light)
         XCTAssertFalse(decoded.backgroundCacheEnabled)
     }
 
@@ -39,7 +41,8 @@ final class SettingsUXTests: XCTestCase {
         XCTAssertEqual(decoded.subtitlePosition, 100, accuracy: 0.001)
         XCTAssertEqual(decoded.subtitleFont, "PingFang SC")
         XCTAssertTrue(decoded.preserveSubtitleStyle)
-        XCTAssertFalse(decoded.useVibrancy)
+        XCTAssertEqual(decoded.appearanceMode, .dark)
+        XCTAssertTrue(decoded.useVibrancy)
         XCTAssertTrue(decoded.backgroundCacheEnabled)
     }
 

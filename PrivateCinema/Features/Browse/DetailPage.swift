@@ -8,9 +8,11 @@ struct DetailPage: View {
     let play: (JellyfinItem, String?, Bool) -> Void
     var show: ((JellyfinItem) -> Void)? = nil
     var showPerson: ((JellyfinItem.Person) -> Void)? = nil
+    var showDiscover: ((DiscoverFacet) -> Void)? = nil
     @StateObject var model = DetailModel()
     @StateObject var castShelfController = HorizontalShelfController()
     @StateObject var similarShelfController = HorizontalShelfController()
+    @Environment(\.colorScheme) var colorScheme
 
     var item: JellyfinItem { model.item ?? initial }
     var primaryPlayTarget: JellyfinItem {
@@ -79,56 +81,112 @@ struct DetailPage: View {
         let isFavorite = item.userData?.isFavorite == true
         let canResume = primaryPlayTarget.progress > 0 && primaryPlayTarget.userData?.played != true
 
+        let isLight = colorScheme == .light
+
         return ZStack(alignment: .bottomLeading) {
             MediaArtwork(item: item, client: store.client, cacheServerAddress: store.cacheServerAddress, wide: true)
+
+            // Apple TV-inspired crystal-clear backdrop: right & center stay 100% sharp and unmuddied,
+            // with localized feather-soft text protection on the left and clean framing at top/bottom.
             LinearGradient(
-                colors: [Cinema.background.opacity(0.95), Cinema.background.opacity(0.60), .clear],
+                stops: [
+                    .init(color: Color.black.opacity(0.56), location: 0.0),
+                    .init(color: Color.black.opacity(0.26), location: 0.32),
+                    .init(color: .clear, location: 0.58)
+                ],
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            LinearGradient(
-                colors: [.black.opacity(0.28), Cinema.background.opacity(0.32), Cinema.background],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            if isLight {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.24), location: 0.0),
+                        .init(color: .clear, location: 0.20),
+                        .init(color: .clear, location: 0.64),
+                        .init(color: Color.black.opacity(0.46), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.26), location: 0.0),
+                        .init(color: .clear, location: 0.20),
+                        .init(color: .clear, location: 0.58),
+                        .init(color: Cinema.darkCanvas.opacity(0.78), location: 0.88),
+                        .init(color: Cinema.darkCanvas, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
 
             VStack(alignment: .leading, spacing: 11) {
                 if hasLogo {
                     MediaLogo(item: item, client: store.client)
                     Text(item.title)
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Cinema.text)
+                        .foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.55), radius: 8, y: 1)
                         .lineLimit(1)
                 } else {
                     if let original = item.originalTitle, !original.isEmpty, original != item.title {
                         Text(original.uppercased())
                             .font(.system(size: 11, weight: .medium))
                             .tracking(2.2)
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(Color.white.opacity(0.76))
+                            .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                             .lineLimit(1)
                     }
                     Text(item.title)
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Cinema.text)
+                        .foregroundStyle(Color.white)
+                        .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
                         .lineLimit(2)
                 }
 
                 metadataRow
+                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
 
                 if let tagline = item.taglines?.first, !tagline.isEmpty {
                     Text("“\(tagline)”")
                         .font(.system(size: 12, weight: .regular))
                         .italic()
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(Color.white.opacity(0.80))
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                         .lineLimit(1)
                 }
 
                 if let overview = item.overview, !overview.isEmpty {
                     Text(overview)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.74))
+                        .foregroundStyle(Color.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                         .lineLimit(2)
                         .frame(maxWidth: 580, alignment: .leading)
+                }
+
+                if !directors.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("导演")
+                            .foregroundStyle(Color.white.opacity(0.68))
+                        Text("·")
+                            .foregroundStyle(Color.white.opacity(0.45))
+                        ForEach(Array(directors.prefix(3).enumerated()), id: \.element.id) { index, director in
+                            if index > 0 {
+                                Text("/")
+                                    .foregroundStyle(Color.white.opacity(0.45))
+                            }
+                            DetailMetadataLink(label: director.name) {
+                                showPerson?(director)
+                            }
+                            .help("浏览导演「\(director.name)」的作品")
+                            .accessibilityLabel("导演 \(director.name)")
+                        }
+                    }
+                    .font(.system(size: 12))
+                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                 }
 
                 HStack(spacing: 10) {
@@ -137,16 +195,16 @@ struct DetailPage: View {
                     } label: {
                         Label(primaryPlayLabel(canResume: canResume), systemImage: "play.fill")
                     }
-                    .buttonStyle(CinemaButtonStyle(primary: true))
+                    .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
                     .disabled(!canPlay)
 
                     Button {
                         Task { model.item = await store.mark(item, favorite: !isFavorite) ?? item }
                     } label: {
                         Image(systemName: isFavorite ? "heart.fill" : "heart")
-                            .foregroundStyle(isFavorite ? Color.red.opacity(0.88) : Cinema.text)
+                            .foregroundStyle(isFavorite ? Color.red.opacity(0.92) : Color.white)
                     }
-                    .buttonStyle(CinemaButtonStyle(iconOnly: true))
+                    .buttonStyle(CinemaButtonStyle(iconOnly: true, overArtwork: true))
                     .disabled(!canPlay)
                     .opacity(canPlay ? 1 : 0.35)
                     .help(isFavorite ? "取消收藏" : "收藏")
@@ -156,23 +214,32 @@ struct DetailPage: View {
                         Task { model.item = await store.mark(item, watched: !isWatched) ?? item }
                     } label: {
                         Image(systemName: isWatched ? "checkmark" : "eye")
-                            .foregroundStyle(isWatched ? Cinema.text : Color.white.opacity(0.76))
+                            .foregroundStyle(Color.white.opacity(isWatched ? 0.98 : 0.88))
                     }
-                    .buttonStyle(CinemaButtonStyle(iconOnly: true))
+                    .buttonStyle(CinemaButtonStyle(iconOnly: true, overArtwork: true))
                     .disabled(!canPlay)
                     .opacity(canPlay ? 1 : 0.35)
-                    .help(isWatched ? "已观看（点击标为未看）" : "标为已看")
+                    .help(isWatched ? "已看（点击标为未看）" : "标为已看")
                     .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
                 }
                 .padding(.top, 4)
             }
             .padding(.horizontal, Cinema.sidePadding)
             .padding(.top, 64)
-            .padding(.bottom, 16)
+            .padding(.bottom, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.colorScheme, .dark)
         }
         .frame(minHeight: item.isSeries ? 335 : 385)
         .clipped()
+        .overlay(alignment: .bottom) {
+            if isLight {
+                Rectangle()
+                    .fill(Cinema.cardBorder(0.10))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     var hasLogo: Bool {
@@ -180,16 +247,39 @@ struct DetailPage: View {
         return item.imageTags?["Logo"] != nil || (item.parentLogoItemId != nil && item.parentLogoImageTag != nil)
     }
 
+    var directors: [JellyfinItem.Person] {
+        guard let people = item.people else { return [] }
+        var seen: Set<String> = []
+        return people.filter {
+            $0.type?.caseInsensitiveCompare("Director") == .orderedSame && seen.insert($0.id).inserted
+        }
+    }
+
     var metadataRow: some View {
         HStack(spacing: 8) {
             if let year = item.productionYear {
-                Text(String(year))
-                    .fontWeight(.medium)
-                    .foregroundStyle(Cinema.text)
+                DetailMetadataLink(label: String(year), emphasized: true) {
+                    showDiscover?(.year(year))
+                }
+                .help("浏览 \(year) 年出品的影片")
+                .accessibilityLabel("年份 \(year)")
             }
-            if let genres = item.genres?.prefix(2).joined(separator: " / "), !genres.isEmpty {
+            let genres = Array((item.genres ?? []).prefix(3))
+            if !genres.isEmpty {
                 metadataDot
-                Text(genres)
+                HStack(spacing: 5) {
+                    ForEach(Array(genres.enumerated()), id: \.element) { index, genre in
+                        if index > 0 {
+                            Text("/")
+                                .foregroundStyle(Cinema.ink(0.35))
+                        }
+                        DetailMetadataLink(label: genre) {
+                            showDiscover?(.genre(genre))
+                        }
+                        .help("浏览「\(genre)」类型影片")
+                        .accessibilityLabel("类型 \(genre)")
+                    }
+                }
             }
             if item.isSeries, !model.seasons.isEmpty {
                 metadataDot
@@ -205,13 +295,13 @@ struct DetailPage: View {
             if let officialRating = item.officialRating, !officialRating.isEmpty {
                 Text(officialRating)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Cinema.ink(0.75))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
+                    .background(Cinema.ink(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
                     .overlay {
                         RoundedRectangle(cornerRadius: Cinema.radiusXS)
-                            .strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                     }
             }
             if let source = activeSource {
@@ -222,19 +312,19 @@ struct DetailPage: View {
                     HStack(spacing: 4) {
                         Text(tags.joined(separator: " · "))
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.82))
+                            .foregroundStyle(Cinema.ink(0.82))
                         if model.sources.count > 1 {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .foregroundStyle(Cinema.ink(0.45))
                         }
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
+                    .background(Cinema.ink(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
                     .overlay {
                         RoundedRectangle(cornerRadius: Cinema.radiusXS)
-                            .strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                             .allowsHitTesting(false)
                     }
                 }
@@ -244,15 +334,16 @@ struct DetailPage: View {
                 .accessibilityLabel("媒体规格 \(tags.joined(separator: " "))")
                 .popover(isPresented: $model.showingSpecs, arrowEdge: .bottom) {
                     mediaSpecsPopover
+                        .environment(\.colorScheme, colorScheme)
                 }
             }
         }
         .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(.white.opacity(0.72))
+        .foregroundStyle(Cinema.ink(0.72))
     }
 
     var metadataDot: some View {
-        Text("·").foregroundStyle(.white.opacity(0.35))
+        Text("·").foregroundStyle(Cinema.ink(0.35))
     }
 
     func primaryPlayLabel(canResume: Bool) -> String {
@@ -276,7 +367,7 @@ struct DetailPage: View {
         HStack(spacing: 10) {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(Cinema.secondary)
             Text("离线浏览模式 · 连接服务器后可播放或查看完整剧集、媒体规格与演职员。")
                 .font(.system(size: 12))
                 .foregroundStyle(Cinema.secondary)
@@ -302,10 +393,10 @@ struct DetailPage: View {
                                 } label: {
                                     Text(season.name)
                                         .font(.system(size: 12, weight: active ? .semibold : .medium))
-                                        .foregroundStyle(active ? Cinema.background : .white.opacity(0.72))
+                                        .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.72))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 7)
-                                        .background(active ? Color.white : Color.white.opacity(0.07), in: Capsule())
+                                        .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                                 }
                                 .buttonStyle(.plain)
                                 .focusEffectDisabled()
@@ -324,7 +415,7 @@ struct DetailPage: View {
                 if !model.episodes.isEmpty {
                     Text("\(model.episodes.count) 集")
                         .font(.system(size: 12).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Cinema.muted)
                         .lineLimit(1)
                 }
             }
@@ -390,7 +481,7 @@ struct DetailPage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("版本与片源")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(Cinema.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             versionPill(title: "自动选择", tag: "")
@@ -403,7 +494,7 @@ struct DetailPage: View {
                     .scrollIndicators(.hidden)
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                Divider().overlay(.white.opacity(0.08))
+                Divider().overlay(Cinema.sidebarDivider)
             }
 
             if let source = activeSource {
@@ -415,10 +506,10 @@ struct DetailPage: View {
                         if let container = source.container, !container.isEmpty {
                             Text(container.uppercased())
                                 .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.60))
+                                .foregroundStyle(Cinema.secondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(.white.opacity(0.08), in: Capsule())
+                                .background(Cinema.tonalFill, in: Capsule())
                         }
                         Spacer()
                     }
@@ -430,11 +521,11 @@ struct DetailPage: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                                     Text(Self.streamTypeLabel(stream.type))
                                         .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.45))
+                                        .foregroundStyle(Cinema.muted)
                                         .frame(width: 28, alignment: .leading)
                                     Text(title)
                                         .font(.system(size: 12))
-                                        .foregroundStyle(.white.opacity(0.88))
+                                        .foregroundStyle(Cinema.ink(0.88))
                                         .lineLimit(2)
                                     if let range = stream.videoRangeType,
                                        !range.isEmpty,
@@ -442,7 +533,7 @@ struct DetailPage: View {
                                        !title.localizedCaseInsensitiveContains(range) {
                                         Text(range)
                                             .font(.system(size: 10).monospacedDigit())
-                                            .foregroundStyle(.white.opacity(0.55))
+                                            .foregroundStyle(Cinema.secondary)
                                     }
                                     Spacer(minLength: 0)
                                 }
@@ -457,7 +548,6 @@ struct DetailPage: View {
         .padding(16)
         .frame(width: 400)
         .background(Cinema.popover)
-        .preferredColorScheme(.dark)
     }
 
     func versionPill(title: String, tag: String) -> some View {
@@ -467,10 +557,10 @@ struct DetailPage: View {
         } label: {
             Text(title)
                 .font(.system(size: 12, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? Cinema.background : .white.opacity(0.75))
+                .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.75))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(active ? Color.white : Color.white.opacity(0.06), in: Capsule())
+                .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -526,7 +616,7 @@ struct DetailPage: View {
     // MARK: - Similar Recommendations Strip
 
     func similarSection(_ items: [JellyfinItem]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("相似推荐")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
@@ -541,7 +631,8 @@ struct DetailPage: View {
                         )
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
                 .hideHorizontalScrollBar(controller: similarShelfController)
             }
             .scrollIndicators(.hidden)

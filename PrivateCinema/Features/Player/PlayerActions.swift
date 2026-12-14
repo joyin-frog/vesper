@@ -24,7 +24,7 @@ extension PlayerView {
             if isPreparing { return 0.90 }
             return 1.0
         }()
-        let fillOpacity: Double = isPulsing ? 0.28 : (isPreparing ? 0.19 : 0.08)
+        let fillOpacity: Double = isPulsing ? 0.24 : (isPreparing ? 0.14 : 0.0)
 
         return Button {
             overlay.activePopover = nil
@@ -34,7 +34,7 @@ extension PlayerView {
             overlay.triggerSeekFeedback(direction)
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: (isPulsing || isPreparing) ? .semibold : .medium))
+                .font(.system(size: 16, weight: (isPulsing || isPreparing) ? .semibold : .medium))
                 .foregroundStyle((isPulsing || isPreparing) ? Color.white : Color.white.opacity(0.86))
                 .rotationEffect(.degrees(kickAngle))
                 .scaleEffect(iconScale)
@@ -43,12 +43,12 @@ extension PlayerView {
                 .overlay {
                     if isPulsing || isPreparing {
                         Circle()
-                            .strokeBorder(Color.white.opacity(isPulsing ? 0.42 : 0.24), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(isPulsing ? 0.38 : 0.22), lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ObsidianCircleButtonStyle())
         .focusEffectDisabled()
         .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.58), value: pulsePhase)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isPreparing)

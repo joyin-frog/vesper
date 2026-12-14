@@ -27,14 +27,14 @@
 
 播放器会话按装载、选轨、进度、快照、上报和播控拆成 `Playback*.swift`；`PlaybackControls` 是可测试的值状态机。字幕延迟与本集片头/片尾跳过记录按影片复位（收起为迷你播控条时不清空），音频延迟保留到退出 App。
 
-`SubtitleTranscoder` 复用 MPVKit 内置 uchardet，将所有文本字幕入口统一转为 UTF-8；`OpenSubtitlesClient` 使用无持久 Cookie 的临时会话并严格校验重定向，仅需从独立 Keychain 服务读取单条 API Key，开启并配置 Key 后由播放栏字幕弹窗打开居中 `PlayerSubtitleSearchModal` 触发。`SubtitleCache` 以服务器、用户、媒体或本地 moviehash 的哈希分区复用下载文件。API 行为依据 [OpenSubtitles 官方接口](https://ai.opensubtitles.com/api-docs)。截图通过快捷键 `S` 触发，由 mpv 的无字幕原始帧配合 `MPVScreenshot` 中的系统 ImageIO 编码输出 PNG；内置 FFmpeg 不含 PNG 编码器，不能使用 `screenshot-to-file` 直接编码。
+`SubtitleTranscoder` 复用 MPVKit 内置 uchardet，将所有文本字幕入口统一转为 UTF-8；`OpenSubtitlesClient` 使用无持久 Cookie 的临时会话并严格校验重定向，仅需从独立 Keychain 服务读取单条 API Key，开启并配置 Key 后由播放栏字幕弹窗打开居中 `PlayerSubtitleSearchModal` 触发。`SubtitleCache` 以服务器、用户、媒体或本地 moviehash 的哈希分区复用下载文件。API 行为依据 [OpenSubtitles 官方接口](https://ai.opensubtitles.com/api-docs)。截图通过快捷键 `S` 触发，由 mpv 的无字幕原始帧配合 `MPVScreenshot` 中的系统 ImageIO 编码输出 PNG；内置 FFmpeg 不含 PNG 编码器，不能使用 `screenshot-to-file` 直接编码。`TrickplayLoader` 按当前媒体源自动检测 Jellyfin 10.9+ Trickplay 雪碧图元数据，并在进度条悬停/拖拽时按需切片展示（受限内存 LRU 缓存，退出播放释放，无数据时静默回退为纯时间胶囊）。
 
 ## 账户与数据
 
 - Token 仅写 Keychain；Keychain 写入失败时保留内存会话并提示，下次启动需要重登。密码不持久化。
-- 非敏感会话元数据与播放配置写 UserDefaults。搜索历史、隐藏续看列表按服务器和用户组合隔离；退出登录清除当前账户这两类记录并清空界面状态，其他账户记录保留隔离。
-- 升级时清除无法确认归属的旧全局搜索/隐藏记录。未登录和预览模式只在内存记录这两类操作；进出预览时切换回对应账户状态。
-- 离线目录按服务器和用户隔离；退出时异步删除当前账户目录并清理图片缓存。播放检查点、待同步进度和本地文件历史不因搜索历史清理而删除，具体边界见[隐私说明](../../PRIVACY.md)。
+- 非敏感会话元数据与播放配置写 UserDefaults。搜索历史、隐藏续看列表、按片库独立的排序与筛选偏好（`CatalogPreference`）按服务器和用户组合隔离；退出登录清除当前账户的这三类记录并清空界面状态，其他账户记录保留隔离。
+- 升级时清除无法确认归属的旧全局搜索/隐藏记录。未登录和预览模式只在内存记录这些浏览操作；进出预览时切换回对应账户状态。
+- 离线目录、`MetadataCache` 与全库本地搜索索引（`LibrarySearchIndex`，预计算简繁与拼音键，支持 `⌘K` 零延迟混合搜索与首页「今晚看什么」随机抽片）均按服务器和用户隔离；退出时异步删除当前账户目录并清理图片缓存。年度观影回顾（`YearReviewLogic` / `YearReviewExporter`）直接按年份读取 Jellyfin 真实已看记录，经 `ImageRenderer` 导出暗房高清 PNG。播放检查点、待同步进度和本地文件历史不因搜索历史清理而删除，具体边界见[隐私说明](../../PRIVACY.md)。
 
 ## 网络与诊断
 

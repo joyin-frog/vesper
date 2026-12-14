@@ -3,25 +3,47 @@ import SwiftUI
 struct CinemaButtonStyle: ButtonStyle {
     var primary = false
     var iconOnly = false
+    var overArtwork = false
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
+        let isLight = colorScheme == .light
+        let fg: Color = {
+            if primary {
+                return overArtwork ? Cinema.darkCanvas : Cinema.primaryText
+            }
+            return overArtwork ? Color.white : Cinema.text
+        }()
+        let bg: Color = {
+            if primary {
+                return (overArtwork ? Color.white : Cinema.primaryFill)
+                    .opacity(configuration.isPressed ? 0.80 : 0.98)
+            }
+            if overArtwork {
+                return Color.white.opacity(configuration.isPressed ? 0.26 : 0.16)
+            }
+            return Cinema.ink(configuration.isPressed ? 0.15 : 0.08)
+        }()
+
         configuration.label
             .font(.system(size: 13, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Cinema.background : Cinema.text)
+            .foregroundStyle(fg)
             .padding(.horizontal, iconOnly ? 0 : 16)
             .frame(minWidth: iconOnly ? 34 : nil, minHeight: 34)
-            .background(
-                primary
-                    ? Color.white.opacity(configuration.isPressed ? 0.80 : 0.98)
-                    : Color.white.opacity(configuration.isPressed ? 0.16 : 0.09),
-                in: Capsule()
-            )
+            .background {
+                if !primary && overArtwork {
+                    Capsule().fill(Color.black.opacity(0.32))
+                } else if !primary && isLight {
+                    Capsule().fill(.ultraThinMaterial)
+                }
+            }
+            .background(bg, in: Capsule())
             .overlay {
                 if !primary {
                     Capsule()
                         .strokeBorder(
                             LinearGradient(
-                                colors: [.white.opacity(0.10), .clear],
+                                colors: [overArtwork ? Color.white.opacity(0.24) : Cinema.cardBorder(isLight ? 0.14 : 0.11), .clear],
                                 startPoint: .top,
                                 endPoint: .bottom
                             ),
@@ -30,7 +52,7 @@ struct CinemaButtonStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: primary ? .black.opacity(0.35) : .clear, radius: 12, y: 4)
+            .shadow(color: primary ? .black.opacity(isLight ? 0.14 : 0.24) : .clear, radius: isLight ? 8 : 10, y: isLight ? 3 : 4)
             .focusEffectDisabled()
     }
 }

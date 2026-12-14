@@ -28,18 +28,19 @@ extension PlayerView {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                 } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(player.audioTracks) { track in
-                                popoverOptionRow(title: track.title, selected: track.selected) {
-                                    player.audio(track.id)
-                                    overlay.activePopover = nil
-                                    overlay.reveal()
-                                }
+                    adaptiveTrackList(count: player.audioTracks.count) {
+                        ForEach(player.audioTracks) { track in
+                            popoverOptionRow(
+                                title: Self.displayTrackTitle(track.title),
+                                tooltip: track.title,
+                                selected: track.selected
+                            ) {
+                                player.audio(track.id)
+                                overlay.activePopover = nil
+                                overlay.reveal()
                             }
                         }
                     }
-                    .frame(maxHeight: 200)
                 }
                 audioAdjustments
             case .subtitles:
@@ -48,94 +49,130 @@ extension PlayerView {
                     : player.videoReady && player.subtitles.isEmpty ? "当前片源没有可用字幕" : nil) {
                     Text(message)
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.65))
+                        .foregroundStyle(Color.white.opacity(0.62))
                         .padding(.horizontal, 8)
                         .padding(.bottom, 4)
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if !player.hasBurnedInSubtitles || !player.subtitles.isEmpty {
-                            popoverOptionRow(
-                                title: player.hasBurnedInSubtitles ? "关闭额外字幕" : "关闭字幕",
-                                selected: !player.subtitles.contains(where: \.selected)
-                            ) {
-                                player.subtitle("no")
-                                overlay.activePopover = nil
-                                overlay.reveal()
-                            }
+                let subtitleRowCount = player.subtitles.count + ((!player.hasBurnedInSubtitles || !player.subtitles.isEmpty) ? 1 : 0)
+                adaptiveTrackList(count: subtitleRowCount) {
+                    if !player.hasBurnedInSubtitles || !player.subtitles.isEmpty {
+                        popoverOptionRow(
+                            title: player.hasBurnedInSubtitles ? "关闭额外字幕" : "关闭字幕",
+                            selected: !player.subtitles.contains(where: \.selected)
+                        ) {
+                            player.subtitle("no")
+                            overlay.activePopover = nil
+                            overlay.reveal()
                         }
-                        ForEach(player.subtitles) { track in
-                            popoverOptionRow(title: track.title, selected: track.selected) {
-                                player.subtitle(track.id)
-                                if !track.id.hasPrefix("server-") { overlay.activePopover = nil }
-                                overlay.reveal()
-                            }
+                    }
+                    ForEach(player.subtitles) { track in
+                        popoverOptionRow(
+                            title: Self.displayTrackTitle(track.title),
+                            tooltip: track.title,
+                            selected: track.selected
+                        ) {
+                            player.subtitle(track.id)
+                            if !track.id.hasPrefix("server-") { overlay.activePopover = nil }
+                            overlay.reveal()
                         }
                     }
                 }
-                .frame(maxHeight: 210)
 
-                Divider().overlay(Color.white.opacity(0.08)).padding(.vertical, 4)
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+
                 subtitleAdjustments
 
-                Divider().overlay(Color.white.opacity(0.08)).padding(.vertical, 4)
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
 
-                Button {
-                    overlay.activePopover = nil
-                    if let url = FilePicker.subtitle() {
-                        player.addSubtitle(url)
-                        overlay.reveal()
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus.circle")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("加载本地字幕…")
-                            .font(.system(size: 12, weight: .medium))
-                        Spacer()
-                    }
-                    .foregroundStyle(Color.white.opacity(0.76))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .padding(.top, 2)
-
-                if store.onlineSubtitleSearchEnabled && store.hasOpenSubtitlesAPIKey && player.current != nil {
-                    Button {
-                        overlay.activePopover = nil
-                        overlay.diagnostics = false
-                        overlay.subtitleSearchOpen = true
-                        overlay.reveal()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 11, weight: .medium))
-                            Text("在线搜索字幕…")
-                                .font(.system(size: 12, weight: .medium))
-                            Spacer()
-                        }
-                        .foregroundStyle(Color.white.opacity(0.76))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .padding(.top, 2)
-                }
+                subtitleFooterActions
             case .episodes:
                 episodesPopoverContent
             }
         }
         .padding(10)
-        .frame(width: kind == .speed ? 168 : (kind == .episodes ? 364 : 276))
+        .frame(width: kind == .speed ? 168 : (kind == .episodes ? 364 : 264))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
         .background(ObsidianPlayer.popoverFill, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
         .overlay(specularBorder(radius: Cinema.radiusXL, opacity: 0.14))
-        .shadow(color: .black.opacity(0.70), radius: 26, y: 12)
+        .shadow(color: .black.opacity(0.62), radius: 24, y: 10)
+    }
+
+    static let maxInlineTrackRows = 6
+
+    static func shouldScrollTracks(count: Int) -> Bool {
+        count > maxInlineTrackRows
+    }
+
+    @ViewBuilder
+    func adaptiveTrackList<Content: View>(count: Int, @ViewBuilder content: () -> Content) -> some View {
+        if Self.shouldScrollTracks(count: count) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    content()
+                }
+            }
+            .scrollIndicators(.hidden)
+            .frame(height: 212)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                content()
+            }
+        }
+    }
+
+    @ViewBuilder
+    var subtitleFooterActions: some View {
+        let canSearchOnline = store.onlineSubtitleSearchEnabled && store.hasOpenSubtitlesAPIKey && player.current != nil
+        if canSearchOnline {
+            HStack(spacing: 6) {
+                PopoverFooterButton(symbol: "folder", title: "本地字幕") {
+                    overlay.activePopover = nil
+                    if let url = FilePicker.subtitle() {
+                        player.addSubtitle(url)
+                        overlay.reveal()
+                    }
+                }
+                PopoverFooterButton(symbol: "magnifyingglass", title: "在线搜索") {
+                    overlay.activePopover = nil
+                    overlay.diagnostics = false
+                    overlay.subtitleSearchOpen = true
+                    overlay.reveal()
+                }
+            }
+            .padding(.horizontal, 2)
+        } else {
+            PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
+                overlay.activePopover = nil
+                if let url = FilePicker.subtitle() {
+                    player.addSubtitle(url)
+                    overlay.reveal()
+                }
+            }
+        }
+    }
+
+    static func displayTrackTitle(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "zh", "zho", "chi": return "中文"
+        case "zh-cn", "zh-hans", "chs": return "简体中文"
+        case "zh-tw", "zh-hant", "cht": return "繁体中文"
+        case "en", "eng": return "English"
+        case "ja", "jpn": return "日本語"
+        case "ko", "kor": return "한국어"
+        case "fr", "fre", "fra": return "Français"
+        case "es", "spa": return "Español"
+        case "de", "ger", "deu": return "Deutsch"
+        default: return trimmed
+        }
     }
 
     @ViewBuilder
@@ -323,14 +360,27 @@ extension PlayerView {
             .padding(.bottom, 4)
     }
 
-    func popoverOptionRow(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    func popoverOptionRow(title: String, tooltip: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        PopoverOptionRow(title: title, tooltip: tooltip, selected: selected, action: action)
+    }
+
+}
+
+private struct PopoverOptionRow: View {
+    let title: String
+    var tooltip: String? = nil
+    let selected: Bool
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? ObsidianPlayer.textPrimary : Color.white.opacity(0.75))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(selected ? ObsidianPlayer.textPrimary : Color.white.opacity(hover.active ? 0.94 : 0.78))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer(minLength: 6)
                 if selected {
                     Image(systemName: "checkmark")
@@ -341,13 +391,51 @@ extension PlayerView {
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
             .background(
-                selected ? Color.white.opacity(0.13) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                selected
+                    ? Color.white.opacity(0.14)
+                    : (hover.active ? Color.white.opacity(0.08) : Color.clear),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
+        .help(tooltip ?? title)
+        .onHover { hover.active = $0 }
     }
+}
 
+private struct PopoverFooterButton: View {
+    let symbol: String
+    let title: String
+    var fullWidthLeftAligned: Bool = false
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .medium))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                if fullWidthLeftAligned {
+                    Spacer(minLength: 0)
+                }
+            }
+            .foregroundStyle(Color.white.opacity(hover.active ? 0.96 : 0.76))
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(
+                Color.white.opacity(hover.active ? 0.12 : (fullWidthLeftAligned ? 0.0 : 0.05)),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hover.active = $0 }
+    }
 }

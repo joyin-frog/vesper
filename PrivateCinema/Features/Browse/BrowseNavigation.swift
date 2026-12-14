@@ -23,7 +23,7 @@ struct MiniPlayerSubtitle: View {
         Text(text)
             .font(.system(size: 11))
             .monospacedDigit()
-            .foregroundStyle((player.syncPending || player.failure != nil) ? Cinema.amber : Color.white.opacity(0.55))
+            .foregroundStyle((player.syncPending || player.failure != nil) ? Cinema.amber : Cinema.secondary)
             .lineLimit(1)
     }
 
@@ -44,19 +44,33 @@ struct MiniPlayerSubtitle: View {
     }
 }
 
+enum DiscoverFacet: Hashable {
+    case genre(String)
+    case year(Int)
+
+    var title: String {
+        switch self {
+        case .genre(let name): "类型 · \(name)"
+        case .year(let year): "\(year) 年"
+        }
+    }
+}
+
 enum BrowseRoute: Hashable {
-    case home, search, favorites, collections, library(String, String), collection(String, String), detail(JellyfinItem), person(JellyfinItem.Person), settings
+    case home, search, favorites, collections, library(String, String), collection(String, String), discover(DiscoverFacet), detail(JellyfinItem), person(JellyfinItem.Person), yearReview, settings
 
     var title: String {
         switch self {
         case .home: "首页"
         case .search: "搜索"
-        case .favorites: "我的收藏"
+        case .favorites: "收藏"
         case .collections: "合集"
         case .library(_, let title): title
         case .collection(_, let title): title
+        case .discover(let facet): facet.title
         case .detail(let item): item.name
         case .person(let person): person.name
+        case .yearReview: "年度观影回顾"
         case .settings: "设置"
         }
     }
@@ -72,13 +86,23 @@ final class BrowseNavigation: ObservableObject {
     @Published var refreshID = UUID()
     @Published var toolbarFrosted = false
     @Published var catalogSelecting = false
+    @Published var tonightPickerOpen = false
+    @Published var playerControlsVisible = true
 
     let carousel = CarouselModel()
     var catalogs: [BrowseRoute: CatalogModel] = [:]
 
-    func catalog(for route: BrowseRoute) -> CatalogModel {
-        if let existing = catalogs[route] { return existing }
+    func catalog(for route: BrowseRoute, store: VesperStore? = nil) -> CatalogModel {
+        if let existing = catalogs[route] {
+            if let store, !existing.preferencesHydrated {
+                existing.applyPreference(store.catalogPreference(for: route))
+            }
+            return existing
+        }
         let catalog = CatalogModel()
+        if let store {
+            catalog.applyPreference(store.catalogPreference(for: route))
+        }
         catalogs[route] = catalog
         return catalog
     }
@@ -110,5 +134,6 @@ final class BrowseNavigation: ObservableObject {
         toolbarFrosted = false
         catalogSelecting = false
         searchOpen = false
+        tonightPickerOpen = false
     }
 }

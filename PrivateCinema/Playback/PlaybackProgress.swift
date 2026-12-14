@@ -107,6 +107,7 @@ extension PlaybackSession {
         videoReady = false
         ended = false
         bufferedProgress = 0
+        trickplay.reset()
         resetSubtitleDownloads()
         pollingTask?.cancel()
         surface.dispatchCommand(["stop"])

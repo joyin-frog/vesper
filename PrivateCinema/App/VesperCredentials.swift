@@ -34,6 +34,16 @@ extension VesperStore {
     }
 
     func localSearch(_ query: String, limit: Int = 15) -> [JellyfinItem] {
+        if !demo && !indexedLibraryRecords.isEmpty {
+            let indexedHits = LocalSearch.filter(indexed: indexedLibraryRecords, query: query, limit: limit)
+            let indexedIDs = Set(indexedLibraryRecords.map(\.item.id))
+            var seen: Set<String> = []
+            let supplementalPool = (continueWatching + shelves.flatMap(\.items) + collections)
+                .filter { !indexedIDs.contains($0.id) && seen.insert($0.id).inserted }
+            guard !supplementalPool.isEmpty else { return indexedHits }
+            let extraHits = LocalSearch.filter(supplementalPool, query: query, limit: limit)
+            return LocalSearch.merge(local: indexedHits, remote: extraHits, limit: limit)
+        }
         var seen: Set<String> = []
         let pool = (continueWatching + shelves.flatMap(\.items) + collections)
             .filter { seen.insert($0.id).inserted }

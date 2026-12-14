@@ -57,7 +57,7 @@ extension VesperSettings {
                             if let subtitle = entry.subtitle {
                                 Text(subtitle)
                                     .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.45))
+                                    .foregroundStyle(Cinema.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -66,16 +66,16 @@ extension VesperSettings {
                             ForEach(entry.keys, id: \.self) { key in
                                 Text(key)
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(Color.white.opacity(0.88))
+                                    .foregroundStyle(Cinema.ink(0.88))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
                                     .background(
-                                        Color.white.opacity(0.08),
+                                        Cinema.ink(0.08),
                                         in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
                                     )
                                     .overlay {
                                         RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
-                                            .strokeBorder(Color.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                                             .allowsHitTesting(false)
                                     }
                             }

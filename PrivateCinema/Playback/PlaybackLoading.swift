@@ -82,6 +82,25 @@ extension PlaybackSession {
                           presentPlayer: presentPlayer)
             store.unhideFromContinueWatching(target)
             let id = currentID
+            if let resolvedSpec = TrickplaySpec.resolve(
+                itemID: target.id,
+                mediaSourceID: source.id,
+                trickplay: target.trickplay
+            ) {
+                trickplay.configure(spec: resolvedSpec, client: client)
+            } else {
+                Task { [weak self] in
+                    guard let detailed = try? await client.item(id: target.id) else { return }
+                    guard let self, self.currentID == id else { return }
+                    if let resolvedSpec = TrickplaySpec.resolve(
+                        itemID: target.id,
+                        mediaSourceID: source.id,
+                        trickplay: detailed.trickplay
+                    ) {
+                        self.trickplay.configure(spec: resolvedSpec, client: client)
+                    }
+                }
+            }
             Task { [weak self] in
                 let segments = await client.mediaSegments(item: target.id)
                 guard let self, self.currentID == id else { return }
@@ -139,6 +158,7 @@ extension PlaybackSession {
         nextEpisodeCountdown = nil
         pendingSeekTarget = nil
         finishCurrent()
+        trickplay.reset()
         resetSubtitleDownloads()
         controls.resetItem()
         controlNotice = nil

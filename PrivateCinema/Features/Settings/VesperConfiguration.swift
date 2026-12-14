@@ -20,6 +20,7 @@ struct VesperConfiguration: Codable, Equatable {
     let subtitlePosition: Double
     let subtitleFont: String
     let preserveSubtitleStyle: Bool
+    let appearanceMode: AppearanceMode
     let useVibrancy: Bool
     let backgroundCacheEnabled: Bool
     let onlineSubtitleSearchEnabled: Bool
@@ -38,7 +39,8 @@ struct VesperConfiguration: Codable, Equatable {
         subtitlePosition: Double = 100,
         subtitleFont: String = "PingFang SC",
         preserveSubtitleStyle: Bool = true,
-        useVibrancy: Bool = false,
+        appearanceMode: AppearanceMode = .dark,
+        useVibrancy: Bool = true,
         backgroundCacheEnabled: Bool = true,
         onlineSubtitleSearchEnabled: Bool = false
     ) {
@@ -55,6 +57,7 @@ struct VesperConfiguration: Codable, Equatable {
         self.subtitlePosition = subtitlePosition.isFinite ? min(max(subtitlePosition, 50), 100) : 100
         self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
         self.preserveSubtitleStyle = preserveSubtitleStyle
+        self.appearanceMode = appearanceMode
         self.useVibrancy = useVibrancy
         self.backgroundCacheEnabled = backgroundCacheEnabled
         self.onlineSubtitleSearchEnabled = onlineSubtitleSearchEnabled
@@ -79,7 +82,8 @@ struct VesperConfiguration: Codable, Equatable {
         let decodedFont = try container.decodeIfPresent(String.self, forKey: .subtitleFont) ?? "PingFang SC"
         subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
         preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
-        useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? false
+        appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .dark
+        useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? true
         backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
         onlineSubtitleSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .onlineSubtitleSearchEnabled) ?? false
     }

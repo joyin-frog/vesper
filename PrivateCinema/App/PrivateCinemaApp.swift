@@ -13,7 +13,7 @@ struct PrivateCinemaApp: App {
         Window("Vesper", id: "main") {
             BrowseView(store: store, player: player)
                 .frame(minWidth: 960, minHeight: 620)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(store.appearanceMode.colorScheme)
                 .onOpenURL { url in
                     if url.isFileURL {
                         player.openLocal(url)

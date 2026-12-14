@@ -52,7 +52,7 @@ struct ConnectionView: View {
                         .foregroundStyle(Cinema.text)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .background(Cinema.ink(0.09), in: Capsule())
 
                         Button("取消等待") {
                             cancelQuickConnect()
@@ -63,7 +63,7 @@ struct ConnectionView: View {
                         .foregroundStyle(Cinema.secondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.06), in: Capsule())
+                        .background(Cinema.tonalFill, in: Capsule())
                     }
                     HStack(spacing: 6) {
                         ProgressView()

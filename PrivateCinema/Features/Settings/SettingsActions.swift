@@ -7,17 +7,17 @@ extension VesperSettings {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
+        .background(Cinema.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+                .strokeBorder(Cinema.cardBorder(0.08), lineWidth: 1)
                 .allowsHitTesting(false)
         }
     }
 
     var cardDivider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.06))
+            .fill(Cinema.cardBorder(0.06))
             .frame(height: 1)
             .padding(.horizontal, 14)
     }
@@ -34,7 +34,7 @@ extension VesperSettings {
                     .foregroundStyle(Cinema.text)
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.45))
+                    .foregroundStyle(Cinema.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 10)
@@ -50,7 +50,7 @@ extension VesperSettings {
                 .foregroundStyle(Cinema.text)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.09), in: Capsule())
+                .background(Cinema.ink(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -67,13 +67,14 @@ extension VesperSettings {
             }
         } label: {
             Capsule()
-                .fill(isOn.wrappedValue ? Color.white : Color.white.opacity(0.16))
+                .fill(isOn.wrappedValue ? Cinema.primaryFill : Cinema.ink(0.16))
                 .frame(width: 36, height: 20)
                 .overlay(alignment: isOn.wrappedValue ? .trailing : .leading) {
                     Circle()
-                        .fill(isOn.wrappedValue ? Cinema.background : Color.white)
+                        .fill(isOn.wrappedValue ? Cinema.primaryText : Color.white)
                         .frame(width: 16, height: 16)
                         .padding(2)
+                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
                 }
         }
         .buttonStyle(.plain)
@@ -157,6 +158,7 @@ extension VesperSettings {
                 subtitlePosition: player.subtitlePosition,
                 subtitleFont: player.subtitleFont,
                 preserveSubtitleStyle: player.preserveSubtitleStyle,
+                appearanceMode: store.appearanceMode,
                 useVibrancy: store.useVibrancy,
                 backgroundCacheEnabled: store.backgroundCacheEnabled,
                 onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled
@@ -183,6 +185,7 @@ extension VesperSettings {
             player.subtitlePosition = configuration.subtitlePosition
             player.subtitleFont = configuration.subtitleFont
             player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
+            store.appearanceMode = configuration.appearanceMode
             store.useVibrancy = configuration.useVibrancy
             store.backgroundCacheEnabled = configuration.backgroundCacheEnabled
             store.onlineSubtitleSearchEnabled = configuration.onlineSubtitleSearchEnabled

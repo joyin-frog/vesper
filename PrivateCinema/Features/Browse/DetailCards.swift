@@ -1,6 +1,29 @@
 import AppKit
 import SwiftUI
 
+struct DetailMetadataLink: View {
+    let label: String
+    var emphasized: Bool = false
+    let action: () -> Void
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .fontWeight(emphasized ? .medium : .regular)
+                .foregroundStyle(
+                    hover.active
+                        ? Cinema.text
+                        : (emphasized ? Cinema.text : Cinema.ink(0.76))
+                )
+                .underline(hover.active, color: Cinema.ink(0.50))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hover.active = $0 }
+    }
+}
+
 // MARK: - Episode List Row (Click Row to Play Immediately, Disclosure Button for Full Synopsis/Specs)
 
 struct EpisodeListRow: View {
@@ -103,7 +126,7 @@ struct EpisodeListRow: View {
                                 if let code = episodeCode {
                                     Text(code)
                                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(.white.opacity(0.50))
+                                        .foregroundStyle(Cinema.muted)
                                         .fixedSize()
                                 }
                                 Text(episode.name)
@@ -113,21 +136,21 @@ struct EpisodeListRow: View {
                                 if isInProgress {
                                     Text("正在观看 · \(Int(episode.progress * 100))%")
                                         .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(.white.opacity(0.92))
+                                        .foregroundStyle(Cinema.text)
                                         .lineLimit(1)
                                         .fixedSize()
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
-                                        .background(.white.opacity(0.14), in: Capsule())
+                                        .background(Cinema.ink(0.12), in: Capsule())
                                 } else if showNextUpBadge {
                                     Text("下一集")
                                         .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.75))
+                                        .foregroundStyle(Cinema.secondary)
                                         .lineLimit(1)
                                         .fixedSize()
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
-                                        .background(.white.opacity(0.08), in: Capsule())
+                                        .background(Cinema.tonalFill, in: Capsule())
                                 }
                             }
 
@@ -154,14 +177,14 @@ struct EpisodeListRow: View {
                     if episode.seconds > 0 {
                         Text("\(max(Int(episode.seconds / 60), 1)) 分钟")
                             .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(Cinema.muted)
                     }
                     Button(action: onToggleExpand) {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(isExpanded ? 0.86 : 0.48))
+                            .foregroundStyle(Cinema.ink(isExpanded ? 0.86 : 0.48))
                             .frame(width: 28, height: 28)
-                            .background(.white.opacity(isExpanded ? 0.12 : 0.05), in: Circle())
+                            .background(Cinema.ink(isExpanded ? 0.12 : 0.05), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -173,12 +196,12 @@ struct EpisodeListRow: View {
 
             if isExpanded, let specLine = expandedSpecLine, !specLine.isEmpty {
                 Divider()
-                    .overlay(.white.opacity(0.07))
+                    .overlay(Cinema.cardBorder(0.07))
                     .padding(.horizontal, 12)
                 HStack(spacing: 12) {
                     Text(specLine)
                         .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(Cinema.secondary)
                         .lineLimit(2)
                     Spacer()
                 }
@@ -190,7 +213,7 @@ struct EpisodeListRow: View {
         .overlay {
             if isSelected || hover.active {
                 RoundedRectangle(cornerRadius: Cinema.radiusLG)
-                    .strokeBorder(.white.opacity(isSelected ? 0.18 : 0.12), lineWidth: Cinema.borderWidth)
+                    .strokeBorder(Cinema.cardBorder(isSelected ? 0.18 : 0.12), lineWidth: Cinema.borderWidth)
                     .allowsHitTesting(false)
             }
         }
@@ -228,7 +251,7 @@ struct PersonChipCard: View {
                 VStack(spacing: 2) {
                     Text(person.name)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(hover.active ? Cinema.text : .white.opacity(0.88))
+                        .foregroundStyle(hover.active ? Cinema.text : Cinema.ink(0.88))
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
@@ -319,7 +342,7 @@ struct PersonAvatar: View {
     var monogramView: some View {
         Text(monogram)
             .font(.system(size: size > 72 ? 28 : 18, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.78))
+            .foregroundStyle(Cinema.ink(0.78))
     }
 }
 
@@ -332,6 +355,7 @@ struct SimilarPosterCard: View {
     let onPlay: () -> Void
     @StateObject var hover = HoverState()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -371,11 +395,11 @@ struct SimilarPosterCard: View {
                         Button(action: onPlay) {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 13))
-                                .foregroundStyle(Cinema.background)
+                                .foregroundStyle(Cinema.darkCanvas)
                                 .offset(x: 1)
                                 .frame(width: 38, height: 38)
                                 .background(.white.opacity(0.95), in: Circle())
-                                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
                         }
                         .buttonStyle(.plain)
                         .focusEffectDisabled()
@@ -388,17 +412,21 @@ struct SimilarPosterCard: View {
             .overlay {
                 RoundedRectangle(cornerRadius: Cinema.cardRadius)
                     .strokeBorder(
-                        LinearGradient(colors: [.white.opacity(hover.active ? 0.14 : 0.075), .clear], startPoint: .top, endPoint: .bottom),
+                        LinearGradient(colors: [Cinema.cardBorder(hover.active ? 0.16 : 0.08), .clear], startPoint: .top, endPoint: .bottom),
                         lineWidth: 0.75
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(hover.active ? 0.55 : 0.35), radius: hover.active ? 18 : 10, y: hover.active ? 10 : 6)
+            .shadow(
+                color: .black.opacity(Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).opacity),
+                radius: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).radius,
+                y: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).y
+            )
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(Cinema.text.opacity(0.92))
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 11).monospacedDigit())

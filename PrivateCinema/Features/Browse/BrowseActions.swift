@@ -78,7 +78,7 @@ struct MiniPlayer: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Cinema.text)
                             .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.16), in: Circle())
+                            .background(Cinema.ink(0.14), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -98,7 +98,7 @@ struct MiniPlayer: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                            .foregroundStyle(Cinema.secondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
@@ -124,7 +124,7 @@ struct MiniPlayer: View {
             Capsule()
                 .strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(0.13), .white.opacity(0.03)],
+                        colors: [Cinema.cardBorder(0.14), Cinema.cardBorder(0.03)],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
@@ -133,14 +133,14 @@ struct MiniPlayer: View {
                 .allowsHitTesting(false)
         }
         .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
+        .shadow(color: .black.opacity(0.28), radius: 16, y: 6)
     }
 
     func miniControl(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.78))
+                .foregroundStyle(Cinema.ink(0.78))
                 .frame(width: 30, height: 30)
                 .contentShape(Circle())
         }
