@@ -1,5 +1,27 @@
 # 变更记录
 
+## v1.0.0 (2026-12-14)
+
+当前正式版本：**1.0.0 / Build 6**，来自 [Version.xcconfig](Config/Version.xcconfig)。设计规格见 [v1.0.md](docs/specs/v1.0.md)。
+
+### 发现、搜索与浏览体验
+
+- **全库后台索引与 `⌘K` 零延迟混合搜索**：新增按服务器/账号隔离的本地轻量片库索引（`LibrarySearchIndex`），`⌘K` 键入即刻返回本地全库匹配（支持片名、原名、演职员、类型、年份），并与服务端远端结果自动去重合并。
+- **Infuse 风格折叠筛选栏与分片库记忆**：每个媒体库独立记忆排序与筛选状态（`CatalogPreferences`）；顶部栏收拢为统一 `30pt` 的「筛选 / 排序 / 多选」操作与可一键移除的激活条件标签，点击「筛选」展开「全部 / 未看 / 已看」、类型、年份与仅 4K 组合条件。
+- **详情页元数据探索与年度观影回顾**：详情页的年份、类型、导演均可点击跳转对应发现片单或影人作品页；首页底部与「设置 → 常规」新增「年度回顾」海报墙入口，支持按年份回看观影统计，并导出 2× 高清长图与 16:9 桌面壁纸 PNG。
+- **外观模式与 Apple TV 风格高清舞台**：新增「跟随系统 / 日间 / 夜间」三态主题切换（默认夜间，延续 macOS 磨砂透视），日间与夜间均采用统一的 `500pt` 一体式清晰剧照舞台与自适应对比度 Token；合集为空时自动隐藏侧栏入口，「我的收藏」精简为「收藏」，并统一设置页五标签内容宽度消除切页左移抖动。
+
+### 播放内核与交互打磨
+
+- **Jellyfin 10.9+ Trickplay 进度条缩略图预览**：悬停或拖动播放进度条时自动读取 Jellyfin Trickplay 雪碧图并按需裁切渲染精准预览帧，支持全宽边界防溢出保护。
+- **Apple TV+ 风格磨砂暗玻璃播控栏与紧凑弹窗**：重构底部播控胶囊为通透中性暗玻璃与无框悬浮光晕图标，进度条采用行内 SF Pro 等宽时间与排版减号 `−`；音轨/字幕弹窗改为自适应高度（消除短列表底部大片空白），裸 ISO 语言码自动转友好名称（`zh` → `中文`、`en` → `English`），字幕底部「本地字幕 / 在线搜索」合并为紧凑双键栏；OpenSubtitles API Key 说明补充官网指引与申请直链。
+- **沉浸式红绿灯自动隐藏**：非全屏播放时窗口左上角红绿灯随顶部播控栏同步显隐，悬停唤出、静止隐入。
+
+### 稳定性、安全与自动化防线
+
+- **截图文件名安全加固**：修复含 `..` 或前导 `.` 的特殊片名导致截图在 Finder 变为隐藏文件的问题。
+- **全历史回归属性测试与静态门禁**：新增 [UIVisualInvariantsTests.swift](PrivateCinemaTests/UIVisualInvariantsTests.swift)、[HistoricalRegressionPropertyTests.swift](PrivateCinemaTests/HistoricalRegressionPropertyTests.swift) 与 [V1FeaturesTests.swift](PrivateCinemaTests/V1FeaturesTests.swift)（全仓共 120 项测试），并在 [check-repository.py](tools/check-repository.py) 新增日间模式白字泄漏、`.preferredColorScheme(.dark)` 泄漏、`@State` 宏、半像素字号与弹窗固定高度滚动槽等静态拦截规则。
+
 ## v0.4.0 (2026-12-14)
 
 当前正式版本：**0.4.0 / Build 5**，来自 [Version.xcconfig](Config/Version.xcconfig)。
