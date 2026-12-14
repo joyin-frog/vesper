@@ -4,13 +4,14 @@ struct BrowseView: View {
     @ObservedObject var store: VesperStore
     let player: PlaybackSession
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorScheme) var colorScheme
     @StateObject var navigation = BrowseNavigation()
     @StateObject var ambient = AmbientStageModel()
 
     var isFullBleedRoute: Bool {
         switch navigation.route {
         case .home, .detail: true
-        case .search, .favorites, .library, .collections, .collection, .person, .settings: false
+        case .search, .favorites, .library, .collections, .collection, .discover, .person, .yearReview, .settings: false
         }
     }
 
@@ -29,11 +30,13 @@ struct BrowseView: View {
                 WindowChromeConfigurator(
                     trafficLightLeading: 20,
                     trafficLightCenterY: 26,
-                    syncTrigger: player.isPresented
+                    syncTrigger: player.isPresented,
+                    hideTrafficLights: player.isPresented && !navigation.playerControlsVisible,
+                    appearanceMode: store.appearanceMode
                 )
                 .frame(width: 0, height: 0)
 
-                (store.useVibrancy ? Cinema.sidebar : Cinema.background)
+                Cinema.background
                     .ignoresSafeArea()
 
                 if !player.isPresented {
@@ -77,7 +80,16 @@ struct BrowseView: View {
 
                 // Full-window integrated Cinema Player (kept full-size behind Browse when minimized so CAMetalLayer never collapses)
                 if player.title != nil {
-                    PlayerView(player: player, store: store)
+                    PlayerView(
+                        player: player,
+                        store: store,
+                        onOSDVisibilityChanged: { visible in
+                            if navigation.playerControlsVisible != visible {
+                                navigation.playerControlsVisible = visible
+                            }
+                        }
+                    )
+                    .environment(\.colorScheme, .dark)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .opacity(player.isPresented ? 1 : 0)
                         .allowsHitTesting(player.isPresented)
@@ -98,10 +110,29 @@ struct BrowseView: View {
                     .zIndex(50)
                     .transition(reduceMotion ? .identity : .opacity)
                 }
+
+                // "今晚看什么" Random Blind-Box Picker Overlay
+                if navigation.tonightPickerOpen && !player.isPresented {
+                    TonightPickerOverlay(
+                        store: store,
+                        dismiss: { navigation.tonightPickerOpen = false },
+                        select: { item in
+                            navigation.tonightPickerOpen = false
+                            show(item)
+                        },
+                        play: { item in
+                            navigation.tonightPickerOpen = false
+                            play(item)
+                        }
+                    )
+                    .zIndex(50)
+                    .transition(reduceMotion ? .identity : .opacity)
+                }
             }
             .ignoresSafeArea(.all, edges: .top)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: player.isPresented)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.searchOpen)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.tonightPickerOpen)
             .foregroundStyle(Cinema.text)
         }
         .task {
@@ -126,7 +157,7 @@ struct BrowseView: View {
                 ambient.update(for: item, client: store.client, wide: true)
             case .home:
                 break
-            case .search, .favorites, .library, .collections, .collection, .person, .settings:
+            case .search, .favorites, .library, .collections, .collection, .discover, .person, .yearReview, .settings:
                 ambient.reset()
             }
         }
@@ -167,6 +198,7 @@ struct BrowseView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .vesperOpenSettings)) { _ in
             navigation.searchOpen = false
+            navigation.tonightPickerOpen = false
             if player.isPresented {
                 player.minimize()
             }
@@ -194,24 +226,29 @@ struct BrowseView: View {
         }
     }
 
+    var toolbarOverHero: Bool {
+        isFullBleedRoute && !navigation.toolbarFrosted && (store.demo || store.connected || store.showingOfflineCache || store.hasCachedHomeContent)
+    }
+
     var toolbar: some View {
         let leadingPad: CGFloat = (!navigation.sidebarVisible && !navigation.isFullScreen) ? 92 : 20
+        let overHero = toolbarOverHero
         return HStack(spacing: 8) {
-            toolbarIcon("sidebar.left", label: "显示或隐藏侧栏 (⌃⌘S)") {
+            toolbarIcon("sidebar.left", label: "显示或隐藏侧栏 (⌃⌘S)", overHero: overHero) {
                 guard !player.isPresented else { return }
                 navigation.sidebarVisible.toggle()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
 
             HStack(spacing: 2) {
-                toolbarIcon("chevron.left", label: "后退 (⌘[)") {
+                toolbarIcon("chevron.left", label: "后退 (⌘[)", overHero: overHero) {
                     guard !player.isPresented else { return }
                     navigation.move(-1)
                 }
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(!navigation.canGoBack)
                 .opacity(navigation.canGoBack ? 1 : 0.30)
-                toolbarIcon("chevron.right", label: "前进 (⌘])") {
+                toolbarIcon("chevron.right", label: "前进 (⌘])", overHero: overHero) {
                     guard !player.isPresented else { return }
                     navigation.move(1)
                 }
@@ -222,7 +259,7 @@ struct BrowseView: View {
 
             Text(navigation.route.title)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Cinema.text)
+                .foregroundStyle(overHero ? Color.white : Cinema.text)
                 .lineLimit(1)
                 .padding(.leading, 4)
                 .opacity(showToolbarTitle ? 1 : 0)
@@ -233,28 +270,37 @@ struct BrowseView: View {
 
             Button {
                 guard !player.isPresented else { return }
+                navigation.tonightPickerOpen = false
                 navigation.searchOpen = true
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 12, weight: .semibold))
-                        Text("搜索片名、演职员…")
+                        Text("搜索…")
                             .font(.system(size: 12, weight: .regular))
                     }
-                    .foregroundStyle(Cinema.secondary)
+                    .foregroundStyle(overHero ? Color.white.opacity(0.84) : Cinema.secondary)
+
+                    Spacer(minLength: 4)
 
                     Text("⌘K")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.48))
+                        .foregroundStyle(overHero ? Color.white.opacity(0.60) : Cinema.muted)
                 }
                 .padding(.horizontal, 12)
-                .frame(minWidth: 204, minHeight: 32, alignment: .leading)
+                .frame(width: 210, height: 30, alignment: .leading)
                 .background(.ultraThinMaterial, in: Capsule())
-                .background(Cinema.capsule.opacity(0.68), in: Capsule())
+                .background(
+                    (overHero ? Color.black.opacity(0.30) : Cinema.capsule.opacity(0.82)),
+                    in: Capsule()
+                )
                 .overlay {
                     Capsule()
-                        .strokeBorder(Cinema.specularHighlight, lineWidth: 0.75)
+                        .strokeBorder(
+                            overHero ? Color.white.opacity(0.18) : Cinema.specularHighlight,
+                            lineWidth: 0.75
+                        )
                         .allowsHitTesting(false)
                 }
             }
@@ -263,7 +309,7 @@ struct BrowseView: View {
             .keyboardShortcut("k", modifiers: .command)
             .accessibilityLabel("搜索媒体")
 
-            toolbarIcon("folder", label: "打开本地文件 (⌘O)", action: openLocal)
+            toolbarIcon("folder", label: "打开本地文件 (⌘O)", overHero: overHero, action: openLocal)
         }
         .background {
             Button {
@@ -294,15 +340,17 @@ struct BrowseView: View {
                         .overlay(Cinema.toolbarFrosted)
                         .overlay(alignment: .bottom) {
                             Rectangle()
-                                .fill(Color.white.opacity(0.06))
+                                .fill(Cinema.sidebarDivider)
                                 .frame(height: 1)
                         }
-                } else {
+                } else if overHero {
                     LinearGradient(
-                        colors: [Cinema.background.opacity(0.55), Cinema.background.opacity(0)],
+                        colors: [Color.black.opacity(0.32), .clear],
                         startPoint: .top,
                         endPoint: .bottom
                     )
+                } else {
+                    Color.clear
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: navigation.toolbarFrosted)
@@ -348,7 +396,7 @@ struct BrowseView: View {
                             ForEach(store.libraries) { library in
                                 navRow(.library(library.id, library.name), libraryIcon(for: library))
                             }
-                            if !store.collections.isEmpty || store.connected || store.showingOfflineCache {
+                            if !store.collections.isEmpty {
                                 navRow(.collections, "square.stack.3d.up")
                             }
                         }
@@ -356,9 +404,6 @@ struct BrowseView: View {
 
                     navGroup("我的") {
                         navRow(.favorites, "heart")
-                        if store.libraries.isEmpty && store.collections.isEmpty {
-                            navRow(.collections, "square.stack.3d.up")
-                        }
                         navRow(.settings, "gearshape")
                     }
                 }
@@ -381,7 +426,7 @@ struct BrowseView: View {
                 HStack(spacing: 10) {
                     ZStack(alignment: .bottomTrailing) {
                         Circle()
-                            .fill(Color.white.opacity(0.14))
+                            .fill(Cinema.ink(0.12))
                             .frame(width: 28, height: 28)
                             .overlay {
                                 if let initial = accountInitial {
@@ -432,10 +477,8 @@ struct BrowseView: View {
         }
         .background {
             ZStack {
-                Cinema.sidebar
-                if store.useVibrancy {
-                    Rectangle().fill(.ultraThinMaterial.opacity(0.22))
-                }
+                Cinema.sidebar.opacity(0.88)
+                Rectangle().fill(.ultraThinMaterial.opacity(0.32))
             }
             .ignoresSafeArea()
         }
@@ -456,7 +499,7 @@ struct BrowseView: View {
     }
 
     var connectionStatusColor: Color {
-        if store.demo { return Color.white.opacity(0.65) }
+        if store.demo { return Cinema.secondary }
         if store.connected {
             return store.credentialNotice == nil ? Cinema.online : Cinema.amber
         }
@@ -506,10 +549,10 @@ struct BrowseView: View {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .frame(width: 18)
-                    .foregroundStyle(selected ? Cinema.text : Color.white.opacity(0.60))
+                    .foregroundStyle(selected ? Cinema.text : Cinema.ink(0.60))
                 Text(route.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Cinema.text : Color.white.opacity(0.65))
+                    .foregroundStyle(selected ? Cinema.text : Cinema.ink(0.68))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -535,6 +578,9 @@ struct BrowseView: View {
                     openLibrary: { id, name in
                         navigation.go(.library(id, name))
                     },
+                    openYearReview: {
+                        navigation.go(.yearReview)
+                    },
                     onAmbientImage: { image, key in
                         ambient.update(from: image, key: key)
                     },
@@ -546,7 +592,7 @@ struct BrowseView: View {
                 VStack(spacing: 14) {
                     ProgressView()
                         .controlSize(.regular)
-                        .tint(.white)
+                        .tint(Cinema.text)
                     Text("正在连接 \(store.session?.serverName ?? "Jellyfin")…")
                         .font(.system(size: 13))
                         .foregroundStyle(Cinema.secondary)
@@ -585,12 +631,12 @@ struct BrowseView: View {
                     )
                 )
             }
-        case .search, .favorites, .library, .collections, .collection:
+        case .search, .favorites, .library, .collections, .collection, .discover:
             CatalogPage(
                 store: store,
                 route: navigation.route,
                 refreshID: navigation.refreshID,
-                model: navigation.catalog(for: navigation.route),
+                model: navigation.catalog(for: navigation.route, store: store),
                 show: show,
                 play: { play($0) },
                 onOpenCollection: { item in
@@ -611,7 +657,8 @@ struct BrowseView: View {
                 refreshToken: player.sessionFinishedToken,
                 play: { play($0, source: $1, restart: $2) },
                 show: show,
-                showPerson: { person in navigation.go(.person(person)) }
+                showPerson: { person in navigation.go(.person(person)) },
+                showDiscover: { facet in navigation.go(.discover(facet)) }
             )
             .id(item.id)
         case .person(let person):
@@ -624,18 +671,36 @@ struct BrowseView: View {
                 onReconnect: { navigation.connecting = true }
             )
             .id(person.id)
+        case .yearReview:
+            YearReviewPage(
+                store: store,
+                show: show,
+                onReconnect: { navigation.connecting = true }
+            )
         case .settings:
-            VesperSettings(store: store, player: player)
+            VesperSettings(store: store, player: player, openYearReview: {
+                navigation.go(.yearReview)
+            })
         }
     }
 
-    func toolbarIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    func toolbarIcon(_ symbol: String, label: String, overHero: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.82))
+                .foregroundStyle(overHero ? Color.white.opacity(0.92) : Cinema.ink(0.84))
                 .frame(width: 30, height: 30)
-                .background(Color.white.opacity(navigation.toolbarFrosted ? 0.06 : 0.08), in: Circle())
+                .background {
+                    if overHero {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Circle().fill(Color.black.opacity(0.28)))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+                    } else {
+                        Circle()
+                            .fill(Cinema.ink(navigation.toolbarFrosted ? 0.06 : 0.08))
+                    }
+                }
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()

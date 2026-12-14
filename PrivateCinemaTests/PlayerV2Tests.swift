@@ -471,7 +471,7 @@ final class PlayerV2Tests: XCTestCase {
         NSBezierPath.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
         image.unlockFocus()
         let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        let artwork = try XCTUnwrap(
+        nonisolated(unsafe) let artwork = try XCTUnwrap(
             SystemMediaController.makeNonisolatedArtwork(size: image.size, cgImage: cgImage, tiffData: image.tiffRepresentation)
         )
 

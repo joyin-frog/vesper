@@ -37,6 +37,7 @@ final class PlaybackSession {
     }
 
     var diagnostics = PlaybackDiagnostics()
+    let trickplay = TrickplayLoader()
     var previous: JellyfinItem?
     var next: JellyfinItem?
     var seriesSeasons: [JellyfinItem] = []

@@ -3,23 +3,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 extension PlayerView {
     var topBar: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 10) {
             Button {
                 player.minimize()
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ObsidianPlayer.textPrimary)
-                    .frame(width: 32, height: 32)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .background(ObsidianPlayer.pillFill, in: Circle())
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    )
+                    .foregroundStyle(Color.white.opacity(0.90))
+                    .frame(width: 30, height: 30)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ObsidianCircleButtonStyle())
             .focusEffectDisabled()
             .help("收起为迷你播控 (Esc)")
             .accessibilityLabel("收起为迷你播控")
@@ -35,7 +28,7 @@ extension PlayerView {
                 if let subtitle = topBarSubtitle {
                     Text(subtitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.74))
+                        .foregroundStyle(Color.white.opacity(0.70))
                         .lineLimit(1)
                         .shadow(color: .black.opacity(0.65), radius: 5, y: 1)
                 }
@@ -49,17 +42,10 @@ extension PlayerView {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.86))
-                    .frame(width: 32, height: 32)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .background(ObsidianPlayer.pillFill, in: Circle())
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    )
+                    .foregroundStyle(Color.white.opacity(0.84))
+                    .frame(width: 30, height: 30)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ObsidianCircleButtonStyle())
             .focusEffectDisabled()
             .help("退出播放")
             .accessibilityLabel("退出播放")
@@ -93,19 +79,19 @@ extension PlayerView {
     // MARK: - Bottom Dual-Layer Dark Glass OSD Capsule
 
     var bottomCapsule: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             PlayerTimeline(player: player, overlay: overlay)
 
             // Left: Diagnostics + Speed | Center: Transport (+ Prev/Next for Series) | Right: Audio, Subtitles, Volume, Fullscreen
             HStack(spacing: 12) {
                 // Left group: Diagnostics + Speed
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     osdIconButton(
                         "waveform.path.ecg",
                         label: "播放诊断 (I)",
                         active: overlay.diagnostics,
                         size: 30,
-                        iconSize: 12
+                        iconSize: 13
                     ) {
                         overlay.activePopover = nil
                         overlay.diagnostics.toggle()
@@ -115,13 +101,13 @@ extension PlayerView {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 // Center: Transport controls (always pinned to horizontal center of capsule)
-                HStack(spacing: isEpisodic ? 8 : 10) {
+                HStack(spacing: isEpisodic ? 10 : 14) {
                     if isEpisodic {
                         osdIconButton(
                             "backward.end.fill",
                             label: "上一集 ([)",
                             size: 30,
-                            iconSize: 12
+                            iconSize: 13
                         ) {
                             overlay.activePopover = nil
                             overlay.diagnostics = false
@@ -143,8 +129,8 @@ extension PlayerView {
                             .foregroundStyle(ObsidianPlayer.background)
                             .offset(x: player.paused ? 1 : 0)
                             .frame(width: 36, height: 36)
-                            .background(Color.white, in: Circle())
-                            .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                            .background(Color.white.opacity(0.96), in: Circle())
+                            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
                     }
                     .buttonStyle(ObsidianPrimaryPlayButtonStyle())
                     .focusEffectDisabled()
@@ -157,7 +143,7 @@ extension PlayerView {
                             "forward.end.fill",
                             label: "下一集 (])",
                             size: 30,
-                            iconSize: 12
+                            iconSize: 13
                         ) {
                             overlay.activePopover = nil
                             overlay.diagnostics = false
@@ -170,14 +156,14 @@ extension PlayerView {
                 .fixedSize()
 
                 // Right group: Episode Playlist (series), Audio, Subtitles, Hover-Volume (Click Mute), Fullscreen
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     if isEpisodic {
                         osdIconButton(
                             "list.bullet",
                             label: "剧集列表 (E)",
                             active: overlay.activePopover == .episodes,
                             size: 30,
-                            iconSize: 12
+                            iconSize: 13
                         ) {
                             overlay.togglePopover(.episodes)
                         }
@@ -188,11 +174,10 @@ extension PlayerView {
                         label: "音轨",
                         active: overlay.activePopover == .audio,
                         size: 30,
-                        iconSize: 12
+                        iconSize: 13
                     ) {
                         overlay.togglePopover(.audio)
                     }
-
 
                     subtitleIconButton
 
@@ -202,7 +187,7 @@ extension PlayerView {
                         overlay.isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         label: overlay.isFullScreen ? "退出全屏 (F)" : "进入全屏 (F)",
                         size: 30,
-                        iconSize: 12
+                        iconSize: 13
                     ) {
                         overlay.activePopover = nil
                         overlay.diagnostics = false
@@ -213,12 +198,12 @@ extension PlayerView {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .frame(maxWidth: ObsidianPlayer.capsuleMaxWidth)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: ObsidianPlayer.capsuleRadius, style: .continuous))
         .background(ObsidianPlayer.capsuleFill, in: RoundedRectangle(cornerRadius: ObsidianPlayer.capsuleRadius, style: .continuous))
-        .overlay(specularBorder(radius: ObsidianPlayer.capsuleRadius, opacity: 0.15))
-        .shadow(color: .black.opacity(0.68), radius: 28, y: 12)
+        .overlay(specularBorder(radius: ObsidianPlayer.capsuleRadius, opacity: 0.16))
+        .shadow(color: .black.opacity(0.55), radius: 24, y: 10)
     }
 
     var volumeSymbol: String {
@@ -286,15 +271,11 @@ extension PlayerView {
             Text("\(player.playbackSpeed)×")
                 .font(.system(size: 11, weight: active || isCustomSpeed ? .semibold : .medium, design: .monospaced))
                 .monospacedDigit()
-                .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(isCustomSpeed ? 0.96 : 0.82))
+                .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(isCustomSpeed ? 0.96 : 0.78))
                 .padding(.horizontal, 9)
                 .frame(height: 30)
-                .background(
-                    active ? Color.white : Color.white.opacity(isCustomSpeed ? 0.15 : 0.08),
-                    in: Capsule()
-                )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ObsidianCapsuleGhostButtonStyle(active: active, highlighted: isCustomSpeed))
         .focusEffectDisabled()
         .accessibilityLabel("播放倍速")
         .help("播放倍速")
@@ -308,7 +289,7 @@ extension PlayerView {
             overlay.reveal()
         } label: {
             Image(systemName: hasActiveSub ? "captions.bubble.fill" : "captions.bubble")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(0.86))
                 .frame(width: 30, height: 30)
         }

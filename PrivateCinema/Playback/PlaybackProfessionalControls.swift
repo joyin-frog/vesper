@@ -82,8 +82,12 @@ extension PlaybackSession {
 enum ScreenshotFile {
     static func reserve(title: String, position: Double, directory: URL) throws -> URL {
         let forbidden = CharacterSet(charactersIn: "/:\\?*\"<>|").union(.controlCharacters)
-        let safe = String(title.components(separatedBy: forbidden).joined(separator: "_").prefix(80))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var sanitized = title.components(separatedBy: forbidden).joined(separator: "_")
+        while sanitized.contains("..") {
+            sanitized = sanitized.replacingOccurrences(of: "..", with: "_")
+        }
+        let safe = String(sanitized.prefix(80))
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
         let seconds = position.isFinite ? Int(min(max(position, 0), 999_999_999)) : 0
         let base = "\(safe.isEmpty ? "Vesper" : safe)_" + String(format: "%02d-%02d-%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         for index in 0..<10_000 {

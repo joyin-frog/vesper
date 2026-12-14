@@ -17,7 +17,10 @@ extension PlayerView {
 
     var audioAdjustments: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider().overlay(Color.white.opacity(0.08)).padding(.vertical, 2)
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
+                .padding(.vertical, 2)
             CompactDelayRow(
                 title: "音频延迟",
                 value: player.controls.audioDelay * 1000,

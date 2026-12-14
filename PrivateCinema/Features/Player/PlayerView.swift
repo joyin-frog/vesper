@@ -3,24 +3,25 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum ObsidianPlayer {
-    static let background = Cinema.background
-    static let capsuleFill = Cinema.capsule
-    static let hudFill = Cinema.hud
-    static let endCardFill = Cinema.popover
-    static let pillFill = Color.black.opacity(0.46)
-    static let textPrimary = Cinema.text
-    static let textSecondary = Cinema.secondary
-    static let progressPlayed = Cinema.progressPlayed
-    static let progressBuffered = Cinema.progressBuffered
-    static let progressTrack = Cinema.progressTrack
-    static let capsuleRadius: CGFloat = Cinema.radiusOverlay
-    static let capsuleMaxWidth: CGFloat = 680
-    static let popoverFill = Cinema.popover
+    static let background = Cinema.darkCanvas
+    static let capsuleFill = Color.black.opacity(0.46)
+    static let hudFill = Color.black.opacity(0.68)
+    static let endCardFill = Color.black.opacity(0.76)
+    static let pillFill = Color.black.opacity(0.32)
+    static let textPrimary = Color.white.opacity(0.96)
+    static let textSecondary = Color.white.opacity(0.62)
+    static let progressPlayed = Color.white.opacity(0.95)
+    static let progressBuffered = Color.white.opacity(0.28)
+    static let progressTrack = Color.white.opacity(0.14)
+    static let capsuleRadius: CGFloat = Cinema.radiusModal
+    static let capsuleMaxWidth: CGFloat = 640
+    static let popoverFill = Color.black.opacity(0.66)
 }
 
 struct PlayerView: View {
     let player: PlaybackSession
     @ObservedObject var store: VesperStore
+    var onOSDVisibilityChanged: ((Bool) -> Void)? = nil
     @StateObject var overlay = PlayerOverlay()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
@@ -312,6 +313,7 @@ struct PlayerView: View {
             player.setSubtitleOSDShift(showOSD && !player.ended)
         }
         .onDisappear {
+            onOSDVisibilityChanged?(true)
             overlay.cancelRightKeyHold(player: player)
             overlay.resetTransientChrome()
             overlay.removeKeyMonitor()
@@ -354,7 +356,8 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
             overlay.isFullScreen = false
         }
-        .onChange(of: showOSD) { _, visible in
+        .onChange(of: showOSD, initial: true) { _, visible in
+            onOSDVisibilityChanged?(visible)
             player.setSubtitleOSDShift(visible && !player.ended)
             if !visible {
                 hideCursorIfAppropriate()

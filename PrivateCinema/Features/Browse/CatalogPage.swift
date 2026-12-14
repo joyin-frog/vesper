@@ -117,9 +117,17 @@ struct CatalogPage: View {
             await load()
         }
         .onAppear {
+            if !model.preferencesHydrated {
+                model.applyPreference(store.catalogPreference(for: route))
+            }
             if route == .search { searchFocused = true }
             onSelectingChanged?(model.selecting)
         }
+        .task(id: route) {
+            await loadAvailableGenresIfNeeded()
+        }
+        .onChange(of: model.sort) { _, _ in persistPreferences() }
+        .onChange(of: model.filter) { _, _ in persistPreferences() }
         .onDisappear {
             onSelectingChanged?(false)
         }
@@ -173,52 +181,210 @@ struct CatalogPage: View {
             }
         } else if route == .collections {
             HStack(spacing: 12) {
-                Text("全部合集")
+                Text("合集")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Cinema.text)
                 Spacer(minLength: 8)
                 if model.total > 0 {
-                    Text("共 \(model.total) 个合集")
+                    Text("共 \(model.total) 个")
                         .font(.system(size: 12))
                         .monospacedDigit()
                         .foregroundStyle(Cinema.muted)
                 }
             }
         } else {
-            HStack(spacing: 12) {
-                // Monochrome Obsidian filter pills
-                HStack(spacing: 6) {
-                    filterPill("全部", value: "")
-                    filterPill("未观看", value: "IsUnplayed")
-                    filterPill("已观看", value: "IsPlayed")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    if model.total > 0 {
+                        Text("共 \(model.total) 项")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Cinema.secondary)
+                    }
+
+                    if !model.filterBarExpanded && model.activeFilterCount > 0 {
+                        activeFilterChips
+                    }
+
+                    Spacer(minLength: 8)
+
+                    filterToggleButton
+
+                    Picker("排序", selection: $model.sort) {
+                        Text("最近添加").tag("DateCreated")
+                        Text("名称").tag("SortName")
+                        Text("评分").tag("CommunityRating")
+                        Text("出品年份").tag("ProductionYear")
+                    }
+                    .pickerStyle(.menu)
+                    .fixedSize()
+
+                    Button {
+                        model.selecting.toggle()
+                        if !model.selecting { model.selectedIDs.removeAll() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: model.selecting ? "checkmark" : "checkmark.circle")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(model.selecting ? "完成" : "多选")
+                                .font(.system(size: 12, weight: model.selecting ? .semibold : .medium))
+                        }
+                        .foregroundStyle(model.selecting ? Cinema.primaryText : Cinema.ink(0.82))
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(model.selecting ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+                        .overlay {
+                            if !model.selecting {
+                                Capsule()
+                                    .strokeBorder(Cinema.specularHighlight, lineWidth: Cinema.hairlineWidth)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityLabel(model.selecting ? "完成多选" : "多选")
                 }
 
-                Spacer(minLength: 8)
-
-                if model.total > 0 {
-                    Text("共 \(model.total) 项")
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(Cinema.muted)
+                if model.filterBarExpanded {
+                    CatalogFilterBar(
+                        model: model,
+                        availableGenres: resolvedAvailableGenres,
+                        showGenrePicker: !isGenreDiscoverRoute,
+                        showYearPicker: !isYearDiscoverRoute,
+                        onChanged: persistPreferences
+                    )
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
                 }
-
-                Picker("排序", selection: $model.sort) {
-                    Text("最近添加").tag("DateCreated")
-                    Text("名称").tag("SortName")
-                    Text("评分").tag("CommunityRating")
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
-
-                Button {
-                    model.selecting.toggle()
-                    if !model.selecting { model.selectedIDs.removeAll() }
-                } label: {
-                    Label(model.selecting ? "完成" : "多选", systemImage: model.selecting ? "checkmark" : "checkmark.circle")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(CinemaButtonStyle(primary: model.selecting))
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.filterBarExpanded)
+        }
+    }
+
+    @ViewBuilder
+    var activeFilterChips: some View {
+        HStack(spacing: 6) {
+            if model.filter == "IsUnplayed" {
+                activeFilterChip("未看") { model.filter = ""; persistPreferences() }
+            } else if model.filter == "IsPlayed" {
+                activeFilterChip("已看") { model.filter = ""; persistPreferences() }
+            }
+            if !model.genre.isEmpty && !isGenreDiscoverRoute {
+                activeFilterChip(model.genre) { model.genre = ""; persistPreferences() }
+            }
+            if model.yearFilter.isActive && !isYearDiscoverRoute {
+                activeFilterChip(model.yearFilter.label) { model.yearFilter = .all; persistPreferences() }
+            }
+            if model.only4K {
+                activeFilterChip("4K") { model.only4K = false; persistPreferences() }
+            }
+        }
+    }
+
+    func activeFilterChip(_ title: String, onRemove: @escaping () -> Void) -> some View {
+        Button(action: onRemove) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Cinema.text)
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Cinema.muted)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(Cinema.tonalFill, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Cinema.specularHighlight, lineWidth: Cinema.hairlineWidth)
+                    .allowsHitTesting(false)
+            }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .help("清除「\(title)」筛选")
+        .accessibilityLabel("清除 \(title) 筛选")
+    }
+
+    var isGenreDiscoverRoute: Bool {
+        if case .discover(.genre) = route { return true }
+        return false
+    }
+
+    var isYearDiscoverRoute: Bool {
+        if case .discover(.year) = route { return true }
+        return false
+    }
+
+    var resolvedAvailableGenres: [String] {
+        var merged = model.availableGenres.isEmpty ? store.availableGenresFromIndex : model.availableGenres
+        if !model.genre.isEmpty && !merged.contains(model.genre) {
+            merged.insert(model.genre, at: 0)
+        }
+        return merged
+    }
+
+    var filterToggleButton: some View {
+        let activeCount = model.activeFilterCount
+        let highlighted = model.filterBarExpanded || activeCount > 0
+        return Button {
+            model.filterBarExpanded.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("筛选")
+                    .font(.system(size: 12, weight: highlighted ? .semibold : .medium))
+                if activeCount > 0 {
+                    Text("\(activeCount)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(highlighted ? Cinema.text : Cinema.primaryText)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(
+                            highlighted ? Cinema.background.opacity(0.85) : Cinema.primaryFill,
+                            in: Capsule()
+                        )
+                }
+            }
+            .foregroundStyle(highlighted ? Cinema.primaryText : Cinema.ink(0.82))
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(highlighted ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+            .overlay {
+                if !highlighted {
+                    Capsule()
+                        .strokeBorder(Cinema.specularHighlight, lineWidth: Cinema.hairlineWidth)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .help(model.filterBarExpanded ? "收起筛选" : "展开筛选（观看状态 / 类型 / 年份 / 4K）")
+        .accessibilityLabel("筛选")
+    }
+
+    func persistPreferences() {
+        store.saveCatalogPreference(model.preference, for: route)
+    }
+
+    func loadAvailableGenresIfNeeded() async {
+        guard !model.genresLoaded else { return }
+        if store.demo {
+            model.availableGenres = store.availableGenresFromIndex
+            model.genresLoaded = true
+            return
+        }
+        if !store.availableGenresFromIndex.isEmpty {
+            model.availableGenres = store.availableGenresFromIndex
+        }
+        guard let client = store.client else { return }
+        var parent: String?
+        if case .library(let id, _) = route { parent = id }
+        if let fetched = try? await client.genres(parent: parent), !fetched.isEmpty {
+            model.availableGenres = fetched
+            model.genresLoaded = true
         }
     }
 
@@ -229,10 +395,10 @@ struct CatalogPage: View {
         } label: {
             Text(title)
                 .font(.system(size: 12, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? Cinema.background : Color.white.opacity(0.72))
+                .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.72))
                 .padding(.horizontal, 14)
                 .frame(height: 30)
-                .background(active ? Color.white : Cinema.tonalFill, in: Capsule())
+                .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -286,7 +452,7 @@ struct CatalogPage: View {
             Capsule()
                 .strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(0.14), .white.opacity(0.03)],
+                        colors: [Cinema.cardBorder(0.14), Cinema.cardBorder(0.03)],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
@@ -404,6 +570,9 @@ struct CatalogPage: View {
             searchLibraryID: model.searchLibraryID,
             sort: model.sort,
             filter: model.filter,
+            genre: effectiveGenre ?? "",
+            yearFilter: effectiveYearFilter,
+            only4K: model.only4K,
             refresh: refreshID,
             connected: store.connected,
             demo: store.demo,
@@ -414,8 +583,18 @@ struct CatalogPage: View {
         )
     }
 
+    var effectiveGenre: String? {
+        if case .discover(.genre(let name)) = route { return name }
+        return model.genre.isEmpty ? nil : model.genre
+    }
+
+    var effectiveYearFilter: CatalogYearFilter {
+        if case .discover(.year(let year)) = route { return .year(year) }
+        return model.yearFilter
+    }
+
     var catalogCacheKey: String? {
-        guard model.filter.isEmpty else { return nil }
+        guard model.filter.isEmpty, effectiveGenre == nil, !effectiveYearFilter.isActive, !model.only4K else { return nil }
         switch route {
         case .library(let id, _):
             return "library:\(id):\(model.sort)"
@@ -441,6 +620,9 @@ struct CatalogPage: View {
             $0.searchLibraryID == key.searchLibraryID &&
             $0.sort == key.sort &&
             $0.filter == key.filter &&
+            $0.genre == key.genre &&
+            $0.yearFilter == key.yearFilter &&
+            $0.only4K == key.only4K &&
             $0.connected == key.connected &&
             $0.demo == key.demo &&
             $0.server == key.server &&
@@ -514,9 +696,13 @@ struct CatalogPage: View {
                 if let cacheKey {
                     await store.saveCachedCatalog(items: rawItems, total: rawItems.count, key: cacheKey)
                 }
-                var items = rawItems
-                if model.filter == "IsPlayed" { items = items.filter { $0.userData?.played == true } }
-                if model.filter == "IsUnplayed" { items = items.filter { $0.userData?.played != true } }
+                var items = CatalogSort.applyLocalFilters(
+                    rawItems,
+                    filter: model.filter,
+                    genre: effectiveGenre ?? "",
+                    yearFilter: effectiveYearFilter,
+                    only4K: model.only4K
+                )
                 items = CatalogSort.sorted(items, by: model.sort)
                 model.items = items
                 model.total = items.count
@@ -536,8 +722,13 @@ struct CatalogPage: View {
                         $0.originalTitle?.localizedCaseInsensitiveContains(query) == true
                 }
             }
-            if model.filter == "IsPlayed" { items = items.filter { $0.userData?.played == true } }
-            if model.filter == "IsUnplayed" { items = items.filter { $0.userData?.played != true } }
+            items = CatalogSort.applyLocalFilters(
+                items,
+                filter: model.filter,
+                genre: effectiveGenre ?? "",
+                yearFilter: effectiveYearFilter,
+                only4K: model.only4K
+            )
             items = CatalogSort.sorted(items, by: model.sort)
             model.items = items
             model.total = items.count
@@ -560,6 +751,9 @@ struct CatalogPage: View {
                 search: route == .search ? query : nil,
                 favorites: route == .favorites,
                 filter: model.filter.isEmpty ? nil : model.filter,
+                genres: effectiveGenre.map { [$0] },
+                years: effectiveYearFilter.queryYears(),
+                is4K: model.only4K ? true : nil,
                 sort: model.sort,
                 order: CatalogSort.sortOrder(for: model.sort),
                 start: append ? model.items.count : 0,
@@ -585,92 +779,4 @@ struct CatalogPage: View {
             }
         }
     }
-}
-
-struct BatchPillButtonStyle: ButtonStyle {
-    var primary = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Cinema.background : Cinema.text)
-            .padding(.horizontal, primary ? 14 : 11)
-            .frame(height: 30)
-            .background(
-                primary
-                    ? Color.white.opacity(configuration.isPressed ? 0.80 : 1.0)
-                    : Color.white.opacity(configuration.isPressed ? 0.22 : 0.11),
-                in: Capsule()
-            )
-            .focusEffectDisabled()
-    }
-}
-
-enum CatalogSort {
-    static let defaultKey = "DateCreated"
-
-    static func sortOrder(for sortKey: String) -> String {
-        sortKey == "SortName" ? "Ascending" : "Descending"
-    }
-
-    static func sorted(_ items: [JellyfinItem], by sortKey: String) -> [JellyfinItem] {
-        switch sortKey {
-        case "SortName":
-            return items.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
-        case "CommunityRating":
-            return items.sorted { lhs, rhs in
-                let lRating = lhs.communityRating ?? -1
-                let rRating = rhs.communityRating ?? -1
-                if lRating != rRating { return lRating > rRating }
-                return lhs.name.localizedCompare(rhs.name) == .orderedAscending
-            }
-        default:
-            return items.sorted { lhs, rhs in
-                let lDate = lhs.dateCreated.flatMap(PlaybackLogic.parseJellyfinDate)
-                let rDate = rhs.dateCreated.flatMap(PlaybackLogic.parseJellyfinDate)
-                if let lDate, let rDate, lDate != rDate {
-                    return lDate > rDate
-                }
-                if (lDate != nil) != (rDate != nil) {
-                    return lDate != nil
-                }
-                let lYear = lhs.productionYear ?? 0
-                let rYear = rhs.productionYear ?? 0
-                if lYear != rYear { return lYear > rYear }
-                return lhs.name.localizedCompare(rhs.name) == .orderedAscending
-            }
-        }
-    }
-}
-
-struct CatalogLoadKey: Hashable {
-    let query: String
-    let searchLibraryID: String
-    let sort: String
-    let filter: String
-    let refresh: UUID
-    let connected: Bool
-    let demo: Bool
-    let offlineCache: Bool
-    let collectionsCount: Int
-    let server: String?
-    let user: String?
-}
-
-@MainActor final class CatalogModel: ObservableObject {
-    @Published var items: [JellyfinItem] = []
-    @Published var total = 0
-    @Published var loading = false
-    @Published var error: String?
-    @Published var pagingError: String?
-    @Published var query = ""
-    @Published var searchLibraryID = ""
-    @Published var sort = CatalogSort.defaultKey
-    @Published var filter = ""
-    @Published var scrollID: String?
-    @Published var selecting = false
-    @Published var selectedIDs: Set<String> = []
-    @Published var batchWorking = false
-    var completedKey: CatalogLoadKey?
-    var request = UUID()
 }

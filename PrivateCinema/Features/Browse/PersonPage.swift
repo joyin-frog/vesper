@@ -160,7 +160,7 @@ struct PersonPage: View {
                     if let roleLabel = PersonWorksFilter.localizedRole(type: person.type), !roleLabel.isEmpty {
                         Text(roleLabel)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.76))
+                            .foregroundStyle(Cinema.ink(0.76))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 3)
                             .background(Cinema.tonalFill, in: Capsule())
@@ -182,7 +182,7 @@ struct PersonPage: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(bio)
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.74))
+                            .foregroundStyle(Cinema.ink(0.76))
                             .lineSpacing(4)
                             .lineLimit(model.bioExpanded ? nil : 3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -229,10 +229,10 @@ struct PersonPage: View {
         } label: {
             Text("\(filter.title) (\(count))")
                 .font(.system(size: 12, weight: active ? .semibold : .medium).monospacedDigit())
-                .foregroundStyle(active ? Cinema.background : .white.opacity(0.75))
+                .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.75))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(active ? Color.white : Cinema.tonalFill, in: Capsule())
+                .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()

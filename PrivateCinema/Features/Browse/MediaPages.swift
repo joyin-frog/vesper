@@ -7,10 +7,15 @@ struct HomePage: View {
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
     var openLibrary: ((String, String) -> Void)? = nil
+    var openTonightPicker: (() -> Void)? = nil
+    var openYearReview: (() -> Void)? = nil
     var onAmbientImage: ((NSImage, String) -> Void)? = nil
     var onAmbientItem: ((JellyfinItem) -> Void)? = nil
     @StateObject var stageShelfController = HorizontalShelfController()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorScheme) var colorScheme
+
+    var isLightMode: Bool { colorScheme == .light }
 
     var isContinueWatchingMode: Bool { !store.continueWatching.isEmpty }
 
@@ -46,7 +51,7 @@ struct HomePage: View {
                     VStack(spacing: 12) {
                         ProgressView()
                             .controlSize(.regular)
-                            .tint(.white)
+                            .tint(Cinema.text)
                         Text("正在载入媒体库…")
                             .font(.system(size: 13))
                             .foregroundStyle(Cinema.secondary)
@@ -92,6 +97,12 @@ struct HomePage: View {
                         .id(section.id)
                     }
                 }
+
+                if let openYearReview, store.connected || store.demo {
+                    yearReviewFooterCard(action: openYearReview)
+                        .padding(.horizontal, Cinema.sidePadding)
+                        .padding(.top, 4)
+                }
             }
             .scrollTargetLayout()
             .padding(.bottom, 96)
@@ -115,7 +126,6 @@ struct HomePage: View {
     }
 
     func unifiedStage(active: JellyfinItem, items: [JellyfinItem]) -> some View {
-        let isFav = active.userData?.isFavorite == true
         let activeIdx = min(max(carousel.index, 0), max(items.count - 1, 0))
 
         return ZStack(alignment: .bottomLeading) {
@@ -133,141 +143,223 @@ struct HomePage: View {
             .transition(reduceMotion ? .identity : .opacity)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.38), value: active.id)
 
-            // Cinema Obsidian edge scrims
+            // Apple TV-inspired crystal-clear backdrop: right & center artwork stays 100% sharp and vivid,
+            // with localized feather-soft text protection on the left and airy shading behind Continue Watching.
             LinearGradient(
-                colors: [Cinema.background.opacity(0.95), Cinema.background.opacity(0.58), .clear],
+                stops: [
+                    .init(color: Color.black.opacity(0.56), location: 0.0),
+                    .init(color: Color.black.opacity(0.28), location: 0.30),
+                    .init(color: .clear, location: 0.56)
+                ],
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            LinearGradient(
-                colors: [Color.black.opacity(0.28), Cinema.background.opacity(0.32), Cinema.background],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            if isLightMode {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.24), location: 0.0),
+                        .init(color: .clear, location: 0.18),
+                        .init(color: .clear, location: 0.58),
+                        .init(color: Color.black.opacity(0.40), location: 0.84),
+                        .init(color: Color.black.opacity(0.58), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.26), location: 0.0),
+                        .init(color: .clear, location: 0.18),
+                        .init(color: .clear, location: 0.56),
+                        .init(color: Cinema.darkCanvas.opacity(0.72), location: 0.84),
+                        .init(color: Cinema.darkCanvas, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
 
             VStack(alignment: .leading, spacing: 0) {
-                // Editorial hero metadata & primary actions with locked slot heights
-                // so hovering across Continue Watching cards produces 0pt vertical/font jump.
-                VStack(alignment: .leading, spacing: 8) {
-                    Group {
-                        if let overline = stageOverline(for: active) {
-                            Text(overline)
-                                .font(.system(size: 11, weight: .medium))
-                                .tracking(active.type == "Episode" ? 0.4 : 2.0)
-                                .foregroundStyle(Color.white.opacity(0.62))
-                                .lineLimit(1)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(height: 16, alignment: .leading)
-
-                    Text(active.title)
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Cinema.text)
-                        .lineLimit(1)
-                        .frame(height: 42, alignment: .leading)
-                        .shadow(color: .black.opacity(0.42), radius: 12, y: 2)
-
-                    stageMetadataRow(for: active)
-                        .frame(height: 18, alignment: .leading)
-
-                    Group {
-                        if let overview = active.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
-                            Text(overview)
-                                .font(.system(size: 13))
-                                .lineSpacing(3)
-                                .foregroundStyle(Color.white.opacity(0.72))
-                                .lineLimit(2)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(maxWidth: 540, minHeight: 38, maxHeight: 38, alignment: .topLeading)
-
-                    HStack(spacing: 10) {
-                        Button { play(active) } label: {
-                            Label(primaryActionLabel(for: active), systemImage: "play.fill")
-                        }
-                        .buttonStyle(CinemaButtonStyle(primary: true))
-
-                        Button { show(active) } label: {
-                            Text(active.isSeries || active.type == "Episode" ? "详情与选集" : "详情")
-                        }
-                        .buttonStyle(CinemaButtonStyle())
-
-                        Button {
-                            Task { _ = await store.mark(active, favorite: !isFav) }
-                        } label: {
-                            Image(systemName: isFav ? "heart.fill" : "heart")
-                                .foregroundStyle(isFav ? Color.red.opacity(0.88) : Cinema.text)
-                        }
-                        .buttonStyle(CinemaButtonStyle(iconOnly: true))
-                        .help(isFav ? "取消收藏" : "收藏")
-                        .accessibilityLabel(isFav ? "取消收藏" : "收藏")
-                    }
-                    .padding(.top, 4)
-                }
-                .padding(.top, 76)
-                .padding(.horizontal, Cinema.sidePadding)
+                stageHeroContent(active: active)
+                    .padding(.top, 76)
+                    .padding(.horizontal, Cinema.sidePadding)
 
                 Spacer(minLength: 24)
 
-                // Docked 16:9 Continue Watching (or fallback highlights) filmstrip
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Text(isContinueWatchingMode ? "继续观看" : "精选放映")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.84))
-                        Spacer()
-                    }
-                    .padding(.horizontal, Cinema.sidePadding)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                StageFilmstripCard(
-                                    item: item,
-                                    client: store.client,
-                                    cacheServerAddress: store.cacheServerAddress,
-                                    isActive: index == activeIdx,
-                                    onActivate: {
-                                        if carousel.index != index {
-                                            carousel.index = index
-                                        }
-                                    },
-                                    show: { show(item) },
-                                    play: { play(item) },
-                                    mark: { favorite, watched in
-                                        Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
-                                    },
-                                    hideFromContinueWatching: isContinueWatchingMode ? {
-                                        store.hideFromContinueWatching(item)
-                                    } : nil
-                                )
-                                .frame(width: 224)
-                            }
-                        }
-                        .padding(.horizontal, Cinema.sidePadding)
-                        .padding(.vertical, 6)
-                        .hideHorizontalScrollBar(controller: stageShelfController)
-                    }
-                    .scrollIndicators(.hidden)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .shelfEdgeControls(
-                        controller: stageShelfController,
-                        buttonOffsetY: -11,
-                        buttonSize: 38,
-                        edgeInset: 14,
-                        fadeColor: Cinema.background.opacity(0.90)
-                    )
-                }
-                .padding(.bottom, 12)
+                continueWatchingRail(items: items, activeIdx: activeIdx)
+                    .padding(.bottom, 12)
             }
+            .environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 500)
         .clipped()
+        .overlay(alignment: .bottom) {
+            if isLightMode {
+                Rectangle()
+                    .fill(Cinema.cardBorder(0.10))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    func stageHeroContent(active: JellyfinItem) -> some View {
+        let isFav = active.userData?.isFavorite == true
+
+        // Editorial hero metadata & primary actions with locked slot heights
+        // so hovering across Continue Watching cards produces 0pt vertical/font jump.
+        return VStack(alignment: .leading, spacing: 8) {
+            Group {
+                if let overline = stageOverline(for: active) {
+                    Text(overline)
+                        .font(.system(size: 11, weight: .medium))
+                        .tracking(active.type == "Episode" ? 0.4 : 2.0)
+                        .foregroundStyle(Color.white.opacity(0.76))
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                        .lineLimit(1)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(height: 16, alignment: .leading)
+
+            Text(active.title)
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .frame(height: 42, alignment: .leading)
+                .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
+
+            stageMetadataRow(for: active)
+                .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                .frame(height: 18, alignment: .leading)
+
+            Group {
+                if let overview = active.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                    Text(overview)
+                        .font(.system(size: 13))
+                        .lineSpacing(3)
+                        .foregroundStyle(Color.white.opacity(0.86))
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                        .lineLimit(2)
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: 540, minHeight: 38, maxHeight: 38, alignment: .topLeading)
+
+            HStack(spacing: 10) {
+                Button { play(active) } label: {
+                    Label(primaryActionLabel(for: active), systemImage: "play.fill")
+                }
+                .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
+
+                Button { show(active) } label: {
+                    Text("详情")
+                }
+                .buttonStyle(CinemaButtonStyle(overArtwork: true))
+
+                Button {
+                    Task { _ = await store.mark(active, favorite: !isFav) }
+                } label: {
+                    Image(systemName: isFav ? "heart.fill" : "heart")
+                        .foregroundStyle(isFav ? Color.red.opacity(0.92) : Color.white)
+                }
+                .buttonStyle(CinemaButtonStyle(iconOnly: true, overArtwork: true))
+                .help(isFav ? "取消收藏" : "收藏")
+                .accessibilityLabel(isFav ? "取消收藏" : "收藏")
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    func continueWatchingRail(items: [JellyfinItem], activeIdx: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(isContinueWatchingMode ? "继续观看" : "精选放映")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.94))
+                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                Spacer()
+            }
+            .padding(.horizontal, Cinema.sidePadding)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        StageFilmstripCard(
+                            item: item,
+                            client: store.client,
+                            cacheServerAddress: store.cacheServerAddress,
+                            isActive: index == activeIdx,
+                            onActivate: {
+                                if carousel.index != index {
+                                    carousel.index = index
+                                }
+                            },
+                            show: { show(item) },
+                            play: { play(item) },
+                            mark: { favorite, watched in
+                                Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
+                            },
+                            hideFromContinueWatching: isContinueWatchingMode ? {
+                                store.hideFromContinueWatching(item)
+                            } : nil
+                        )
+                        .frame(width: 224)
+                    }
+                }
+                .padding(.horizontal, Cinema.sidePadding)
+                .padding(.vertical, 6)
+                .hideHorizontalScrollBar(controller: stageShelfController)
+            }
+            .scrollIndicators(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
+            .shelfEdgeControls(
+                controller: stageShelfController,
+                buttonOffsetY: -11,
+                buttonSize: 38,
+                edgeInset: 14,
+                fadeColor: isLightMode ? Color.black.opacity(0.32) : Cinema.darkCanvas.opacity(0.85)
+            )
+        }
+    }
+
+    func yearReviewFooterCard(action: @escaping () -> Void) -> some View {
+        let currentYear = Calendar.current.component(.year, from: Date())
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Cinema.ink(0.76))
+                    .frame(width: 34, height: 34)
+                    .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("年度回顾 · \(String(currentYear))")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Cinema.text)
+                    Text("按年份重温你点亮的海报墙，并导出高清长图或桌面壁纸")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Cinema.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 12)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Cinema.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .modifier(TonalPanel(radius: Cinema.radiusLG, color: Cinema.surface.opacity(0.78)))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel("打开年度观影回顾")
     }
 
     func stageOverline(for item: JellyfinItem) -> String? {
@@ -300,11 +392,11 @@ struct HomePage: View {
         return HStack(spacing: 7) {
             ForEach(Array(parts.enumerated()), id: \.offset) { idx, part in
                 if idx > 0 {
-                    Text("·").foregroundStyle(Color.white.opacity(0.32))
+                    Text("·").foregroundStyle(Cinema.ink(0.32))
                 }
                 Text(part)
                     .fontWeight(idx == 0 ? .medium : .regular)
-                    .foregroundStyle(idx == 0 ? Cinema.text : Color.white.opacity(0.75))
+                    .foregroundStyle(idx == 0 ? Cinema.text : Cinema.ink(0.75))
             }
         }
         .font(.system(size: 12))
@@ -333,7 +425,7 @@ struct HomePosterShelf: View {
     @StateObject var shelfController = HorizontalShelfController()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
                 Text(title)
                     .font(.system(size: 17, weight: .semibold))
@@ -362,7 +454,8 @@ struct HomePosterShelf: View {
                     }
                 }
                 .padding(.horizontal, Cinema.sidePadding)
-                .padding(.vertical, 10)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
                 .hideHorizontalScrollBar(controller: shelfController)
             }
             .scrollIndicators(.hidden)
@@ -382,6 +475,7 @@ struct StageFilmstripCard: View {
     let client: JellyfinClient?
     var cacheServerAddress: URL? = nil
     let isActive: Bool
+    var onLightCanvas: Bool = false
     let onActivate: () -> Void
     let show: () -> Void
     let play: () -> Void
@@ -393,6 +487,14 @@ struct StageFilmstripCard: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
+        let lightShadow = Cinema.cardShadow(isLight: true, hovered: hover.active || isActive)
+        let borderColor: Color = onLightCanvas
+            ? (isActive ? Cinema.ink(0.72) : Cinema.cardBorder(0.12))
+            : (isActive ? Color.white.opacity(0.75) : Cinema.specularHighlight)
+        let shadowColor: Color = onLightCanvas ? Color.black.opacity(lightShadow.opacity) : .black.opacity(isActive ? 0.55 : 0.35)
+        let shadowRadius: CGFloat = onLightCanvas ? lightShadow.radius : (isActive ? 18 : 10)
+        let shadowY: CGFloat = onLightCanvas ? lightShadow.y : 8
+
         VStack(alignment: .leading, spacing: 7) {
             Button(action: show) {
                 MediaArtwork(item: item, client: client, cacheServerAddress: cacheServerAddress, wide: true)
@@ -409,10 +511,10 @@ struct StageFilmstripCard: View {
                             .overlay(alignment: .bottom) {
                                 GeometryReader { geo in
                                     Capsule()
-                                        .fill(Cinema.progressTrack)
+                                        .fill(Color.white.opacity(0.28))
                                         .overlay(alignment: .leading) {
                                             Capsule()
-                                                .fill(Cinema.progressPlayed)
+                                                .fill(Color.white.opacity(0.95))
                                                 .frame(width: geo.size.width * item.progress)
                                         }
                                 }
@@ -426,14 +528,11 @@ struct StageFilmstripCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius))
                     .overlay {
                         RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                            .strokeBorder(
-                                isActive ? Color.white.opacity(0.75) : Cinema.specularHighlight,
-                                lineWidth: isActive ? 1.5 : 1
-                            )
+                            .strokeBorder(borderColor, lineWidth: isActive ? 1.5 : 1)
                             .allowsHitTesting(false)
                     }
-                    .opacity(isActive || hover.active ? 1.0 : 0.80)
-                    .shadow(color: .black.opacity(isActive ? 0.55 : 0.35), radius: isActive ? 18 : 10, y: 8)
+                    .opacity(onLightCanvas ? 1.0 : (isActive || hover.active ? 1.0 : 0.88))
+                    .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
@@ -449,7 +548,7 @@ struct StageFilmstripCard: View {
                         Button(action: play) {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Cinema.background)
+                                .foregroundStyle(Cinema.darkCanvas)
                                 .offset(x: 1)
                                 .frame(width: 36, height: 36)
                                 .background(Color.white.opacity(0.95), in: Circle())
@@ -475,17 +574,18 @@ struct StageFilmstripCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(item.title)
                     .font(.system(size: 13, weight: isActive ? .semibold : .medium))
-                    .foregroundStyle(isActive ? Cinema.text : Color.white.opacity(0.75))
+                    .foregroundStyle(onLightCanvas ? Cinema.text : (isActive ? Color.white : Color.white.opacity(0.84)))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let badge = StageTimeFormatter.shortSubtitle(for: item) {
                     Text(badge)
                         .font(.system(size: 11))
                         .monospacedDigit()
-                        .foregroundStyle(Cinema.muted)
+                        .foregroundStyle(onLightCanvas ? Cinema.secondary : Color.white.opacity(0.68))
                         .lineLimit(1)
                 }
             }
+            .shadow(color: onLightCanvas ? .clear : .black.opacity(0.55), radius: 5, y: 1)
             .padding(.horizontal, 2)
         }
         .offset(y: reduceMotion || !hover.active ? 0 : -3)

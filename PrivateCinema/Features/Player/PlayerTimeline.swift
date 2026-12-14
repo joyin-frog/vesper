@@ -13,11 +13,16 @@ struct PlayerTimeline: View {
         let playedFraction = safeDuration > 0 ? min(max(displayPosition / safeDuration, 0), 1) : 0
         let remaining = max(safeDuration - displayPosition, 0)
 
-        return VStack(spacing: 4) {
+        return HStack(alignment: .center, spacing: 12) {
+            Text(time(displayPosition))
+                .foregroundStyle(Color.white.opacity(0.68))
+                .fixedSize()
+
             ObsidianProgressBar(
                 playedFraction: playedFraction,
                 bufferedFraction: player.bufferedProgress,
                 duration: safeDuration,
+                trickplay: player.trickplay,
                 isSeeking: overlay.seeking,
                 reduceMotion: reduceMotion,
                 formatTime: time,
@@ -48,36 +53,40 @@ struct PlayerTimeline: View {
                 }
             )
 
-            HStack {
-                Text(time(displayPosition))
-                    .foregroundStyle(Color.white.opacity(0.76))
-                Spacer(minLength: 8)
-                Button {
-                    overlay.toggleTimeDisplayMode()
-                    overlay.reveal()
-                } label: {
-                    if safeDuration > 0 {
-                        Text(overlay.showRemainingTime ? "-\(time(remaining))" : time(safeDuration))
-                            .foregroundStyle(Color.white.opacity(0.60))
-                    } else {
-                        Text("0:00")
-                            .foregroundStyle(Color.white.opacity(0.46))
-                    }
+            Button {
+                overlay.toggleTimeDisplayMode()
+                overlay.reveal()
+            } label: {
+                if safeDuration > 0 {
+                    Text(overlay.showRemainingTime ? Self.formatRemaining(remaining) : Self.formatTime(safeDuration))
+                        .foregroundStyle(Color.white.opacity(0.52))
+                } else {
+                    Text("0:00")
+                        .foregroundStyle(Color.white.opacity(0.42))
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .help(overlay.showRemainingTime ? "点击切换为总片长" : "点击切换为剩余时间")
             }
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
-            .monospacedDigit()
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .fixedSize()
+            .help(overlay.showRemainingTime ? "点击切换为总片长" : "点击切换为剩余时间")
         }
+        .font(.system(size: 11, weight: .medium))
+        .monospacedDigit()
     }
 
     func time(_ seconds: Double) -> String {
+        Self.formatTime(seconds)
+    }
+
+    static func formatTime(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
         let whole = Int(seconds)
         if whole >= 3600 { return String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60) }
         return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+
+    static func formatRemaining(_ seconds: Double) -> String {
+        "−\(formatTime(seconds))"
     }
 }
 

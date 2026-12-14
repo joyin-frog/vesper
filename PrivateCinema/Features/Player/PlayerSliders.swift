@@ -8,6 +8,7 @@ struct ObsidianProgressBar: View {
     let bufferedFraction: Double
     let duration: Double
     var chapters: [PlaybackLogic.Chapter] = []
+    var trickplay: TrickplayLoader? = nil
     let isSeeking: Bool
     let reduceMotion: Bool
     let formatTime: (Double) -> String
@@ -20,15 +21,22 @@ struct ObsidianProgressBar: View {
 
     var expanded: Bool { hovered.wrappedValue || isSeeking }
 
+    static func clampedTooltipCenterX(fraction: Double, barWidth: CGFloat, halfTooltipWidth: CGFloat) -> CGFloat {
+        guard barWidth.isFinite, barWidth > 0 else { return 0 }
+        let clampedFraction = fraction.isFinite ? min(max(fraction, 0), 1) : 0
+        let safeHalf = min(max(halfTooltipWidth, 0), barWidth * 0.5)
+        return min(max(barWidth * clampedFraction, safeHalf), barWidth - safeHalf)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
             let clampedPlayed = min(max(playedFraction, 0), 1)
             let clampedBuffered = min(max(max(bufferedFraction, clampedPlayed), 0), 1)
-            let barHeight: CGFloat = expanded ? 8 : 5
+            let barHeight: CGFloat = expanded ? 6 : 4
             let playedWidth = width * clampedPlayed
             let bufferedWidth = width * clampedBuffered
-            let thumbDiameter: CGFloat = isSeeking ? 14 : 12
+            let thumbDiameter: CGFloat = isSeeking ? 12 : 10
             let thumbX = min(max(playedWidth, thumbDiameter / 2), width - thumbDiameter / 2)
             let previewFraction = isSeeking ? clampedPlayed : hoverFraction.wrappedValue
 
@@ -61,32 +69,78 @@ struct ObsidianProgressBar: View {
                         .position(x: thumbX, y: geometry.size.height / 2)
                 }
 
-                // Floating live time tooltip while hovering or dragging
+                // Floating live time tooltip (with Trickplay frame preview when available)
                 if let previewFraction, duration > 0 {
                     let hoverTime = previewFraction * duration
                     let tooltipText = formatTime(hoverTime)
-                    let visualUnits = tooltipText.unicodeScalars.reduce(CGFloat(0)) { acc, scalar in
-                        acc + (scalar.isASCII ? 6.5 : 11.0)
-                    }
-                    let estimatedHalfWidth = min(max((visualUnits + 18) * 0.5, 28), max(width * 0.5 - 4, 28))
-                    let tooltipX = min(max(width * previewFraction, estimatedHalfWidth), width - estimatedHalfWidth)
-                    Text(tooltipText)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(Cinema.popover, in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                                .allowsHitTesting(false)
+                    if let previewImage = trickplay?.currentImage, let spec = trickplay?.spec {
+                        let previewWidth: CGFloat = 160
+                        let rawHeight = previewWidth / max(spec.aspectRatio, 0.5)
+                        let previewHeight = min(max(rawHeight, 68), 108)
+                        let clampedX = Self.clampedTooltipCenterX(
+                            fraction: previewFraction,
+                            barWidth: width,
+                            halfTooltipWidth: previewWidth * 0.5
                         )
-                        .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
-                        .position(x: tooltipX, y: -14)
+                        ZStack(alignment: .bottom) {
+                            Image(nsImage: previewImage)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: previewWidth, height: previewHeight)
+                                .clipped()
+
+                            LinearGradient(
+                                colors: [.clear, Color.black.opacity(0.74)],
+                                startPoint: .center,
+                                endPoint: .bottom
+                            )
+
+                            Text(tooltipText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(ObsidianPlayer.textPrimary)
+                                .padding(.bottom, 5)
+                        }
+                        .frame(width: previewWidth, height: previewHeight)
+                        .background(Cinema.popover)
+                        .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: Cinema.borderWidth)
+                                .allowsHitTesting(false)
+                        }
+                        .shadow(color: .black.opacity(0.68), radius: 14, y: 6)
+                        .position(x: clampedX, y: -(previewHeight / 2) - 10)
                         .allowsHitTesting(false)
+                    } else {
+                        let visualUnits = tooltipText.unicodeScalars.reduce(CGFloat(0)) { acc, scalar in
+                            acc + (scalar.isASCII ? 6.5 : 11.0)
+                        }
+                        let estimatedHalfWidth = min(max((visualUnits + 18) * 0.5, 28), max(width * 0.5 - 4, 28))
+                        let tooltipX = Self.clampedTooltipCenterX(
+                            fraction: previewFraction,
+                            barWidth: width,
+                            halfTooltipWidth: estimatedHalfWidth
+                        )
+                        Text(tooltipText)
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                            .foregroundStyle(ObsidianPlayer.textPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(ObsidianPlayer.popoverFill, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            )
+                            .shadow(color: .black.opacity(0.55), radius: 8, y: 3)
+                            .position(x: tooltipX, y: -14)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -95,10 +149,17 @@ struct ObsidianProgressBar: View {
                 switch phase {
                 case .active(let location):
                     hovered.wrappedValue = true
-                    hoverFraction.wrappedValue = min(max(location.x / width, 0), 1)
+                    let fraction = min(max(location.x / width, 0), 1)
+                    hoverFraction.wrappedValue = fraction
+                    if duration > 0 {
+                        trickplay?.requestPreview(at: fraction * duration)
+                    }
                 case .ended:
                     hovered.wrappedValue = false
                     hoverFraction.wrappedValue = nil
+                    if !isSeeking {
+                        trickplay?.clearActivePreview()
+                    }
                 }
             }
             .gesture(
@@ -106,10 +167,16 @@ struct ObsidianProgressBar: View {
                     .onChanged { value in
                         let fraction = min(max(value.location.x / width, 0), 1)
                         hoverFraction.wrappedValue = fraction
+                        if duration > 0 {
+                            trickplay?.requestPreview(at: fraction * duration)
+                        }
                         onScrubChanged(fraction)
                     }
                     .onEnded { value in
                         let fraction = min(max(value.location.x / width, 0), 1)
+                        if !hovered.wrappedValue {
+                            trickplay?.clearActivePreview()
+                        }
                         onScrubEnded(fraction)
                     }
             )
@@ -222,14 +289,60 @@ struct ObsidianCircleButtonStyle: ButtonStyle {
     var active = false
 
     func makeBody(configuration: Configuration) -> some View {
+        ObsidianCircleButtonBody(
+            configuration: configuration,
+            active: active
+        )
+    }
+}
+
+private struct ObsidianCircleButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let active: Bool
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
         configuration.label
             .background(
                 active
-                    ? Color.white.opacity(configuration.isPressed ? 0.80 : 1)
-                    : Color.white.opacity(configuration.isPressed ? 0.20 : 0.08),
+                    ? Color.white.opacity(configuration.isPressed ? 0.82 : 0.96)
+                    : Color.white.opacity(configuration.isPressed ? 0.22 : (hover.active ? 0.13 : 0.0)),
                 in: Circle()
             )
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
+            .onHover { hover.active = $0 }
+    }
+}
+
+struct ObsidianCapsuleGhostButtonStyle: ButtonStyle {
+    var active = false
+    var highlighted = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ObsidianCapsuleGhostButtonBody(
+            configuration: configuration,
+            active: active,
+            highlighted: highlighted
+        )
+    }
+}
+
+private struct ObsidianCapsuleGhostButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let active: Bool
+    let highlighted: Bool
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        configuration.label
+            .background(
+                active
+                    ? Color.white.opacity(configuration.isPressed ? 0.82 : 0.96)
+                    : Color.white.opacity(configuration.isPressed ? 0.22 : (hover.active ? 0.13 : (highlighted ? 0.10 : 0.0))),
+                in: Capsule()
+            )
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .onHover { hover.active = $0 }
     }
 }
 

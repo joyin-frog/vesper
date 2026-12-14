@@ -4,12 +4,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var trafficLightLeading: CGFloat = 22
     var trafficLightCenterY: CGFloat = 26
     var syncTrigger: Bool = false
+    var hideTrafficLights: Bool = false
+    var appearanceMode: AppearanceMode = .dark
 
     func makeNSView(context: Context) -> WindowChromeHostView {
         let view = WindowChromeHostView()
         view.trafficLightLeading = trafficLightLeading
         view.trafficLightCenterY = trafficLightCenterY
         view.isPlayerActive = syncTrigger
+        view.hideTrafficLights = hideTrafficLights
+        view.appearanceMode = appearanceMode
         return view
     }
 
@@ -17,9 +21,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         nsView.trafficLightLeading = trafficLightLeading
         nsView.trafficLightCenterY = trafficLightCenterY
         nsView.isPlayerActive = syncTrigger
+        nsView.hideTrafficLights = hideTrafficLights
+        nsView.appearanceMode = appearanceMode
         nsView.applyWindowChrome()
         DispatchQueue.main.async { [weak nsView] in
             nsView?.positionTrafficLights()
+            nsView?.updateTrafficLightsVisibility()
         }
     }
 }
@@ -28,6 +35,9 @@ final class WindowChromeHostView: NSView {
     var trafficLightLeading: CGFloat = 22
     var trafficLightCenterY: CGFloat = 26
     var isPlayerActive: Bool = false
+    var hideTrafficLights: Bool = false
+    var appearanceMode: AppearanceMode = .dark
+    private var lastHiddenState: Bool?
     private var configuredWindowID: ObjectIdentifier?
     private var unifiedToolbar: NSToolbar?
     private weak var observedContainer: NSView?
@@ -108,9 +118,14 @@ final class WindowChromeHostView: NSView {
     private func updateWindowBackground(on window: NSWindow) {
         let isFS = window.styleMask.contains(.fullScreen)
         if isFS || isPlayerActive {
+            window.appearance = NSAppearance(named: .darkAqua)
             window.backgroundColor = .black
         } else {
-            window.backgroundColor = NSColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1)
+            window.appearance = appearanceMode.nsAppearance
+            window.backgroundColor = Cinema.adaptiveNSColor(
+                dark: NSColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1),
+                light: NSColor(red: 245/255, green: 246/255, blue: 248/255, alpha: 1)
+            )
         }
     }
 
@@ -132,6 +147,39 @@ final class WindowChromeHostView: NSView {
         updateWindowBackground(on: window)
         observeTitlebarContainerIfNeeded(in: window)
         positionTrafficLights()
+        updateTrafficLightsVisibility()
+    }
+
+    static func shouldHideTrafficLights(isPlayerActive: Bool, hideTrafficLights: Bool, isFullScreen: Bool) -> Bool {
+        !isFullScreen && isPlayerActive && hideTrafficLights
+    }
+
+    func updateTrafficLightsVisibility() {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        let shouldHide = Self.shouldHideTrafficLights(
+            isPlayerActive: isPlayerActive,
+            hideTrafficLights: hideTrafficLights,
+            isFullScreen: false
+        )
+        guard lastHiddenState != shouldHide else { return }
+        lastHiddenState = shouldHide
+        let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        let buttons = types.compactMap { window.standardWindowButton($0) }
+        let targetAlpha: CGFloat = shouldHide ? 0 : 1
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            for button in buttons {
+                button.alphaValue = targetAlpha
+                button.isEnabled = !shouldHide
+            }
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                for button in buttons {
+                    button.animator().alphaValue = targetAlpha
+                    button.isEnabled = !shouldHide
+                }
+            }
+        }
     }
 
     private func observeTitlebarContainerIfNeeded(in window: NSWindow) {

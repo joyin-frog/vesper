@@ -41,12 +41,35 @@ else:
     if not re.search(r"kind = exactVersion;\s*version = " + re.escape(state["version"]) + r";", project):
         errors.append("project.pbxproj and Package.resolved: exact versions disagree")
 
+light_adaptive_files = {
+    "PrivateCinema/Features/Browse/BrowseActions.swift",
+    "PrivateCinema/Features/Browse/CatalogFilterBar.swift",
+    "PrivateCinema/Features/Browse/CatalogPage.swift",
+    "PrivateCinema/Features/Browse/CommandSearchOverlay.swift",
+    "PrivateCinema/Features/Browse/PersonPage.swift",
+    "PrivateCinema/Features/Browse/YearReviewPage.swift",
+}
+
 for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
-    rel = path.relative_to(root)
+    rel = str(path.relative_to(root))
     lines = path.read_text().splitlines()
+    is_light_adaptive = rel in light_adaptive_files or rel.startswith("PrivateCinema/Features/Settings/")
     for i, line in enumerate(lines):
         if re.search(r"\b(?:Color|NSColor)\s*\(\s*red:", line):
             errors.append(f"{rel}:{i + 1}: hardcoded RGB color; use Cinema.* token from VesperDesign.swift")
+        if ".preferredColorScheme(.dark)" in line:
+            errors.append(f"{rel}:{i + 1}: .preferredColorScheme(.dark) leaks dark popover in Light Mode; use adaptive Cinema tokens")
+        if is_light_adaptive and "cinema-dark-surface" not in line:
+            if re.search(r"(?:Color\.white|\.white)\.opacity\(", line):
+                errors.append(f"{rel}:{i + 1}: hardcoded white opacity in light-adaptive view; use Cinema.ink/cardBorder/secondary")
+        if re.search(r"@State\b", line):
+            errors.append(f"{rel}:{i + 1}: @State macro is forbidden by DESIGN.md; use @StateObject or State<T>(wrappedValue:)")
+        if re.search(r"\bsize:\s*\d+\.5\b", line):
+            errors.append(f"{rel}:{i + 1}: half-pixel font size (.5pt) is forbidden by DESIGN.md; use integer type scale")
+        if rel == "PrivateCinema/Features/Player/PlayerPopovers.swift" and ".frame(maxHeight:" in line:
+            window = "\n".join(lines[max(0, i - 14):i + 1])
+            if "ScrollView" in window and "episodesPopoverContent" not in window and "episodePopoverRow" not in window:
+                errors.append(f"{rel}:{i + 1}: avoid fixed-ceiling ScrollView.frame(maxHeight:) for short track lists; use adaptiveTrackList")
         if ".buttonStyle(.plain)" in line:
             window = "\n".join(lines[max(0, i - 2):min(len(lines), i + 7)])
             if ".focusEffectDisabled()" not in window:

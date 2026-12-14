@@ -17,7 +17,7 @@ struct CommandSearchOverlay: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(Cinema.ink(0.75))
 
                     TextField("搜索片名、拼音首字母、导演或类型…", text: $model.query)
                         .textFieldStyle(.plain)
@@ -41,10 +41,10 @@ struct CommandSearchOverlay: View {
                     } label: {
                         Text("ESC")
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.62))
+                            .foregroundStyle(Cinema.secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .background(Cinema.tonalFill, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -53,10 +53,10 @@ struct CommandSearchOverlay: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(Color.white.opacity(0.025))
+                .background(Cinema.ink(0.025))
 
                 Rectangle()
-                    .fill(Color.white.opacity(0.06))
+                    .fill(Cinema.sidebarDivider)
                     .frame(height: 1)
 
                 ScrollViewReader { proxy in
@@ -77,13 +77,13 @@ struct CommandSearchOverlay: View {
                                 if model.loading && !trimmed.isEmpty {
                                     Text("正在搜索「\(trimmed)」…")
                                         .font(.system(size: 12))
-                                        .foregroundStyle(Color.white.opacity(0.48))
+                                        .foregroundStyle(Cinema.secondary)
                                         .frame(maxWidth: .infinity, alignment: .center)
                                         .padding(.vertical, 28)
                                 } else {
                                     Text(trimmed.isEmpty ? "输入关键词或拼音首字母查找影片、剧集" : "未找到匹配「\(trimmed)」的内容")
                                         .font(.system(size: 12))
-                                        .foregroundStyle(Color.white.opacity(0.45))
+                                        .foregroundStyle(Cinema.muted)
                                         .frame(maxWidth: .infinity, alignment: .center)
                                         .padding(.vertical, 28)
                                 }
@@ -114,7 +114,7 @@ struct CommandSearchOverlay: View {
                 RoundedRectangle(cornerRadius: Cinema.radiusOverlay, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [.white.opacity(0.14), .white.opacity(0.04), .clear],
+                            colors: [Cinema.cardBorder(0.14), Cinema.cardBorder(0.04), .clear],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
@@ -153,7 +153,7 @@ struct CommandSearchOverlay: View {
             HStack {
                 Text("最近搜索")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.45))
+                    .foregroundStyle(Cinema.muted)
                 Spacer()
                 Button("清空") {
                     store.clearSearchHistory()
@@ -161,7 +161,7 @@ struct CommandSearchOverlay: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.45))
+                .foregroundStyle(Cinema.muted)
             }
             .padding(.horizontal, 8)
 
@@ -174,7 +174,7 @@ struct CommandSearchOverlay: View {
                             } label: {
                                 Text(entry)
                                     .font(.system(size: 11))
-                                    .foregroundStyle(Color.white.opacity(0.84))
+                                    .foregroundStyle(Cinema.ink(0.84))
                                     .lineLimit(1)
                             }
                             .buttonStyle(.plain)
@@ -185,7 +185,7 @@ struct CommandSearchOverlay: View {
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(Color.white.opacity(0.42))
+                                    .foregroundStyle(Cinema.muted)
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -193,7 +193,7 @@ struct CommandSearchOverlay: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.07), in: Capsule())
+                        .background(Cinema.tonalFill, in: Capsule())
                     }
                 }
                 .padding(.horizontal, 8)
@@ -232,14 +232,14 @@ struct CommandSearchOverlay: View {
                         if let original = item.originalTitle, !original.isEmpty, original != item.title {
                             Text(original)
                                 .font(.system(size: 11))
-                                .foregroundStyle(Color.white.opacity(0.42))
+                                .foregroundStyle(Cinema.muted)
                                 .lineLimit(1)
                         }
                     }
 
                     Text(metaLine(for: item))
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(Cinema.secondary)
                         .lineLimit(1)
                 }
 
@@ -247,7 +247,7 @@ struct CommandSearchOverlay: View {
 
                 Text(typeLabel(for: item))
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.45))
+                    .foregroundStyle(Cinema.muted)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -307,9 +307,7 @@ struct CommandSearchOverlay: View {
             let page = try await client.items(search: trimmed, limit: 15)
             guard !Task.isCancelled, model.requestID == token else { return }
             let previousSelectedID = model.selectedItem?.id
-            var seen = Set(page.items.map(\.id))
-            let merged = page.items + localMatches.filter { seen.insert($0.id).inserted }
-            let finalResults = Array(merged.prefix(15))
+            let finalResults = LocalSearch.merge(local: localMatches, remote: page.items, limit: 15)
             model.results = finalResults
             if let previousSelectedID,
                let preserved = finalResults.firstIndex(where: { $0.id == previousSelectedID }) {

@@ -9,12 +9,12 @@ struct OpenSubtitlesSettings: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("开启在线字幕搜索")
+                    Text("OpenSubtitles 在线字幕搜索")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Cinema.text)
-                    Text("开启并配置 API Key 后，播放栏字幕弹窗中将出现「在线搜索字幕…」入口")
+                    Text("开启并填写 OpenSubtitles.com 免费 API Key 后，播放栏字幕弹窗将显示「在线搜索字幕…」入口")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .foregroundStyle(Cinema.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 10)
@@ -24,7 +24,7 @@ struct OpenSubtitlesSettings: View {
 
             if store.onlineSubtitleSearchEnabled {
                 Rectangle()
-                    .fill(Color.white.opacity(0.06))
+                    .fill(Cinema.cardBorder(0.06))
                     .frame(height: 1)
                     .padding(.horizontal, 14)
 
@@ -42,14 +42,14 @@ struct OpenSubtitlesSettings: View {
                                 Spacer(minLength: 4)
                                 Text("钥匙串")
                                     .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.45))
+                                    .foregroundStyle(Cinema.secondary)
                             }
                             .padding(.horizontal, 12)
                             .frame(height: 32)
                             .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
                             .overlay {
                                 RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.08), lineWidth: Cinema.hairlineWidth)
+                                    .strokeBorder(Cinema.cardBorder(0.08), lineWidth: Cinema.hairlineWidth)
                                     .allowsHitTesting(false)
                             }
 
@@ -61,9 +61,9 @@ struct OpenSubtitlesSettings: View {
                             } label: {
                                 Image(systemName: "minus")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Color.white.opacity(0.82))
+                                    .foregroundStyle(Cinema.ink(0.82))
                                     .frame(width: 30, height: 30)
-                                    .background(Color.white.opacity(0.08), in: Circle())
+                                    .background(Cinema.ink(0.08), in: Circle())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -82,7 +82,7 @@ struct OpenSubtitlesSettings: View {
                                 .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                                        .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                                         .allowsHitTesting(false)
                                 }
                                 .accessibilityLabel("OpenSubtitles API Key")
@@ -103,9 +103,9 @@ struct OpenSubtitlesSettings: View {
                             } label: {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(Cinema.background)
+                                    .foregroundStyle(Cinema.primaryText)
                                     .frame(width: 30, height: 30)
-                                    .background(Color.white, in: Circle())
+                                    .background(Cinema.primaryFill, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -119,9 +119,9 @@ struct OpenSubtitlesSettings: View {
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.white.opacity(0.75))
+                                    .foregroundStyle(Cinema.ink(0.75))
                                     .frame(width: 30, height: 30)
-                                    .background(Color.white.opacity(0.08), in: Circle())
+                                    .background(Cinema.ink(0.08), in: Circle())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -130,19 +130,25 @@ struct OpenSubtitlesSettings: View {
                         }
                     } else {
                         HStack(spacing: 10) {
-                            Text("尚未配置 OpenSubtitles API Key（凭证仅保存在系统钥匙串）")
+                            Text("尚未配置 OpenSubtitles.com API Key（凭证仅保存在系统钥匙串）")
                                 .font(.system(size: 11))
-                                .foregroundStyle(Color.white.opacity(0.50))
+                                .foregroundStyle(Cinema.secondary)
                                 .lineLimit(1)
                             Spacer(minLength: 8)
+                            if let portalURL = URL(string: "https://www.opensubtitles.com/consumers") {
+                                Link("申请 Key ↗", destination: portalURL)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Cinema.secondary)
+                                    .help("打开 OpenSubtitles.com API Key 申请页面")
+                            }
                             Button {
                                 form.beginAdding()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Cinema.background)
+                                    .foregroundStyle(Cinema.primaryText)
                                     .frame(width: 30, height: 30)
-                                    .background(Color.white, in: Circle())
+                                    .background(Cinema.primaryFill, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
@@ -171,10 +177,10 @@ struct OpenSubtitlesSettings: View {
                 }
             }
         }
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
+        .background(Cinema.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+                .strokeBorder(Cinema.cardBorder(0.08), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .onDisappear { form.clearInput() }
@@ -191,13 +197,14 @@ struct OpenSubtitlesSettings: View {
             }
         } label: {
             Capsule()
-                .fill(store.onlineSubtitleSearchEnabled ? Color.white : Color.white.opacity(0.16))
+                .fill(store.onlineSubtitleSearchEnabled ? Cinema.primaryFill : Cinema.ink(0.16))
                 .frame(width: 36, height: 20)
                 .overlay(alignment: store.onlineSubtitleSearchEnabled ? .trailing : .leading) {
                     Circle()
-                        .fill(store.onlineSubtitleSearchEnabled ? Cinema.background : Color.white)
+                        .fill(store.onlineSubtitleSearchEnabled ? Cinema.primaryText : Color.white)
                         .frame(width: 16, height: 16)
                         .padding(2)
+                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
                 }
         }
         .buttonStyle(.plain)
