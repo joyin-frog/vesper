@@ -94,9 +94,9 @@ struct CatalogPage: View {
                 .background(alignment: .top) {
                     BrowseScrollOffsetReader(coordinateSpaceName: "catalogScroll")
                 }
+                .overlayVerticalScrollBar()
             }
             .coordinateSpace(name: "catalogScroll")
-            .scrollIndicators(.hidden)
             .scrollPosition(id: $model.scrollID)
 
             // Floating bottom batch-action pill (only visible in multi-select mode)

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct VesperConfiguration: Codable, Equatable {
     static let currentVersion = 1
     static let supportedSubtitleFonts: Set<String> = [
-        "PingFang SC", "PingFang TC", "Songti SC", "Heiti SC"
+        "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Songti SC", "Heiti SC", "Kaiti SC"
     ]
     let version: Int
     let policy: PlaybackPolicy
@@ -16,10 +16,13 @@ struct VesperConfiguration: Codable, Equatable {
     let playbackBufferMB: Int
     let skipIntroEnabled: Bool
     let hdrPassthrough: Bool
+    let dolbyVisionMode: ColorPipeline.DolbyVisionMode
     let subtitleScale: Double
     let subtitlePosition: Double
     let subtitleFont: String
     let preserveSubtitleStyle: Bool
+    let subtitleStylePreset: SubtitleStylePreset
+    let subtitleHDRComfort: Bool
     let appearanceMode: AppearanceMode
     let useVibrancy: Bool
     let backgroundCacheEnabled: Bool
@@ -35,10 +38,13 @@ struct VesperConfiguration: Codable, Equatable {
         playbackBufferMB: Int = 512,
         skipIntroEnabled: Bool = true,
         hdrPassthrough: Bool = true,
+        dolbyVisionMode: ColorPipeline.DolbyVisionMode = .auto,
         subtitleScale: Double = 1.0,
         subtitlePosition: Double = 100,
         subtitleFont: String = "PingFang SC",
         preserveSubtitleStyle: Bool = true,
+        subtitleStylePreset: SubtitleStylePreset = .cinema,
+        subtitleHDRComfort: Bool = true,
         appearanceMode: AppearanceMode = .dark,
         useVibrancy: Bool = true,
         backgroundCacheEnabled: Bool = true,
@@ -53,10 +59,13 @@ struct VesperConfiguration: Codable, Equatable {
         self.playbackBufferMB = PlaybackSession.normalizeBufferMB(playbackBufferMB)
         self.skipIntroEnabled = skipIntroEnabled
         self.hdrPassthrough = hdrPassthrough
+        self.dolbyVisionMode = dolbyVisionMode
         self.subtitleScale = min(max(subtitleScale, 0.6), 1.8)
         self.subtitlePosition = subtitlePosition.isFinite ? min(max(subtitlePosition, 50), 100) : 100
         self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
         self.preserveSubtitleStyle = preserveSubtitleStyle
+        self.subtitleStylePreset = subtitleStylePreset
+        self.subtitleHDRComfort = subtitleHDRComfort
         self.appearanceMode = appearanceMode
         self.useVibrancy = useVibrancy
         self.backgroundCacheEnabled = backgroundCacheEnabled
@@ -75,6 +84,7 @@ struct VesperConfiguration: Codable, Equatable {
         playbackBufferMB = PlaybackSession.normalizeBufferMB(decodedBuffer)
         skipIntroEnabled = try container.decodeIfPresent(Bool.self, forKey: .skipIntroEnabled) ?? true
         hdrPassthrough = try container.decodeIfPresent(Bool.self, forKey: .hdrPassthrough) ?? true
+        dolbyVisionMode = try container.decodeIfPresent(ColorPipeline.DolbyVisionMode.self, forKey: .dolbyVisionMode) ?? .auto
         let decodedScale = try container.decodeIfPresent(Double.self, forKey: .subtitleScale) ?? 1.0
         subtitleScale = decodedScale.isFinite ? min(max(decodedScale, 0.6), 1.8) : 1.0
         let decodedPosition = try container.decodeIfPresent(Double.self, forKey: .subtitlePosition) ?? 100
@@ -82,6 +92,8 @@ struct VesperConfiguration: Codable, Equatable {
         let decodedFont = try container.decodeIfPresent(String.self, forKey: .subtitleFont) ?? "PingFang SC"
         subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
         preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
+        subtitleStylePreset = try container.decodeIfPresent(SubtitleStylePreset.self, forKey: .subtitleStylePreset) ?? .cinema
+        subtitleHDRComfort = try container.decodeIfPresent(Bool.self, forKey: .subtitleHDRComfort) ?? true
         appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .dark
         useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? true
         backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true

@@ -57,6 +57,74 @@ struct CinemaButtonStyle: ButtonStyle {
     }
 }
 
+/// Progress-filled "liquid tank" capsule CTA for DetailPage's Continue Watching action.
+/// Renders watched progress as a luminous white fill with inverted dark ink over a smoked
+/// frosted-glass unwatched capsule with crisp white ink, preserving WCAG AAA legibility
+/// even when the progress boundary bisects a glyph.
+struct CinemaResumeButtonStyle: ButtonStyle {
+    var progress: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func normalizedFillFraction(for progress: Double) -> Double {
+        guard progress.isFinite, progress > 0 else { return 0 }
+        return min(max(progress, 0.04), 0.98)
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill = Self.normalizedFillFraction(for: progress)
+        let pressed = configuration.isPressed
+        let content = configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 18)
+            .frame(minWidth: 168, minHeight: 34)
+
+        ZStack {
+            // Unwatched layer: smoked dark frosted glass + crisp white ink
+            content
+                .foregroundStyle(Color.white.opacity(pressed ? 0.84 : 0.96))
+                .background {
+                    Capsule()
+                        .fill(Color.black.opacity(0.46))
+                        .overlay(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().fill(Color.white.opacity(pressed ? 0.16 : 0.10)))
+                }
+
+            // Watched layer: luminous white liquid fill + inverted obsidian ink
+            if fill > 0 {
+                content
+                    .foregroundStyle(Cinema.darkCanvas)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(pressed ? 0.82 : 0.98))
+                    )
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .frame(width: max(geo.size.width * fill, 0))
+                        }
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: Cinema.borderWidth
+                )
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: fill)
+        .focusEffectDisabled()
+    }
+}
+
 struct TonalPanel: ViewModifier {
     var radius: CGFloat
     var color: Color
@@ -173,6 +241,44 @@ struct MediaArtwork: View {
                 .font(.system(size: wide ? 43 : 28, weight: .light))
                 .foregroundStyle(Cinema.muted)
         }
+    }
+}
+
+/// Edge-to-edge luminous bottom hairline progress bar for Continue Watching & Poster cards.
+/// Sits above hover scrims so pure white playback progress never dims into muddy grey on hover.
+struct CardEdgeProgressBar: View {
+    let progress: Double
+    var cornerRadius: CGFloat = Cinema.cardRadius
+    var barHeight: CGFloat = 2
+    var scrimHeight: CGFloat = 24
+
+    var body: some View {
+        let clamped = progress.isFinite ? min(max(progress, 0), 1) : 0
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(
+                    colors: [.clear, Color.black.opacity(0.18), Color.black.opacity(0.62)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: scrimHeight)
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.14))
+                        Rectangle()
+                            .fill(Color.white)
+                            .frame(width: max(geo.size.width * clamped, clamped > 0 ? barHeight : 0))
+                            .shadow(color: Color.white.opacity(0.55), radius: 4, y: 0)
+                    }
+                }
+                .frame(height: barHeight)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .allowsHitTesting(false)
     }
 }
 

@@ -136,9 +136,9 @@ struct PersonPage: View {
             .background(alignment: .top) {
                 BrowseScrollOffsetReader(coordinateSpaceName: "personScroll")
             }
+            .overlayVerticalScrollBar()
         }
         .coordinateSpace(name: "personScroll")
-        .scrollIndicators(.hidden)
         .task(id: person.id) { await load(forceRefresh: false) }
         .onChange(of: refreshToken) { _, _ in
             Task { await load(forceRefresh: true) }

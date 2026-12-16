@@ -82,7 +82,7 @@ struct JellyfinItem: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-struct MediaSource: Decodable, Identifiable {
+struct MediaSource: Decodable, Identifiable, Sendable {
     let id: String
     let name: String?
     let container: String?
@@ -128,7 +128,7 @@ struct MediaSource: Decodable, Identifiable {
         }
     }
 
-    struct Stream: Decodable {
+    struct Stream: Decodable, Sendable {
         let index: Int
         let type: String?
         let codec: String?
@@ -150,7 +150,7 @@ struct MediaSource: Decodable, Identifiable {
     }
 }
 
-struct PlaybackInfo: Decodable {
+struct PlaybackInfo: Decodable, Sendable {
     let mediaSources: [MediaSource]?
     let playSessionId: String?
     let errorCode: String?
@@ -297,7 +297,7 @@ struct JellyfinClient: Sendable {
                     MaxStreamingBitrate = Int(Int32.max)
                     DirectPlayProfiles = [["Type": "Video"]]
                 } else {
-                    MaxStreamingBitrate = 120_000_000
+                    MaxStreamingBitrate = 500_000_000
                     DirectPlayProfiles = [
                         ["Type": "Video", "Container": "mkv,mp4,mov,webm,mpegts,avi,m4v,ts,m2ts",
                          "VideoCodec": PlaybackCapabilities.video, "AudioCodec": PlaybackCapabilities.audio]
@@ -537,13 +537,32 @@ struct JellyfinClient: Sendable {
         )
     }
 
-    func playbackInfo(item: String, policy: PlaybackPolicy, source: String? = nil) async throws -> PlaybackInfo {
+    func playbackInfo(
+        item: String,
+        policy: PlaybackPolicy,
+        source: String? = nil,
+        useCache: Bool = true
+    ) async throws -> PlaybackInfo {
+        let cacheKey = PlaybackInfoCache.Key(
+            server: address.absoluteString,
+            userID: userID,
+            itemID: item,
+            policy: policy,
+            sourceID: source
+        )
+        if useCache, let cached = await PlaybackInfoCache.shared.get(cacheKey) {
+            return cached
+        }
         let profile = PlaybackRequest.Profile(policy: policy)
         let body = PlaybackRequest(UserId: userID, MediaSourceId: source, EnableDirectStream: policy != .direct,
                                    EnableTranscoding: policy == .compatible, MaxStreamingBitrate: profile.MaxStreamingBitrate,
                                    DeviceProfile: profile)
-        return try decode(PlaybackInfo.self, await request("Items/\(item)/PlaybackInfo", method: "POST",
-                                                            body: JSONEncoder().encode(body)))
+        let info = try decode(PlaybackInfo.self, await request("Items/\(item)/PlaybackInfo", method: "POST",
+                                                               body: JSONEncoder().encode(body)))
+        if useCache, !(info.mediaSources ?? []).isEmpty {
+            await PlaybackInfoCache.shared.set(info, for: cacheKey)
+        }
+        return info
     }
 
     func streamURL(item: String, source: MediaSource, session: String?, policy: PlaybackPolicy) throws -> (URL, String) {
@@ -667,4 +686,62 @@ private struct JellyfinCodingKey: CodingKey {
     var intValue: Int? { nil }
     init(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
+}
+
+/// Short-TTL in-memory cache preventing duplicate `Items/{id}/PlaybackInfo` POST roundtrips
+/// when the user clicks Play right after viewing a Detail page or switching episodes.
+actor PlaybackInfoCache {
+    static let shared = PlaybackInfoCache()
+    static let defaultTTL: TimeInterval = 45
+
+    struct Key: Hashable, Sendable {
+        let server: String
+        let userID: String
+        let itemID: String
+        let policy: PlaybackPolicy
+        let sourceID: String?
+    }
+
+    private struct Entry {
+        let info: PlaybackInfo
+        let storedAt: Date
+    }
+
+    private var entries: [Key: Entry] = [:]
+    private let maxEntries: Int
+
+    init(maxEntries: Int = 24) {
+        self.maxEntries = maxEntries
+    }
+
+    func get(_ key: Key, now: Date = Date(), ttl: TimeInterval = PlaybackInfoCache.defaultTTL) -> PlaybackInfo? {
+        guard let entry = entries[key] else { return nil }
+        guard now.timeIntervalSince(entry.storedAt) <= ttl else {
+            entries.removeValue(forKey: key)
+            return nil
+        }
+        return entry.info
+    }
+
+    func set(_ info: PlaybackInfo, for key: Key, now: Date = Date()) {
+        entries[key] = Entry(info: info, storedAt: now)
+        if entries.count > maxEntries {
+            let overflow = entries.count - maxEntries
+            let oldestKeys = entries
+                .sorted { $0.value.storedAt < $1.value.storedAt }
+                .prefix(overflow)
+                .map(\.key)
+            for oldKey in oldestKeys {
+                entries.removeValue(forKey: oldKey)
+            }
+        }
+    }
+
+    func invalidateAll() {
+        entries.removeAll()
+    }
+
+    func invalidate(server: String, userID: String) {
+        entries = entries.filter { $0.key.server != server || $0.key.userID != userID }
+    }
 }

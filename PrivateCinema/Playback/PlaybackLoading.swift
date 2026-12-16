@@ -157,6 +157,9 @@ extension PlaybackSession {
         countdownState.reset()
         nextEpisodeCountdown = nil
         pendingSeekTarget = nil
+        pendingSkipTask?.cancel()
+        pendingSkipTask = nil
+        lastScrubPreviewTime = nil
         finishCurrent()
         trickplay.reset()
         resetSubtitleDownloads()
@@ -211,18 +214,23 @@ extension PlaybackSession {
         hasActiveTextSubtitle = nil
         lastCheckpoint = .distantPast
         lastReport = .distantPast
-        DiagnosticLog.log(.info, .playback, "Start playback title=\(request.title) method=\(request.method ?? "Local") start=\(String(format: "%.1f", request.start))s buffer=\(playbackBufferMB)MiB hdr=\(hdrPassthrough)")
+        let sourceColorHint = ColorPipeline.SourceColorHint.detect(from: request.source)
+        DiagnosticLog.log(.info, .playback, "Start playback title=\(request.title) method=\(request.method ?? "Local") start=\(String(format: "%.1f", request.start))s buffer=\(playbackBufferMB)MiB hdr=\(hdrPassthrough) dvMode=\(dolbyVisionMode.rawValue) range=\(sourceColorHint.rawRangeType ?? "SDR/Unknown")")
         applyAudioOutputSettings()
         applyBufferSettings()
-        applySubtitleScaleSettings()
         subtitleOSDRaised = false
-        applySubtitlePosition()
+        applySubtitleScaleSettings()
         surface.dispatchCommand(["set", "speed", "1"])
         if presentPlayer {
             isPresented = true
         }
-        surface.load(url: request.url, authorization: request.client?.authorization,
-                     proxyURL: request.route?.proxyURL, position: request.start)
+        surface.load(
+            url: request.url,
+            authorization: request.client?.authorization,
+            proxyURL: request.route?.proxyURL,
+            position: request.start,
+            sourceColorHint: sourceColorHint
+        )
         applyItemControls()
         restoreCachedSubtitle(request)
         updateSleepAssertion()
@@ -231,7 +239,9 @@ extension PlaybackSession {
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 self?.poll()
-                let intervalMs = (self?.videoReady == true) ? 300 : 100
+                let intervalMs = (self?.videoReady == true)
+                    ? PlaybackTuning.steadyPollIntervalMs
+                    : PlaybackTuning.startupPollIntervalMs
                 try? await Task.sleep(for: .milliseconds(intervalMs))
             }
         }

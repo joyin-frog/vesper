@@ -294,7 +294,14 @@ final class HorizontalShelfController: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshBounds() }
         }
-        var newObservers: [NSObjectProtocol] = [boundsToken, frameToken]
+        let styleToken = center.addObserver(
+            forName: NSScroller.preferredScrollerStyleDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshBounds() }
+        }
+        var newObservers: [NSObjectProtocol] = [boundsToken, frameToken, styleToken]
         if let doc = scrollView.documentView {
             doc.postsFrameChangedNotifications = true
             let docToken = center.addObserver(

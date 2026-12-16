@@ -3,14 +3,63 @@ import SwiftUI
 
 extension PlayerView {
     var subtitleAdjustments: some View {
-        CompactDelayRow(
-            title: "字幕延迟",
-            value: player.controls.subtitleDelay,
-            step: 0.1,
-            unit: "s",
-            hint: "快捷键 Z / X",
-            change: player.setSubtitleDelay
-        )
+        VStack(alignment: .leading, spacing: 6) {
+            switch player.subtitleSizeCapability {
+            case .adjustable:
+                HStack(spacing: 4) {
+                    ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.25)], id: \.0) { label, scale in
+                        let selected = abs(player.subtitleScale - scale) < 0.05
+                        Button {
+                            player.subtitleScale = scale
+                            overlay.reveal()
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? ObsidianPlayer.background : Color.white.opacity(0.78))
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(selected ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        let all = SubtitleStylePreset.allCases
+                        if let idx = all.firstIndex(of: player.subtitleStylePreset) {
+                            player.subtitleStylePreset = all[(idx + 1) % all.count]
+                        }
+                        overlay.reveal()
+                    } label: {
+                        Text(player.subtitleStylePreset.shortTitle)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.84))
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .help("切换字幕样式（当前：\(player.subtitleStylePreset.title)）")
+                }
+            case .bitmap(let kind):
+                Text("\(kind) 图片字幕由原画决定，不支持调整字号与样式")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                    .lineLimit(1)
+            case .none:
+                EmptyView()
+            }
+
+            CompactDelayRow(
+                title: "字幕延迟",
+                value: player.controls.subtitleDelay,
+                step: 0.1,
+                unit: "s",
+                hint: "快捷键 Z / X",
+                change: player.setSubtitleDelay
+            )
+        }
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
     }

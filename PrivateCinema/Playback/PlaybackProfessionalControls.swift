@@ -37,7 +37,7 @@ extension PlaybackSession {
         )
         switch action {
         case .none: return
-        case .seek(let target): seek(target)
+        case .seek(let target): seek(target, intent: .precise)
         case .next:
             guard let store = activeStore, let next else { return }
             Task { await open(next, store: store, automatic: true) }

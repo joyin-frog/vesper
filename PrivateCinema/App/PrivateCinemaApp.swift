@@ -19,6 +19,10 @@ struct PrivateCinemaApp: App {
                         player.openLocal(url)
                     }
                 }
+                .task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    player.prewarmEngineIfNeeded()
+                }
         }
         .defaultSize(width: 1240, height: 820)
         .windowStyle(.hiddenTitleBar)

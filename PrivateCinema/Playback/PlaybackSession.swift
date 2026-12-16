@@ -87,6 +87,12 @@ final class PlaybackSession {
             surface.setHDRPassthroughPreference(hdrPassthrough)
         }
     }
+    var dolbyVisionMode: ColorPipeline.DolbyVisionMode {
+        didSet {
+            defaults.set(dolbyVisionMode.rawValue, forKey: "dolbyVisionMode")
+            surface.setDolbyVisionMode(dolbyVisionMode)
+        }
+    }
     var subtitleScale: Double {
         didSet {
             defaults.set(subtitleScale, forKey: "subtitleScale")
@@ -111,17 +117,52 @@ final class PlaybackSession {
             applySubtitleScaleSettings()
         }
     }
+    var subtitleStylePreset: SubtitleStylePreset {
+        didSet {
+            defaults.set(subtitleStylePreset.rawValue, forKey: "subtitleStylePreset")
+            applySubtitleScaleSettings()
+        }
+    }
+    var subtitleHDRComfort: Bool {
+        didSet {
+            defaults.set(subtitleHDRComfort, forKey: "subtitleHDRComfort")
+            applySubtitleScaleSettings()
+        }
+    }
 
     static let subtitleFonts = [
-        ("苹方简体", "PingFang SC"), ("苹方繁体", "PingFang TC"),
-        ("宋体", "Songti SC"), ("黑体", "Heiti SC")
+        ("苹方简体", "PingFang SC"),
+        ("苹方繁体", "PingFang TC"),
+        ("冬青黑体", "Hiragino Sans GB"),
+        ("黑体", "Heiti SC"),
+        ("宋体", "Songti SC"),
+        ("楷体", "Kaiti SC")
     ]
+
+    var subtitleRenderParameters: SubtitleRenderConfig.Parameters {
+        SubtitleRenderConfig.Parameters(
+            font: subtitleFont,
+            scale: subtitleScale,
+            position: subtitleOSDRaised ? min(subtitlePosition, 86) : subtitlePosition,
+            preserveASSStyle: preserveSubtitleStyle,
+            preset: subtitleStylePreset,
+            hdrComfortWhite: subtitleHDRComfort
+        )
+    }
 
     func resetSubtitleAppearance() {
         subtitleScale = 1
         subtitlePosition = 100
         subtitleFont = "PingFang SC"
         preserveSubtitleStyle = true
+        subtitleStylePreset = .cinema
+        subtitleHDRComfort = true
+    }
+
+    func prewarmEngineIfNeeded() {
+        guard !didPrewarmEngine else { return }
+        didPrewarmEngine = true
+        surface.prewarmEngine()
     }
     var nextEpisodeCountdown: Int?
     var playbackSpeed = "1"
@@ -195,6 +236,10 @@ final class PlaybackSession {
     @ObservationIgnored var lastLoadedState = false
     @ObservationIgnored var snapshotInFlight = false
     @ObservationIgnored var pendingSeekTarget: (seconds: Double, deadline: Date)?
+    @ObservationIgnored var seekRevision: UInt64 = 0
+    @ObservationIgnored var pendingSkipTask: Task<Void, Never>?
+    @ObservationIgnored var lastScrubPreviewTime: ContinuousClock.Instant?
+    @ObservationIgnored var didPrewarmEngine = false
     @ObservationIgnored nonisolated(unsafe) var sleepObservers: [NSObjectProtocol] = []
     @ObservationIgnored var lastReport = Date.distantPast
     @ObservationIgnored var lastCheckpoint = Date.distantPast
@@ -253,6 +298,9 @@ final class PlaybackSession {
         } else {
             self.hdrPassthrough = defaults.bool(forKey: "hdrPassthrough")
         }
+        let savedDVMode = defaults.string(forKey: "dolbyVisionMode")
+            .flatMap(ColorPipeline.DolbyVisionMode.init(rawValue:))
+        self.dolbyVisionMode = savedDVMode ?? .auto
         let savedSubScale = defaults.object(forKey: "subtitleScale") as? Double
         self.subtitleScale = savedSubScale.map { min(max($0, 0.6), 1.8) } ?? 1.0
         let savedPosition = defaults.object(forKey: "subtitlePosition") as? Double ?? 100
@@ -260,15 +308,25 @@ final class PlaybackSession {
         let savedFont = defaults.string(forKey: "subtitleFont") ?? "PingFang SC"
         self.subtitleFont = Self.subtitleFonts.contains { $0.1 == savedFont } ? savedFont : "PingFang SC"
         self.preserveSubtitleStyle = defaults.object(forKey: "preserveSubtitleStyle") as? Bool ?? true
+        let savedPreset = defaults.string(forKey: "subtitleStylePreset")
+            .flatMap(SubtitleStylePreset.init(rawValue:))
+        self.subtitleStylePreset = savedPreset ?? .cinema
+        self.subtitleHDRComfort = defaults.object(forKey: "subtitleHDRComfort") as? Bool ?? true
+        surface.setVideoReadyHandler { [weak self] in
+            guard let self, self.current != nil, !self.videoReady else { return }
+            self.videoReady = true
+            self.surface.syncMetalLayerGeometry()
+            self.surface.setVideoLayerVisible(true)
+            self.poll()
+        }
         surface.configureInitialPreferences(
             hdrPassthrough: self.hdrPassthrough,
+            dolbyVisionMode: self.dolbyVisionMode,
             bufferMB: self.playbackBufferMB,
             volume: self.volumeLevel,
             muted: self.muted,
-            subtitleScale: self.subtitleScale
+            subtitleParams: self.subtitleRenderParameters
         )
-        applySubtitleScaleSettings()
-        applySubtitlePosition()
         audioMonitor.start { [weak self] in
             Task { @MainActor [weak self] in
                 self?.handleAudioOutputChanged()

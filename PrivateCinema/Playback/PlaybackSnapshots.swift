@@ -191,31 +191,17 @@ extension PlaybackSession {
             fps = "未知"
         }
         let pixelFormat = snapshot.pixelFormat ?? "未知"
-        let colorParts = [snapshot.gamma?.uppercased(), snapshot.primaries?.uppercased()].compactMap { $0 }
-        let colorInput = colorParts.isEmpty ? "未知" : colorParts.joined(separator: " · ")
-
-        let isHDRInput = (snapshot.gamma?.localizedCaseInsensitiveContains("pq") == true)
-            || (snapshot.gamma?.localizedCaseInsensitiveContains("hlg") == true)
-            || (snapshot.sigPeak ?? 0) > 1.05
-        let potentialEDR = surface.displayPotentialEDRHeadroom
-        let currentEDR = surface.displayCurrentEDRHeadroom
-        let edrLayerActive = surface.isMetalEDRActive
-        let hdrOutputStatus: String
-        if isHDRInput {
-            if edrLayerActive && potentialEDR > 1.05 {
-                hdrOutputStatus = String(format: "Metal EDR 真 HDR 直出（峰值 %.1fx，当前 %.1fx）", potentialEDR, currentEDR)
-            } else if potentialEDR > 1.05 {
-                hdrOutputStatus = String(format: "libplacebo 色调映射→SDR（屏幕支持 EDR %.1fx，未激活直出）", potentialEDR)
-            } else if potentialEDR > 0 {
-                hdrOutputStatus = "libplacebo 色调映射→SDR（当前屏幕为 SDR）"
-            } else {
-                hdrOutputStatus = "libplacebo 色调映射→SDR（显示器 EDR 状态未知）"
-            }
-        } else if snapshot.gamma != nil {
-            hdrOutputStatus = "SDR 源直出"
-        } else {
-            hdrOutputStatus = "未知"
-        }
+        let (colorInput, hdrOutputStatus) = ColorPipeline.describeOutputStatus(
+            gamma: snapshot.gamma,
+            primaries: snapshot.primaries,
+            colorMatrix: snapshot.colorMatrix,
+            sigPeak: snapshot.sigPeak,
+            dolbyVisionProfile: snapshot.dolbyVisionProfile,
+            hwdecCurrent: snapshot.hwdecCurrent,
+            display: surface.displayCapability,
+            edrLayerActive: surface.isMetalEDRActive,
+            hdrHintEnabled: snapshot.hdrHintEnabled
+        )
 
         let audioInRate = snapshot.audioInRate.flatMap(Double.init).map { String(format: "%.1f kHz", $0 / 1000) }
         let audioInParts = [snapshot.audioCodec, snapshot.audioInChannels, audioInRate].compactMap { $0 }

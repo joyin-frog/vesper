@@ -48,6 +48,12 @@ extension PlaybackSession {
     func startAutoPlayCountdownIfNeeded() {
         guard ended, let following = next, autoPlayNextEpisode,
               !countdownState.cancelledForCurrentEpisode, countdownTask == nil else { return }
+        if let client = current?.client, let store = activeStore {
+            let policy = store.policy
+            Task.detached(priority: .utility) {
+                _ = try? await client.playbackInfo(item: following.id, policy: policy, useCache: true)
+            }
+        }
         startNextEpisodeCountdown { [weak self] in
             guard let self, self.ended, let store = self.activeStore else { return }
             let keepPresented = self.isPresented
@@ -104,6 +110,9 @@ extension PlaybackSession {
         lastLoadedState = false
         snapshotInFlight = false
         pendingSeekTarget = nil
+        pendingSkipTask?.cancel()
+        pendingSkipTask = nil
+        lastScrubPreviewTime = nil
         videoReady = false
         ended = false
         bufferedProgress = 0
@@ -184,8 +193,11 @@ extension PlaybackSession {
         if paused != snapshot.paused { paused = snapshot.paused }
         updateSleepAssertion()
         if let value = snapshot.position, value.isFinite {
-            if let pending = pendingSeekTarget {
-                if abs(value - pending.seconds) <= 2.5 || Date() >= pending.deadline {
+            let seekPendingOnEngine = snapshot.seeking || snapshot.seekRevision < seekRevision || pendingSkipTask != nil
+            if seekPendingOnEngine {
+                // Keep optimistic UI position rock-solid while an async seek or coalesced skip settles.
+            } else if let pending = pendingSeekTarget {
+                if abs(value - pending.seconds) <= 5.0 || Date() >= pending.deadline {
                     pendingSeekTarget = nil
                     if position != value { position = value }
                 }

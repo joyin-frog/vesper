@@ -41,9 +41,9 @@ struct VesperSettings: View {
                 .background(alignment: .top) {
                     BrowseScrollOffsetReader(coordinateSpaceName: "settings-scroll")
                 }
+                .overlayVerticalScrollBar()
             }
             .coordinateSpace(name: "settings-scroll")
-            .scrollIndicators(.hidden)
         }
         .foregroundStyle(Cinema.text)
         .sheet(isPresented: $state.connect) { ConnectionView(store: store) }
@@ -457,10 +457,41 @@ struct VesperSettings: View {
 
                 settingsRow(
                     title: "HDR / EDR 真高动态范围直出",
-                    subtitle: "适配 MacBook Pro XDR 与 HDR 显示器；切换后下次开播生效，SDR 屏幕自动色调映射"
+                    subtitle: "适配 MacBook Pro XDR 与 HDR 显示器；SDR 屏幕自动关闭直出并走 libplacebo spline 色调映射"
                 ) {
                     obsidianToggle(label: "HDR / EDR 直出", isOn: $player.hdrPassthrough)
                 }
+
+                cardDivider
+
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("杜比视界与 HDR 色彩保护")
+                            .font(.system(size: 12, weight: .medium))
+                        Text(player.dolbyVisionMode.subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Cinema.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(ColorPipeline.DolbyVisionMode.allCases) { mode in
+                            let selected = player.dolbyVisionMode == mode
+                            Button {
+                                player.dolbyVisionMode = mode
+                            } label: {
+                                Text(mode.title)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                        }
+                    }
+                }
+                .padding(14)
 
                 cardDivider
 
@@ -495,27 +526,42 @@ struct VesperSettings: View {
 
     var subtitlesTab: some View {
         let previewFontSize = CGFloat(14 * player.subtitleScale)
+        let preset = player.subtitleStylePreset
         return VStack(alignment: .leading, spacing: 14) {
             ZStack(alignment: .bottom) {
                 LinearGradient(
-                    colors: [Cinema.darkCanvas.opacity(0.84), Cinema.darkCanvas],
-                    startPoint: .top,
-                    endPoint: .bottom
+                    colors: [Cinema.darkCanvas.opacity(0.68), Cinema.darkCanvas.opacity(0.92), Cinema.darkCanvas],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color.white.opacity(0.16), .clear], // cinema-dark-surface
+                    center: .topTrailing,
+                    startRadius: 8,
+                    endRadius: 210
                 )
                 VStack(spacing: 3) {
                     Text("愿你的刀锋折断。")
-                        .font(.custom(player.subtitleFont, size: previewFontSize))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.75), radius: 4, y: 1)
+                        .font(.custom(player.subtitleFont, size: previewFontSize).weight(.semibold))
+                        .foregroundStyle(preset.previewTextColor) // cinema-dark-surface
+                        .shadow(color: .black.opacity(preset == .softShadow ? 0.92 : 0.78),
+                                radius: preset == .softShadow ? 6 : 3, y: preset == .softShadow ? 2 : 1)
                     Text("May thy knife chip and shatter.")
-                        .font(.custom(player.subtitleFont, size: max(previewFontSize - 3, 10)))
-                        .foregroundStyle(Color.white.opacity(0.76)) // cinema-dark-surface
-                        .shadow(color: .black.opacity(0.75), radius: 4, y: 1)
+                        .font(.custom(player.subtitleFont, size: max(previewFontSize - 3, 10)).weight(.medium))
+                        .foregroundStyle(preset.previewSecondaryTextColor) // cinema-dark-surface
+                        .shadow(color: .black.opacity(preset == .softShadow ? 0.92 : 0.78),
+                                radius: preset == .softShadow ? 6 : 3, y: preset == .softShadow ? 2 : 1)
                 }
+                .padding(.horizontal, preset.previewUsesBackdropBox ? 12 : 4)
+                .padding(.vertical, preset.previewUsesBackdropBox ? 6 : 2)
+                .background(
+                    preset.previewUsesBackdropBox ? Color.black.opacity(0.68) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
+                )
                 .padding(.bottom, 16 + (100 - player.subtitlePosition) * 0.8)
                 .padding(.horizontal, 16)
             }
-            .frame(height: 112)
+            .frame(height: 118)
             .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
@@ -524,6 +570,36 @@ struct VesperSettings: View {
             }
 
             settingsCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("字幕排版样式")
+                            .font(.system(size: 12, weight: .medium))
+                        Text(preset.subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Cinema.secondary)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(SubtitleStylePreset.allCases) { candidate in
+                            let selected = player.subtitleStylePreset == candidate
+                            Button {
+                                player.subtitleStylePreset = candidate
+                            } label: {
+                                Text(candidate.title)
+                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .focusEffectDisabled()
+                        }
+                    }
+                }
+                .padding(14)
+
+                cardDivider
+
                 settingsRow(title: "默认字号", subtitle: "统一应用于文本字幕") {
                     HStack(spacing: 6) {
                         ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.25)], id: \.0) { label, scale in
@@ -575,7 +651,13 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "保留 ASS 原样式", subtitle: "保留字幕字体与特效排版；关闭后使用统一字体，排版可能变化") {
+                settingsRow(title: "HDR 柔光护眼白", subtitle: "在 XDR / HDR 屏幕上将字幕亮度限制在 203 nit 参照白，暗房观影不刺眼") {
+                    obsidianToggle(label: "HDR 柔光护眼白", isOn: $player.subtitleHDRComfort)
+                }
+
+                cardDivider
+
+                settingsRow(title: "保留 ASS 原样式", subtitle: "保留字幕字体与特效排版；关闭后使用统一字体与样式，排版可能变化") {
                     obsidianToggle(label: "保留 ASS 原样式", isOn: $player.preserveSubtitleStyle)
                 }
 

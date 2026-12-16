@@ -98,9 +98,9 @@ struct CommandSearchOverlay: View {
                             }
                         }
                         .padding(8)
+                        .overlayVerticalScrollBar()
                     }
                     .frame(maxHeight: 340)
-                    .scrollIndicators(.hidden)
                     .onChange(of: model.selectedIndex) { _, newIndex in
                         guard model.results.indices.contains(newIndex) else { return }
                         proxy.scrollTo(model.results[newIndex].id, anchor: .center)

@@ -118,8 +118,8 @@ extension PlayerView {
                 VStack(alignment: .leading, spacing: 2) {
                     content()
                 }
+                .overlayVerticalScrollBar(knobStyle: .light)
             }
-            .scrollIndicators(.hidden)
             .frame(height: 212)
         } else {
             VStack(alignment: .leading, spacing: 2) {
@@ -245,6 +245,7 @@ extension PlayerView {
                                 .id(episode.id)
                         }
                     }
+                    .overlayVerticalScrollBar(knobStyle: .light)
                 }
                 .frame(maxHeight: 300)
                 .onAppear {
@@ -289,18 +290,12 @@ extension PlayerView {
                             .frame(width: 76, height: 43)
                             .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous))
                     } else if episode.progress > 0.02 && episode.progress < 0.96 {
-                        GeometryReader { bar in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(Color.black.opacity(0.45))
-                                Rectangle()
-                                    .fill(Color.white.opacity(0.92))
-                                    .frame(width: bar.size.width * episode.progress)
-                            }
-                        }
-                        .frame(height: 2.5)
-                        .clipShape(Capsule())
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, 4)
+                        CardEdgeProgressBar(
+                            progress: episode.progress,
+                            cornerRadius: Cinema.radiusXS,
+                            barHeight: 2,
+                            scrimHeight: 14
+                        )
                     }
                 }
                 .frame(width: 76, height: 43)
