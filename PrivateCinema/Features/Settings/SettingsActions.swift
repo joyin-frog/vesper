@@ -154,10 +154,13 @@ extension VesperSettings {
                 playbackBufferMB: player.playbackBufferMB,
                 skipIntroEnabled: player.skipIntroEnabled,
                 hdrPassthrough: player.hdrPassthrough,
+                dolbyVisionMode: player.dolbyVisionMode,
                 subtitleScale: player.subtitleScale,
                 subtitlePosition: player.subtitlePosition,
                 subtitleFont: player.subtitleFont,
                 preserveSubtitleStyle: player.preserveSubtitleStyle,
+                subtitleStylePreset: player.subtitleStylePreset,
+                subtitleHDRComfort: player.subtitleHDRComfort,
                 appearanceMode: store.appearanceMode,
                 useVibrancy: store.useVibrancy,
                 backgroundCacheEnabled: store.backgroundCacheEnabled,
@@ -181,10 +184,13 @@ extension VesperSettings {
             player.playbackBufferMB = configuration.playbackBufferMB
             player.skipIntroEnabled = configuration.skipIntroEnabled
             player.hdrPassthrough = configuration.hdrPassthrough
+            player.dolbyVisionMode = configuration.dolbyVisionMode
             player.subtitleScale = configuration.subtitleScale
             player.subtitlePosition = configuration.subtitlePosition
             player.subtitleFont = configuration.subtitleFont
             player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
+            player.subtitleStylePreset = configuration.subtitleStylePreset
+            player.subtitleHDRComfort = configuration.subtitleHDRComfort
             store.appearanceMode = configuration.appearanceMode
             store.useVibrancy = configuration.useVibrancy
             store.backgroundCacheEnabled = configuration.backgroundCacheEnabled

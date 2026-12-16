@@ -273,4 +273,57 @@ final class UIVisualInvariantsTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - 7. Vertical Scrollbar Overlay Style & Gutter Reclamation
+
+    @MainActor
+    func testOverlayVerticalScrollProbeRemovesLegacyGutterWhileKeepingDraggableScroller() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 960, height: 620))
+        scrollView.scrollerStyle = .legacy
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = false
+        scrollView.drawsBackground = true
+        scrollView.contentView.drawsBackground = true
+        scrollView.tile()
+
+        let legacyContentWidth = scrollView.contentView.frame.width
+        XCTAssertLessThan(legacyContentWidth, scrollView.bounds.width, "Legacy vertical scroller reserves a right-edge gutter")
+
+        let documentView = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 1800))
+        let probe = OverlayVerticalScrollProbeView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        documentView.addSubview(probe)
+        scrollView.documentView = documentView
+
+        probe.bindEnclosingScrollView()
+
+        XCTAssertEqual(scrollView.scrollerStyle, .overlay)
+        XCTAssertTrue(scrollView.hasVerticalScroller, "Vertical scrollbar must stay enabled for dragging")
+        XCTAssertTrue(scrollView.autohidesScrollers)
+        XCTAssertFalse(scrollView.drawsBackground)
+        XCTAssertFalse(scrollView.contentView.drawsBackground)
+        XCTAssertEqual(scrollView.contentView.frame.width, scrollView.bounds.width, accuracy: 0.5)
+        XCTAssertEqual(scrollView.verticalScroller?.scrollerStyle, .overlay)
+
+        // Simulate macOS switching back to legacy scroller style when an external mouse connects.
+        scrollView.scrollerStyle = .legacy
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+
+        XCTAssertEqual(scrollView.scrollerStyle, .overlay)
+        XCTAssertTrue(scrollView.hasVerticalScroller)
+        XCTAssertEqual(scrollView.contentView.frame.width, scrollView.bounds.width, accuracy: 0.5)
+    }
+
+    // MARK: - 8. Detail Resume Button Progress Fill Bounds
+
+    func testCinemaResumeButtonNormalizedFillFractionClampsSafely() {
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 0), 0)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: -0.5), 0)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: .nan), 0)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: .infinity), 0)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 0.01), 0.04, accuracy: 0.0001)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 0.42), 0.42, accuracy: 0.0001)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 0.995), 0.98, accuracy: 0.0001)
+        XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 1.5), 0.98, accuracy: 0.0001)
+    }
 }

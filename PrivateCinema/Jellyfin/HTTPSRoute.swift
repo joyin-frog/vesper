@@ -28,7 +28,9 @@ final class HTTPSRoute: Sendable {
             throw URLError(.badURL)
         }
         let queue = DispatchQueue(label: "vesper.https-route")
-        let local = NWParameters.tcp
+        let tcpOptions = NWProtocolTCP.Options()
+        tcpOptions.noDelay = true
+        let local = NWParameters(tls: nil, tcp: tcpOptions)
         local.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: local)
         let authority = "\(host):\(port)"
@@ -79,7 +81,9 @@ final class HTTPSRoute: Sendable {
             guard fields.count == 3, fields[0] == "CONNECT", fields[1].lowercased() == authority.lowercased(),
                   fields[2] == "HTTP/1.1" || fields[2] == "HTTP/1.0" else { client.cancel(); return }
 
-            let upstream = NWConnection(to: endpoint, using: .tcp)
+            let upstreamTCP = NWProtocolTCP.Options()
+            upstreamTCP.noDelay = true
+            let upstream = NWConnection(to: endpoint, using: NWParameters(tls: nil, tcp: upstreamTCP))
             let pending = Data(header[boundary.upperBound...])
             queue.asyncAfter(deadline: .now() + 4) { [weak upstream] in
                 guard let upstream else { return }
@@ -116,7 +120,7 @@ final class HTTPSRoute: Sendable {
     }
 
     private static func pump(_ source: NWConnection, to target: NWConnection) {
-        source.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { bytes, _, complete, error in
+        source.receive(minimumIncompleteLength: 1, maximumLength: 262_144) { bytes, _, complete, error in
             guard error == nil else { source.cancel(); target.cancel(); return }
             if let bytes, !bytes.isEmpty {
                 target.send(content: bytes, completion: .contentProcessed { error in

@@ -109,10 +109,10 @@ struct HomePage: View {
             .background(alignment: .top) {
                 BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
             }
+            .overlayVerticalScrollBar()
         }
         .scrollPosition(id: $carousel.verticalPosition)
         .coordinateSpace(name: "homeScroll")
-        .scrollIndicators(.hidden)
         .onAppear {
             if let active = activeStageItem {
                 onAmbientItem?(active)
@@ -500,34 +500,9 @@ struct StageFilmstripCard: View {
                 MediaArtwork(item: item, client: client, cacheServerAddress: cacheServerAddress, wide: true)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .background(Cinema.surface)
-                    .overlay(alignment: .bottom) {
-                        if item.progress > 0 {
-                            LinearGradient(
-                                colors: [.clear, Color.black.opacity(0.82)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 28)
-                            .overlay(alignment: .bottom) {
-                                GeometryReader { geo in
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.28))
-                                        .overlay(alignment: .leading) {
-                                            Capsule()
-                                                .fill(Color.white.opacity(0.95))
-                                                .frame(width: geo.size.width * item.progress)
-                                        }
-                                }
-                                .frame(height: 3)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 8)
-                            }
-                            .allowsHitTesting(false)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius))
+                    .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: Cinema.cardRadius)
+                        RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous)
                             .strokeBorder(borderColor, lineWidth: isActive ? 1.5 : 1)
                             .allowsHitTesting(false)
                     }
@@ -560,6 +535,11 @@ struct StageFilmstripCard: View {
                         .help("直接续播")
                     }
                     .transition(reduceMotion ? .identity : .opacity)
+                }
+            }
+            .overlay {
+                if item.progress > 0 {
+                    CardEdgeProgressBar(progress: item.progress)
                 }
             }
             .overlay {

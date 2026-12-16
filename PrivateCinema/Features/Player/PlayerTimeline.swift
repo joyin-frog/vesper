@@ -31,7 +31,9 @@ struct PlayerTimeline: View {
                     overlay.activePopover = nil
                     overlay.diagnostics = false
                     overlay.seeking = true
-                    overlay.position = fraction * safeDuration
+                    let target = fraction * safeDuration
+                    overlay.position = target
+                    player.scrubPreview(target)
                     overlay.reveal()
                 },
                 onScrubEnded: { fraction in

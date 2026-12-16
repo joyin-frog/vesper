@@ -314,6 +314,9 @@ final class VesperStore: ObservableObject {
         }
         defaults.removeObject(forKey: "serverSession")
         artworkCache.clear()
+        Task.detached(priority: .utility) {
+            await PlaybackInfoCache.shared.invalidateAll()
+        }
         credentialNotice = nil
         session = nil
         connection = nil

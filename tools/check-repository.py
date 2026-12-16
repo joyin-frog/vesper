@@ -88,6 +88,18 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
                 errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .hideHorizontalScrollBar")
             if ".fixedSize(horizontal: false, vertical: true)" not in block:
                 errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .fixedSize(horizontal: false, vertical: true)")
+        elif re.match(r"^\s*ScrollView\s*\{", line):
+            indent = len(line) - len(line.lstrip())
+            end = i + 1
+            while end < len(lines):
+                stripped = lines[end].lstrip()
+                cur_indent = len(lines[end]) - len(stripped)
+                if stripped.startswith("}") and cur_indent <= indent:
+                    break
+                end += 1
+            block = "\n".join(lines[i:min(len(lines), end + 8)])
+            if ".overlayVerticalScrollBar" not in block:
+                errors.append(f"{rel}:{i + 1}: vertical ScrollView must include .overlayVerticalScrollBar()")
 
 for source_root in ["PrivateCinema", "PrivateCinemaTests"]:
     for path in root.joinpath(source_root).rglob("*.swift"):

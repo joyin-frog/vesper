@@ -63,9 +63,9 @@ struct DetailPage: View {
             .background(alignment: .top) {
                 BrowseScrollOffsetReader(coordinateSpaceName: "detailScroll")
             }
+            .overlayVerticalScrollBar()
         }
         .coordinateSpace(name: "detailScroll")
-        .scrollIndicators(.hidden)
         .task(id: initial.id) { await load(preserveSelection: false) }
         .onChange(of: refreshToken) { _, _ in
             Task { await load(preserveSelection: true) }
@@ -190,13 +190,38 @@ struct DetailPage: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button {
-                        play(primaryPlayTarget, selectedSourceID, false)
-                    } label: {
-                        Label(primaryPlayLabel(canResume: canResume), systemImage: "play.fill")
+                    if canResume {
+                        let pct = Int((primaryPlayTarget.progress * 100).rounded())
+                        Button {
+                            play(primaryPlayTarget, selectedSourceID, false)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(primaryPlayLabel(canResume: true))
+                                if let remaining = primaryResumeRemainingText {
+                                    Text("·")
+                                        .opacity(0.45)
+                                    Text(remaining)
+                                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                        .opacity(0.76)
+                                }
+                            }
+                        }
+                        .buttonStyle(CinemaResumeButtonStyle(progress: primaryPlayTarget.progress))
+                        .disabled(!canPlay)
+                        .opacity(canPlay ? 1 : 0.45)
+                        .help("已观看 \(pct)%")
+                        .accessibilityValue("已观看 \(pct)%")
+                    } else {
+                        Button {
+                            play(primaryPlayTarget, selectedSourceID, false)
+                        } label: {
+                            Label(primaryPlayLabel(canResume: false), systemImage: "play.fill")
+                        }
+                        .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
+                        .disabled(!canPlay)
                     }
-                    .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
-                    .disabled(!canPlay)
 
                     Button {
                         Task { model.item = await store.mark(item, favorite: !isFavorite) ?? item }
@@ -351,8 +376,7 @@ struct DetailPage: View {
             if item.isSeries, let code = Self.shortEpisodeCode(primaryPlayTarget) {
                 return "继续观看 \(code)"
             }
-            let pct = Int(primaryPlayTarget.progress * 100)
-            return pct > 0 ? "继续观看 (\(pct)%)" : "继续观看"
+            return "继续观看"
         }
         if primaryPlayTarget.userData?.played == true {
             return "重新播放"
@@ -361,6 +385,14 @@ struct DetailPage: View {
             return "播放 \(code)"
         }
         return "立即播放"
+    }
+
+    var primaryResumeRemainingText: String? {
+        guard primaryPlayTarget.seconds > 0,
+              primaryPlayTarget.progress > 0,
+              primaryPlayTarget.progress < 0.99 else { return nil }
+        let remainingSeconds = max(primaryPlayTarget.seconds - primaryPlayTarget.position, 60)
+        return "剩 \(StageTimeFormatter.formatMinutes(Int(remainingSeconds / 60)))"
     }
 
     var offlineBanner: some View {
@@ -540,6 +572,7 @@ struct DetailPage: View {
                             }
                         }
                         .padding(.vertical, 2)
+                        .overlayVerticalScrollBar()
                     }
                     .frame(maxHeight: 260)
                 }

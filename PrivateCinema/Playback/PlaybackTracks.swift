@@ -23,22 +23,50 @@ extension PlaybackSession {
         updateSleepAssertion()
         syncSystemMedia(force: true)
     }
-    func seek(_ seconds: Double) {
-        surface.dispatchCommand(["seek", String(seconds), "absolute+exact"])
-        if seconds.isFinite && seconds >= 0 {
-            let clamped = duration > 0 ? min(seconds, duration) : seconds
-            position = clamped
-            pendingSeekTarget = (clamped, Date().addingTimeInterval(1.5))
-            syncSystemMedia(force: true)
-        }
+    func seek(_ seconds: Double, intent: PlaybackTuning.SeekIntent = .interactive) {
+        pendingSkipTask?.cancel()
+        pendingSkipTask = nil
+        guard seconds.isFinite, seconds >= 0 else { return }
+        let clamped = duration > 0 ? min(seconds, duration) : seconds
+        seekRevision &+= 1
+        let revision = seekRevision
+        position = clamped
+        pendingSeekTarget = (clamped, Date().addingTimeInterval(2.5))
+        surface.seek(to: clamped, durationHint: duration, intent: intent, revision: revision)
+        syncSystemMedia(force: true)
     }
+
+    func scrubPreview(_ seconds: Double) {
+        guard let request = current, request.url.isFileURL,
+              seconds.isFinite, seconds >= 0 else { return }
+        let now = ContinuousClock.now
+        if let last = lastScrubPreviewTime,
+           last.duration(to: now) < .milliseconds(Int(PlaybackTuning.liveScrubPreviewIntervalSeconds * 1000)) {
+            return
+        }
+        lastScrubPreviewTime = now
+        let clamped = duration > 0 ? min(seconds, duration) : seconds
+        seekRevision &+= 1
+        surface.seek(to: clamped, durationHint: duration, intent: .scrubPreview, revision: seekRevision)
+    }
+
     func skip(_ seconds: Double) {
-        surface.dispatchCommand(["seek", String(seconds), "relative+exact"])
+        guard seconds.isFinite else { return }
         let estimated = max(0, position + seconds)
         let clamped = duration > 0 ? min(estimated, duration) : estimated
         position = clamped
-        pendingSeekTarget = (clamped, Date().addingTimeInterval(1.5))
+        seekRevision &+= 1
+        let revision = seekRevision
+        pendingSeekTarget = (clamped, Date().addingTimeInterval(2.5))
         syncSystemMedia(force: true)
+
+        pendingSkipTask?.cancel()
+        pendingSkipTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(PlaybackTuning.rapidSkipCoalesceMs))
+            guard !Task.isCancelled, let self, self.seekRevision == revision else { return }
+            self.pendingSkipTask = nil
+            self.surface.seek(to: clamped, durationHint: self.duration, intent: .interactive, revision: revision)
+        }
     }
     func volume(_ volume: Double) {
         let clamped = min(max(volume, 0), 100)
@@ -93,7 +121,7 @@ extension PlaybackSession {
     }
 
     func jumpToChapter(_ chapter: PlaybackLogic.Chapter) {
-        seek(chapter.startTime)
+        seek(chapter.startTime, intent: .precise)
     }
 
     var currentChapter: PlaybackLogic.Chapter? {
@@ -267,8 +295,7 @@ extension PlaybackSession {
     }
 
     func applySubtitlePosition() {
-        let position = subtitleOSDRaised ? min(subtitlePosition, 86) : subtitlePosition
-        surface.dispatchCommand(["set", "sub-pos", String(position)])
+        surface.updateSubtitleRenderParameters(subtitleRenderParameters)
     }
 
     func playPrevious(store: VesperStore) {
@@ -302,10 +329,7 @@ extension PlaybackSession {
     }
 
     func applySubtitleScaleSettings() {
-        surface.dispatchCommand(["set", "sub-scale", String(subtitleScale)])
-        surface.dispatchCommand(["set", "sub-font", subtitleFont])
-        let overrideMode = preserveSubtitleStyle ? (abs(subtitleScale - 1.0) < 0.02 ? "no" : "scale") : "force"
-        surface.dispatchCommand(["set", "sub-ass-override", overrideMode])
+        surface.updateSubtitleRenderParameters(subtitleRenderParameters)
     }
 
     nonisolated static func subtitleCapability(

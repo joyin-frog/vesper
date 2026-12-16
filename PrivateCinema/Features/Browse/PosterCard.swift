@@ -190,21 +190,10 @@ struct PosterCard: View {
                         .allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .bottom) {
-                // Progress bar for partially watched items (both wide and 2:3 cards)
+            .overlay {
+                // Edge-to-edge luminous hairline progress bar above hover scrim (both wide and 2:3 cards)
                 if item.progress > 0 && item.userData?.played != true {
-                    GeometryReader { geometry in
-                        Capsule()
-                            .fill(Color.white.opacity(0.28))
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.95))
-                                    .frame(width: geometry.size.width * item.progress)
-                            }
-                    }
-                    .frame(height: 2.5)
-                    .padding(9)
-                    .allowsHitTesting(false)
+                    CardEdgeProgressBar(progress: item.progress)
                 }
             }
             .shadow(

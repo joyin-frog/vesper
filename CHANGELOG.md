@@ -1,5 +1,39 @@
 # 变更记录
 
+## v1.0.1 (2026-12-16)
+
+当前正式版本：**1.0.1 / Build 7**，来自 [Version.xcconfig](Config/Version.xcconfig)。聚焦播放核心体验四大维度：**起播快、拖动不卡、画面不偏紫、字幕好看**。
+
+### 起播更快（核心预热与网络快路径）
+
+- **播放引擎预热与 GPU 着色器磁盘缓存**：应用窗口就绪后在后台异步预热 `libmpv` / MoltenVK / `libplacebo` 上下文，并开启持久化 `gpu-shader-cache` 与 `icc-cache`，消除首次起播 SPIR-V → Metal 着色器冷编译延迟。
+- **解复用探测与高码率起播调优**：`stream-lavf-o` 保持同源安全（`max_redirects=0`）与瞬时错误自动重连（兼容本机 `HTTPSRoute` 代理与反向代理），配合 `256KiB` 流读缓冲、`probesize=1MiB` / `analyzeduration=1.0s`、`cache-pause-initial=no`，起播默认 `hr-seek=no` 并在远端流关闭 `demuxer-mkv-subtitle-preroll`（本地文件保持开启），彻底消除 85–92 Mbps 4K PGS 原盘断点续播的多秒预拉延迟。
+- **消除详情到起播的重复协商**：新增按服务器/账户/策略隔离的短时 `PlaybackInfoCache`（TTL 45s），从详情页点击播放或终幕自动衔接下一集直接命中缓存；本机 `HTTPSRoute` 代理启用 `TCP_NODELAY` 并将转发块提升至 `256 KiB`；`remux` / `compatible` 码率上限放宽至 500 Mbps，避免高码率 4K Remux 误触发服务端转码。
+- **事件驱动首帧即现与原生类型读取**：在 `VIDEO_RECONFIG` / `PLAYBACK_RESTART` 即时评估首帧就绪并回调掀幕（起播阶段 33ms 轮询），`MPVEngine` 热路径改为原生 `MPV_FORMAT_DOUBLE/INT64/FLAG` 读取。
+
+### 拖动更顺（智能定位与防积压合并）
+
+- **内存缓存感知智能 Seek（`PlaybackTuning`）**：目标时间落在内存缓存窗口内或本地文件/跳过片头片尾/章节跳转时走帧精确 `absolute+exact`；远端跳出缓存区走极速 `absolute+keyframes` 直达关键帧，彻底消除 4K HEVC/AV1 跨 GOP 解码卡顿。
+- **异步非阻塞合并与进度条防回弹**：`seek` 改为 `mpv_command_async` + 最新目标优先（latest-wins）合并队列，连按 `←`/`→` 自动合并为单次绝对定位，拖动/跳转期间依据引擎真实 `seeking` 与 `seekRevision` 锁定时间轴不回弹；本地文件拖动支持节流关键帧实时预览；前向预读拉升至 180 秒并启用 `demuxer-donate-buffer=yes`，让回看与邻近跳转直接命中内存。
+
+### 画面不偏紫（杜比视界与 HDR 色彩管线）
+
+- **显示器 EDR 感知与防 SDR 强推直出**：`ColorPipeline` 实时感知窗口所在屏幕的 `maximumPotentialExtendedDynamicRangeColorComponentValue`（并监听跨屏切换通知）；仅在 XDR / HDR 屏幕上启用 `target-colorspace-hint=yes`（`source-dynamic` + `strict=yes`），SDR 屏幕自动关闭直出并交由 `libplacebo` 精确映射，避免 SDR 显示器收到 PQ 交换链导致偏色发灰。
+- **抗偏紫/抗高光裁切色域映射**：显式启用 `tone-mapping=spline`、`gamut-mapping-mode=perceptual`、`hdr-compute-peak=yes`（`99.995` 百分位 + `0.30` 对比度恢复）、`dither-depth=auto` 与 `inverse-tone-mapping=no`，根治 BT.2020 亮部裁切偏品红与暗部色带。
+- **杜比视界 Profile 5 自动保护与诊断增强**：在「设置 → 播放」新增「杜比视界与 HDR 色彩保护」（默认「自动保护」），在起播前依据 Jellyfin 元数据并在运行时二次检测 `dolby-vision-profile=5` / `colormatrix=dolbyvision`，自动切至 `videotoolbox-copy` 让 `libplacebo + libdovi` 完整重塑 IPT-PQ-C2 色彩，彻底告别 DV5 偏紫/偏绿；诊断 HUD（`I`）同步展示 DV Profile、色彩矩阵与重塑保护状态。
+
+### 字幕更好看（影院级排版与护眼渲染）
+
+- **四大影院字幕排版预设（`SubtitleStylePreset`）**：告别 mpv 原生粗黑边，默认启用「影院描边」（柔白 `#F4F5F7`、44pt 均衡字号、微柔化细描边 + 轻投影、充裕底边距与行距、HarfBuzz 复杂塑形与时间轴去闪烁），并提供「柔影无框」「暗底衬托」「经典暖黄」一键切换，新增「冬青黑体」「楷体」字体支持。
+- **HDR 柔光护眼白（`sub-hdr-peak=203`）**：默认遵循 ITU-R BT.2408 203 nit 参照白，暗房在 XDR / HDR 屏幕上观看高动态影片时字幕清晰不刺眼（可在设置中关闭）。
+- **播放内快捷调控与明暗双景实时预览**：播放栏字幕弹窗依据 `subtitleSizeCapability` 为文本字幕提供单行紧凑「小/标准/大 + 样式切换」，图片字幕给出只读提示；设置页字幕预览升级为暗场 + 亮光斑双景画布，完整反映预设、描边、底衬与位置。
+
+### 界面空间与视觉打磨
+
+- **继续观看与海报卡贴底微光进度细线**：移除悬空灰色长条，改为紧贴卡片底边随圆角自然裁切的 `2pt` 纯白微光进度细线（`CardEdgeProgressBar`），层级置于悬停暗幕之上，悬停永不发灰且不再切割剧照构图。
+- **详情页「继续观看」双层推进填充主按钮（`CinemaResumeButtonStyle`）**：移除生硬的 `继续观看 (42%)` 括号百分比文本，改为双层反色水箱推进胶囊（已看区域纯白填充 + 深黑字、未看区域暗磨砂玻璃 + 纯白字，文字在进度边界处依然保持 AAA 对比度），并在电影与剧集详情统一内嵌 `剩 XX 分钟` 提示与悬停精确百分比。
+- **全站主页面悬浮无底槽纵向滚动条（`.overlayVerticalScrollBar()`）**：针对外接鼠标或系统「始终显示滚动条」触发的 macOS 传统右侧灰槽，`OverlayVerticalScrollProbeView` 强制锁定 `.overlay` 悬浮滚动条并移除滚动底色背景，同时监听系统样式变更；主页面 100% 铺满释放右侧空间，滚动或悬停右缘仍浮出可拖动的细长半透明滚动条。
+
 ## v1.0.0 (2026-12-14)
 
 当前正式版本：**1.0.0 / Build 6**，来自 [Version.xcconfig](Config/Version.xcconfig)。设计规格见 [v1.0.md](docs/specs/v1.0.md)。

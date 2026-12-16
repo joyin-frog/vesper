@@ -3,7 +3,7 @@ import Foundation
 import Libmpv
 import QuartzCore
 
-/// Custom CAMetalLayer implementing both battle-tested macOS MoltenVK fixes:
+/// Custom CAMetalLayer implementing battle-tested macOS MoltenVK fixes:
 /// 1. Ignores MoltenVK's transient 1x1 drawableSize reset that causes flicker or stuck 1x1 output (mpv#13651).
 /// 2. Forces `wantsExtendedDynamicRangeContent` updates onto the main thread so macOS actually activates XDR/EDR mode.
 final class VesperMetalLayer: CAMetalLayer, @unchecked Sendable {
@@ -118,6 +118,8 @@ final class MPVMetalSurface: NSView {
         let failure: String?
         let paused: Bool
         let pausedForCache: Bool
+        let seeking: Bool
+        let seekRevision: UInt64
         let position: Double?
         let duration: Double?
         let cacheTime: Double?
@@ -140,6 +142,9 @@ final class MPVMetalSurface: NSView {
         let pixelFormat: String?
         let primaries: String?
         let gamma: String?
+        let colorMatrix: String?
+        let dolbyVisionProfile: Int?
+        let hdrHintEnabled: Bool
         let sigPeak: Double?
         let audioCodec: String?
         let audioInChannels: String?
@@ -173,7 +178,9 @@ final class MPVMetalSurface: NSView {
     private var fixedLogicalSize: CGSize = CGSize(width: 1280, height: 720)
     private var fixedBackingScale: CGFloat = 2.0
     private var videoLayout: VideoLayout?
+    private var onVideoReady: (@MainActor () -> Void)?
     nonisolated(unsafe) private var windowObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
 
     override init(frame frameRect: NSRect) {
         let safeRect = (frameRect.width > 1 && frameRect.height > 1)
@@ -184,6 +191,7 @@ final class MPVMetalSurface: NSView {
         super.init(frame: safeRect)
         configureMetalLayer(for: safeRect)
         bindEngineCallbacks()
+        observeScreenParameters()
     }
 
     required init?(coder: NSCoder) {
@@ -192,11 +200,15 @@ final class MPVMetalSurface: NSView {
         super.init(coder: coder)
         configureMetalLayer(for: bounds.width > 1 ? bounds : NSRect(x: 0, y: 0, width: 1280, height: 720))
         bindEngineCallbacks()
+        observeScreenParameters()
     }
 
     deinit {
         for observer in windowObservers {
             NotificationCenter.default.removeObserver(observer)
+        }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
         }
         // Guarantee libmpv / MoltenVK finishes tearing down BEFORE `metalLayer` is deallocated.
         engine.shutdown()
@@ -204,6 +216,10 @@ final class MPVMetalSurface: NSView {
 
     override func makeBackingLayer() -> CALayer {
         hostLayer
+    }
+
+    func setVideoReadyHandler(_ handler: @escaping @MainActor () -> Void) {
+        onVideoReady = handler
     }
 
     private func bindEngineCallbacks() {
@@ -216,6 +232,28 @@ final class MPVMetalSurface: NSView {
                 }
             }
         }
+        engine.setVideoReadyHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.onVideoReady?()
+            }
+        }
+    }
+
+    private func observeScreenParameters() {
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pushCurrentDisplayCapability()
+            }
+        }
+    }
+
+    private func pushCurrentDisplayCapability() {
+        engine.updateDisplayCapability(displayCapability)
     }
 
     private func configureMetalLayer(for rect: NSRect) {
@@ -393,6 +431,7 @@ final class MPVMetalSurface: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         syncMetalLayerGeometry()
+        pushCurrentDisplayCapability()
     }
 
     override func viewDidMoveToWindow() {
@@ -406,17 +445,20 @@ final class MPVMetalSurface: NSView {
                 NSWindow.didResizeNotification,
                 NSWindow.didEndLiveResizeNotification,
                 NSWindow.didEnterFullScreenNotification,
-                NSWindow.didExitFullScreenNotification
+                NSWindow.didExitFullScreenNotification,
+                NSWindow.didChangeScreenNotification
             ]
             windowObservers = names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.syncMetalLayerGeometry()
+                        self?.pushCurrentDisplayCapability()
                     }
                 }
             }
         }
         syncMetalLayerGeometry()
+        pushCurrentDisplayCapability()
     }
 
     func syncMetalLayerGeometry(explicitSize: CGSize? = nil) {
@@ -446,7 +488,7 @@ final class MPVMetalSurface: NSView {
     // MARK: - Main-Thread Display Capabilities (Honest EDR Reporting)
 
     var renderBackendDescription: String {
-        "Metal / MoltenVK (gpu-next · libplacebo)"
+        "Metal / MoltenVK (gpu-next · libplacebo · libdovi)"
     }
 
     var displayPotentialEDRHeadroom: Double {
@@ -459,30 +501,52 @@ final class MPVMetalSurface: NSView {
         return Double(screen?.maximumExtendedDynamicRangeColorComponentValue ?? 0)
     }
 
+    var displayCapability: ColorPipeline.DisplayCapability {
+        ColorPipeline.DisplayCapability(
+            potentialEDRHeadroom: displayPotentialEDRHeadroom,
+            currentEDRHeadroom: displayCurrentEDRHeadroom
+        )
+    }
+
     var isMetalEDRActive: Bool {
         metalLayer.wantsExtendedDynamicRangeContent
     }
 
     // MARK: - Async Engine Commands (Never Block Main Thread)
 
+    func prewarmEngine() {
+        engine.prewarm(displayCapability: displayCapability)
+    }
+
     func configureInitialPreferences(
         hdrPassthrough: Bool,
+        dolbyVisionMode: ColorPipeline.DolbyVisionMode,
         bufferMB: Int,
         volume: Double,
         muted: Bool,
-        subtitleScale: Double
+        subtitleParams: SubtitleRenderConfig.Parameters
     ) {
         engine.configureInitialPreferences(
             hdrPassthrough: hdrPassthrough,
+            dolbyVisionMode: dolbyVisionMode,
+            displayCapability: displayCapability,
             bufferMB: bufferMB,
             volume: volume,
             muted: muted,
-            subtitleScale: subtitleScale
+            subtitleParams: subtitleParams
         )
     }
 
     func setHDRPassthroughPreference(_ enabled: Bool) {
         engine.setHDRPassthroughPreference(enabled)
+    }
+
+    func setDolbyVisionMode(_ mode: ColorPipeline.DolbyVisionMode) {
+        engine.setDolbyVisionMode(mode)
+    }
+
+    func updateSubtitleRenderParameters(_ params: SubtitleRenderConfig.Parameters) {
+        engine.updateSubtitleRenderParameters(params)
     }
 
     func setVideoLayerVisible(_ visible: Bool) {
@@ -494,10 +558,32 @@ final class MPVMetalSurface: NSView {
         CATransaction.commit()
     }
 
-    func load(url: URL, authorization: String?, proxyURL: String?, position: Double) {
+    func load(
+        url: URL,
+        authorization: String?,
+        proxyURL: String?,
+        position: Double,
+        sourceColorHint: ColorPipeline.SourceColorHint = .unknown
+    ) {
         videoLayout = nil
         setVideoLayerVisible(false)
-        engine.load(url: url, authorization: authorization, proxyURL: proxyURL, position: position)
+        engine.load(
+            url: url,
+            authorization: authorization,
+            proxyURL: proxyURL,
+            position: position,
+            sourceColorHint: sourceColorHint,
+            displayCapability: displayCapability
+        )
+    }
+
+    func seek(
+        to target: Double,
+        durationHint: Double,
+        intent: PlaybackTuning.SeekIntent,
+        revision: UInt64
+    ) {
+        engine.seek(to: target, durationHint: durationHint, intent: intent, revision: revision)
     }
 
     func screenshot(to file: URL, completion: @escaping @Sendable (Bool) -> Void) {
@@ -516,8 +602,13 @@ final class MPVMetalSurface: NSView {
         engine.setBufferMB(bufferMB)
     }
 
-    func selectExternalSubtitle(path: String, title: String, language: String?, select: Bool = true,
-                                completion: @escaping @Sendable (Bool) -> Void) {
+    func selectExternalSubtitle(
+        path: String,
+        title: String,
+        language: String?,
+        select: Bool = true,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
         engine.selectExternalSubtitle(path: path, title: title, language: language, select: select, completion: completion)
     }
 
@@ -533,5 +624,3 @@ final class MPVMetalSurface: NSView {
         engine.shutdown()
     }
 }
-
-// MARK: - Dedicated Background Serial MPV Engine (Zero Main-Thread Locking)

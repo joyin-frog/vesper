@@ -409,8 +409,8 @@ struct BrowseView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 2)
+                .overlayVerticalScrollBar()
             }
-            .scrollIndicators(.hidden)
 
             Spacer(minLength: 0)
 

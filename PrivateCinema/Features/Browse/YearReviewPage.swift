@@ -86,9 +86,9 @@ struct YearReviewPage: View {
             .background(alignment: .top) {
                 BrowseScrollOffsetReader(coordinateSpaceName: "yearReviewScroll")
             }
+            .overlayVerticalScrollBar()
         }
         .coordinateSpace(name: "yearReviewScroll")
-        .scrollIndicators(.hidden)
         .task(id: "\(store.connected)-\(store.demo)-\(store.session?.userID ?? "")") {
             await load()
         }

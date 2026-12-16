@@ -158,6 +158,7 @@ struct PlayerSubtitleSearchModal: View {
                         }
                     }
                     .padding(.vertical, 2)
+                    .overlayVerticalScrollBar()
                 }
             }
         }
