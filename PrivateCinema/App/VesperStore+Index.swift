@@ -84,6 +84,8 @@ extension VesperStore {
                     guard let self, self.generation == currentGeneration, !self.demo else { return }
                     self.indexedLibraryRecords = snapshot.records
                     self.libraryIndexUpdatedAt = snapshot.updatedAt
+                    self.scheduleAutoEnrichment()
+                    self.scheduleAutoSubtitleQueue()
                 }
                 await self?.refreshCacheMetadata()
             } catch {
@@ -285,5 +287,32 @@ extension VesperStore {
                 try? await Task.sleep(for: .milliseconds(160))
             }
         }
+    }
+
+    // MARK: - v1.1 TMDB Auto-Enrichment & Dual-Source Auto-Subtitles
+
+    func scheduleAutoEnrichment(forceRetryNotFound: Bool = false) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard tmdbAutoEnrichmentEnabled, connected, !demo else { return }
+        syncAutomationCoordinators()
+        EnrichmentCoordinator.shared.startBackgroundScan(
+            items: indexedLibraryItems,
+            pauseFlag: warmingPause,
+            forceRetryNotFound: forceRetryNotFound
+        )
+    }
+
+    func scheduleAutoSubtitleQueue(forceResetNegative: Bool = false) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard autoDownloadSubtitlesEnabled, connected, !demo, let client else { return }
+        syncAutomationCoordinators()
+        AutoSubtitleQueue.shared.startBackgroundQueue(
+            continueWatching: continueWatching,
+            recent: shelves.flatMap(\.items),
+            library: indexedLibraryItems,
+            client: client,
+            pauseFlag: warmingPause,
+            forceResetNegative: forceResetNegative
+        )
     }
 }

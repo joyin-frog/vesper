@@ -65,8 +65,6 @@ struct YearReviewPage: View {
                     if summary.isEmpty {
                         ContentUnavailableView {
                             Label("\(String(summary.year)) 年暂无已看记录", systemImage: "sparkles.rectangle.stack")
-                        } description: {
-                            Text("在 Jellyfin 标记或看完影片后，这里会自动点亮你的年度海报墙。")
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 72)
@@ -99,14 +97,9 @@ struct YearReviewPage: View {
 
     private var headerRow: some View {
         HStack(alignment: .bottom, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("\(String(model.selectedYear)) 年度观影回顾")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Cinema.text)
-                Text("基于 Jellyfin 真实已看记录生成 · 不伪造跨端时长")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Cinema.secondary)
-            }
+            Text("\(String(model.selectedYear)) 年度观影回顾")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(Cinema.text)
 
             Spacer(minLength: 12)
 
@@ -257,7 +250,7 @@ struct YearReviewPage: View {
 
                 Spacer()
 
-                Text("共 \(displayed.count) 部")
+                Text("\(displayed.count) 部")
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(Cinema.muted)

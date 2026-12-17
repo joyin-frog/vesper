@@ -24,20 +24,17 @@ struct DetailMetadataLink: View {
     }
 }
 
-// MARK: - Episode List Row (Click Row to Play Immediately, Disclosure Button for Full Synopsis/Specs)
+// MARK: - Episode List Row (Compact 2-line layout, specs via right-click context menu)
 
 struct EpisodeListRow: View {
     let episode: JellyfinItem
     let client: JellyfinClient?
     let isSelected: Bool
-    let isExpanded: Bool
     let isNextUp: Bool
     let canPlay: Bool
     let episodeCode: String?
-    let expandedSpecLine: String?
     let onPlay: () -> Void
     let onRestart: () -> Void
-    let onToggleExpand: () -> Void
     let onToggleWatched: () -> Void
 
     @StateObject var hover = HoverState()
@@ -48,167 +45,108 @@ struct EpisodeListRow: View {
     var showNextUpBadge: Bool { isNextUp && !isInProgress }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Button(action: onPlay) {
             HStack(spacing: 14) {
-                Button(action: onPlay) {
-                    HStack(spacing: 14) {
-                        // 16:9 Episode Still with luminous hover play badge
-                        ZStack {
-                            MediaArtwork(item: episode, client: client, wide: true)
-                                .frame(width: 128, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM))
-
-                            if hover.active && canPlay {
-                                Color.black.opacity(0.38)
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Cinema.background)
-                                    .offset(x: 1)
-                                    .frame(width: 34, height: 34)
-                                    .background(Color.white.opacity(0.95), in: Circle())
-                                    .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
-                                    .transition(reduceMotion ? .identity : .opacity)
-                            }
-
-                            if isWatched && !hover.active {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .frame(width: 20, height: 20)
-                                    .background(.black.opacity(0.58), in: Circle())
-                                    .overlay {
-                                        Circle().strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
-                                    }
-                                    .padding(6)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                                    .accessibilityLabel("已观看")
-                            }
-
-                            if isInProgress {
-                                VStack {
-                                    Spacer()
-                                    ZStack(alignment: .bottom) {
-                                        LinearGradient(
-                                            colors: [.clear, .black.opacity(0.85)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                        .frame(height: 20)
-                                        GeometryReader { geo in
-                                            Capsule()
-                                                .fill(.white.opacity(0.25))
-                                                .overlay(alignment: .leading) {
-                                                    Capsule()
-                                                        .fill(.white.opacity(0.95))
-                                                        .frame(width: geo.size.width * episode.progress)
-                                                }
-                                        }
-                                        .frame(height: 2.5)
-                                        .padding(.horizontal, 6)
-                                        .padding(.bottom, 6)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(width: 128, height: 72)
+                ZStack {
+                    MediaArtwork(item: episode, client: client, wide: true)
+                        .frame(width: 148, height: 83)
                         .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Cinema.radiusSM)
-                                .strokeBorder(
-                                    LinearGradient(colors: [.white.opacity(hover.active ? 0.18 : 0.10), .clear], startPoint: .top, endPoint: .bottom),
-                                    lineWidth: Cinema.hairlineWidth
-                                )
-                        }
 
-                        // Episode Metadata
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 7) {
-                                if let code = episodeCode {
-                                    Text(code)
-                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(Cinema.muted)
-                                        .fixedSize()
-                                }
-                                Text(episode.name)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Cinema.text)
-                                    .lineLimit(1)
-                                if isInProgress {
-                                    Text("正在观看 · \(Int(episode.progress * 100))%")
-                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(Cinema.text)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Cinema.ink(0.12), in: Capsule())
-                                } else if showNextUpBadge {
-                                    Text("下一集")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(Cinema.secondary)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(Cinema.tonalFill, in: Capsule())
-                                }
-                            }
-
-                            if let overview = episode.overview, !overview.isEmpty {
-                                Text(overview)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Cinema.secondary)
-                                    .lineLimit(isExpanded ? nil : 2)
-                                    .lineSpacing(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if hover.active && canPlay {
+                        Color.black.opacity(0.34)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Cinema.darkCanvas)
+                            .offset(x: 1)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.95), in: Circle())
+                            .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                            .transition(reduceMotion ? .identity : .opacity)
                     }
-                    .contentShape(Rectangle())
+
+                    if isWatched && !hover.active {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .frame(width: 20, height: 20)
+                            .background(.black.opacity(0.58), in: Circle())
+                            .overlay {
+                                Circle().strokeBorder(.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                            }
+                            .padding(6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .accessibilityLabel("已观看")
+                    }
+
+                    if isInProgress {
+                        CardEdgeProgressBar(
+                            progress: episode.progress,
+                            cornerRadius: Cinema.radiusSM,
+                            barHeight: 2,
+                            scrimHeight: 18
+                        )
+                    }
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .disabled(!canPlay)
-                .accessibilityLabel("播放 \(episode.name)")
+                .frame(width: 148, height: 83)
+                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Cinema.radiusSM)
+                        .strokeBorder(
+                            LinearGradient(colors: [.white.opacity(hover.active ? 0.18 : 0.10), .clear], startPoint: .top, endPoint: .bottom),
+                            lineWidth: Cinema.hairlineWidth
+                        )
+                        .allowsHitTesting(false)
+                }
 
-                // Duration + Secondary Disclosure Button for Synopsis / Specs
-                HStack(spacing: 10) {
-                    if episode.seconds > 0 {
-                        Text("\(max(Int(episode.seconds / 60), 1)) 分钟")
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(Cinema.muted)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) {
+                        if let code = episodeCode {
+                            Text(code)
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Cinema.muted)
+                                .fixedSize()
+                        }
+                        Text(episode.name)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Cinema.text)
+                            .lineLimit(1)
+                        if showNextUpBadge {
+                            Text("下一集")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Cinema.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Cinema.tonalFill, in: Capsule())
+                        }
                     }
-                    Button(action: onToggleExpand) {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Cinema.ink(isExpanded ? 0.86 : 0.48))
-                            .frame(width: 28, height: 28)
-                            .background(Cinema.ink(isExpanded ? 0.12 : 0.05), in: Circle())
+
+                    if let overview = episode.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                        Text(overview)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(2)
+                            .lineSpacing(2)
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .help(isExpanded ? "收起简介与规格" : "展开完整简介与规格")
-                    .accessibilityLabel(isExpanded ? "收起简介与规格" : "展开完整简介与规格")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if episode.seconds > 0 {
+                    Text("\(max(Int(episode.seconds / 60), 1)) 分钟")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(Cinema.muted)
+                        .fixedSize()
+                        .padding(.trailing, 4)
                 }
             }
             .padding(10)
-
-            if isExpanded, let specLine = expandedSpecLine, !specLine.isEmpty {
-                Divider()
-                    .overlay(Cinema.cardBorder(0.07))
-                    .padding(.horizontal, 12)
-                HStack(spacing: 12) {
-                    Text(specLine)
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Cinema.secondary)
-                        .lineLimit(2)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .disabled(!canPlay)
+        .accessibilityLabel("播放 \(episode.name)")
         .modifier(TonalPanel(radius: Cinema.radiusLG, color: (isSelected || hover.active) ? Cinema.raised : Cinema.surface))
         .overlay {
             if isSelected || hover.active {
@@ -224,7 +162,6 @@ struct EpisodeListRow: View {
             if episode.progress > 0 {
                 Button("从头播放", action: onRestart)
             }
-            Button(isExpanded ? "收起简介与规格" : "展开简介与规格", action: onToggleExpand)
             Divider()
             Button(isWatched ? "标为未看" : "标为已看", action: onToggleWatched)
         }
@@ -237,6 +174,7 @@ struct PersonChipCard: View {
     let person: JellyfinItem.Person
     let subtitle: String?
     let client: JellyfinClient?
+    var fallbackAvatarURL: URL? = nil
     let onSelect: (() -> Void)?
 
     @StateObject var hover = HoverState()
@@ -247,7 +185,13 @@ struct PersonChipCard: View {
             onSelect?()
         } label: {
             VStack(spacing: 8) {
-                PersonAvatar(person: person, client: client, size: 64, highlighted: hover.active && onSelect != nil)
+                PersonAvatar(
+                    person: person,
+                    client: client,
+                    fallbackURL: fallbackAvatarURL,
+                    size: 64,
+                    highlighted: hover.active && onSelect != nil
+                )
                 VStack(spacing: 2) {
                     Text(person.name)
                         .font(.system(size: 12, weight: .medium))
@@ -278,6 +222,7 @@ struct PersonChipCard: View {
 struct PersonAvatar: View {
     let person: JellyfinItem.Person
     let client: JellyfinClient?
+    var fallbackURL: URL? = nil
     var size: CGFloat = 64
     var highlighted = false
 
@@ -318,6 +263,29 @@ struct PersonAvatar: View {
                     guard let image = await ArtworkCache.shared.image(for: url, client: client),
                           !Task.isCancelled else { return }
                     loaded.wrappedValue = (url, image)
+                }
+            } else if let fallbackURL {
+                let resolved = (loaded.wrappedValue?.0 == fallbackURL ? loaded.wrappedValue?.1 : nil)
+                    ?? ArtworkCache.shared.cachedImage(for: fallbackURL)
+                Group {
+                    if let image = resolved {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        monogramView
+                    }
+                }
+                .task(id: fallbackURL) {
+                    if let cached = ArtworkCache.shared.cachedImage(for: fallbackURL) {
+                        loaded.wrappedValue = (fallbackURL, cached)
+                        return
+                    }
+                    let image = client != nil
+                        ? await ArtworkCache.shared.image(forExternalURL: fallbackURL)
+                        : await ArtworkCache.shared.cachedImageFromDiskOrMemory(for: fallbackURL)
+                    guard let image, !Task.isCancelled else { return }
+                    loaded.wrappedValue = (fallbackURL, image)
                 }
             } else {
                 monogramView

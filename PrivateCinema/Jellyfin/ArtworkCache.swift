@@ -63,6 +63,34 @@ final class ArtworkCache: @unchecked Sendable {
         }
     }
 
+    /// Loads an HTTPS external artwork URL (e.g. `image.tmdb.org`) through Vesper's unified
+    /// memory + disk cache, allowing TMDB fallback posters/backdrops to work seamlessly offline.
+    func image(forExternalURL url: URL) async -> NSImage? {
+        guard url.scheme?.lowercased() == "https" else { return nil }
+        return await image(for: url) { target in
+            var request = URLRequest(url: target, timeoutInterval: 15)
+            request.setValue("Vesper/1.1", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
+            return data
+        }
+    }
+
+    func prefetchExternal(url: URL) async {
+        guard url.scheme?.lowercased() == "https" else { return }
+        await prefetch(url: url) { target in
+            var request = URLRequest(url: target, timeoutInterval: 15)
+            request.setValue("Vesper/1.1", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
+            return data
+        }
+    }
+
     func clear() {
         memory.removeAllObjects()
         let store = disk

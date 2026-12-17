@@ -96,9 +96,7 @@ struct PersonPage: View {
                         .padding(.top, 56)
                 } else if model.items.isEmpty {
                     ContentUnavailableView {
-                        Label("当前媒体库暂无相关作品", systemImage: "film.stack")
-                    } description: {
-                        Text("未在已连接的媒体库中找到 \(person.name) 的电影或剧集。")
+                        Label("暂无相关作品", systemImage: "film.stack")
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 48)

@@ -43,7 +43,7 @@ extension PlayerView {
                     .help("切换字幕样式（当前：\(player.subtitleStylePreset.title)）")
                 }
             case .bitmap(let kind):
-                Text("\(kind) 图片字幕由原画决定，不支持调整字号与样式")
+                Text("\(kind) 图片字幕")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.white.opacity(0.45))
                     .lineLimit(1)

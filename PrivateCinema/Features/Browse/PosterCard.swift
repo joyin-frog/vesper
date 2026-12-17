@@ -22,14 +22,14 @@ struct PosterCard: View {
     var isWatched: Bool { item.userData?.played == true }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Button {
-                if let onCommandSelect, NSEvent.modifierFlags.contains(.command) {
-                    onCommandSelect()
-                } else {
-                    show()
-                }
-            } label: {
+        Button {
+            if let onCommandSelect, NSEvent.modifierFlags.contains(.command) {
+                onCommandSelect()
+            } else {
+                show()
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
                 MediaArtwork(item: item, client: client, cacheServerAddress: cacheServerAddress, wide: wide)
                     .aspectRatio(wide ? 16.0 / 9 : 2.0 / 3, contentMode: .fit)
                     .saturation(isWatched ? 0.84 : 1.0)
@@ -40,7 +40,7 @@ struct PosterCard: View {
                             .strokeBorder(
                                 LinearGradient(
                                     colors: [
-                                        Cinema.cardBorder(hover.active ? 0.16 : 0.08),
+                                        Cinema.cardBorder(hover.active ? 0.18 : 0.08),
                                         .clear,
                                         .clear
                                     ],
@@ -51,173 +51,121 @@ struct PosterCard: View {
                             )
                             .allowsHitTesting(false)
                     }
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .focused($focused)
-            .accessibilityLabel(item.title)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .overlay {
-                // Multi-select state overlay (distinct from keyboard focus ring)
-                if selecting {
-                    ZStack(alignment: .topTrailing) {
-                        if selected {
-                            RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                                .fill(Color.white.opacity(0.12))
-                                .overlay {
+                    .overlay {
+                        if selecting {
+                            ZStack(alignment: .topTrailing) {
+                                if selected {
                                     RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                                        .strokeBorder(Color.white, lineWidth: 2)
+                                        .fill(Color.white.opacity(0.12))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: Cinema.cardRadius)
+                                                .strokeBorder(Color.white, lineWidth: 2)
+                                        }
                                 }
-                        }
 
-                        ZStack {
-                            Circle()
-                                .fill(selected ? Color.white : Color.black.opacity(0.50))
-                                .overlay {
-                                    if !selected {
-                                        Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1.25)
+                                ZStack {
+                                    Circle()
+                                        .fill(selected ? Color.white : Color.black.opacity(0.50))
+                                        .overlay {
+                                            if !selected {
+                                                Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1.25)
+                                            }
+                                        }
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Cinema.darkCanvas)
                                     }
                                 }
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Cinema.darkCanvas)
+                                .frame(width: 20, height: 20)
+                                .padding(9)
                             }
-                        }
-                        .frame(width: 20, height: 20)
-                        .padding(9)
-                    }
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                // Restrained achromatic badges (zero colored stickers)
-                if !selecting && !hover.active {
-                    if isWatched {
-                        ZStack {
-                            Circle()
-                                .fill(Color.black.opacity(0.56))
-                                .overlay {
-                                    Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
-                                }
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.92))
-                        }
-                        .frame(width: 20, height: 20)
-                        .padding(9)
-                        .allowsHitTesting(false)
-                        .accessibilityLabel("已观看")
-                    } else if item.isSeries, let unplayed = item.userData?.unplayedItemCount, unplayed > 0 {
-                        Text("\(unplayed)")
-                            .font(.system(size: 10, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.92))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.60), in: Capsule())
-                            .overlay {
-                                Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                            }
-                            .padding(9)
                             .allowsHitTesting(false)
+                        }
                     }
-                }
-            }
-            .overlay {
-                // Pure cinema hover overlay: centered luminous white play + stable top-right ••• menu
-                if !selecting {
-                    ZStack {
-                        if hover.active {
-                            RoundedRectangle(cornerRadius: Cinema.cardRadius)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [.clear, Color.black.opacity(0.18), Color.black.opacity(0.72)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                                .allowsHitTesting(false)
-
-                            if item.type != "BoxSet" {
-                                Button(action: play) {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Cinema.darkCanvas)
-                                        .offset(x: 1)
-                                        .frame(width: 40, height: 40)
-                                        .background(Color.white.opacity(0.95), in: Circle())
-                                        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                    .overlay(alignment: .topTrailing) {
+                        if !selecting && !hover.active {
+                            if isWatched {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.black.opacity(0.56))
+                                        .overlay {
+                                            Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+                                        }
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(0.92))
                                 }
-                                .buttonStyle(.plain)
-                                .focusEffectDisabled()
-                                .help("播放 \(item.title)")
-                                .accessibilityLabel("播放 \(item.title)")
+                                .frame(width: 20, height: 20)
+                                .padding(9)
+                                .allowsHitTesting(false)
+                                .accessibilityLabel("已观看")
+                            } else if item.isSeries, let unplayed = item.userData?.unplayedItemCount, unplayed > 0 {
+                                Text("\(unplayed)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.white.opacity(0.92))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.black.opacity(0.60), in: Capsule())
+                                    .overlay {
+                                        Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                                    }
+                                    .padding(9)
+                                    .allowsHitTesting(false)
                             }
                         }
-
-                        Menu {
-                            cardMenuItems
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .frame(width: 28, height: 28)
-                                .background(Color.black.opacity(0.58), in: Circle())
-                                .overlay {
-                                    Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                                }
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .padding(8)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .opacity(hover.active ? 1 : 0)
-                        .allowsHitTesting(hover.active)
-                        .help("更多操作")
-                        .accessibilityLabel("更多操作")
                     }
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hover.active)
-                }
-            }
-            .overlay {
-                // Keyboard focus ring: 2pt #D6E4FF outer ring with 3pt offset (distinct from multi-select)
-                if focused {
-                    RoundedRectangle(cornerRadius: Cinema.cardRadius + 3)
-                        .strokeBorder(Cinema.focusRing, lineWidth: 2)
-                        .padding(-4)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                // Edge-to-edge luminous hairline progress bar above hover scrim (both wide and 2:3 cards)
-                if item.progress > 0 && item.userData?.played != true {
-                    CardEdgeProgressBar(progress: item.progress)
-                }
-            }
-            .shadow(
-                color: .black.opacity(Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).opacity),
-                radius: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).radius,
-                y: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).y
-            )
+                    .overlay {
+                        if !selecting && hover.active {
+                            RoundedRectangle(cornerRadius: Cinema.cardRadius)
+                                .fill(Color.white.opacity(0.05))
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .overlay {
+                        if focused {
+                            RoundedRectangle(cornerRadius: Cinema.cardRadius + 3)
+                                .strokeBorder(Cinema.focusRing, lineWidth: 2)
+                                .padding(-4)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .overlay {
+                        if item.progress > 0 && item.userData?.played != true {
+                            CardEdgeProgressBar(progress: item.progress)
+                        }
+                    }
+                    .shadow(
+                        color: .black.opacity(Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).opacity),
+                        radius: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).radius,
+                        y: Cinema.cardShadow(isLight: colorScheme == .light, hovered: hover.active).y
+                    )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Cinema.text.opacity(0.92))
-                    .lineLimit(1)
-                Text(subtitleText)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(Cinema.muted)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Cinema.text.opacity(0.92))
+                        .lineLimit(1)
+                    Text(subtitleText)
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(Cinema.muted)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 2)
             }
-            .padding(.horizontal, 2)
+            .scaleEffect(reduceMotion || !hover.active ? 1.0 : 1.015)
+            .offset(y: reduceMotion || !hover.active ? 0 : -4)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hover.active)
+            .contentShape(Rectangle())
         }
-        .scaleEffect(reduceMotion || !hover.active ? 1.0 : 1.015)
-        .offset(y: reduceMotion || !hover.active ? 0 : -4)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hover.active)
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .focused($focused)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contentShape(Rectangle())
         .onHover { hover.active = $0 }
         .contextMenu { cardMenuItems }
     }

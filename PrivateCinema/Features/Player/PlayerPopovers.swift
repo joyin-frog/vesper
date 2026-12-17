@@ -130,7 +130,7 @@ extension PlayerView {
 
     @ViewBuilder
     var subtitleFooterActions: some View {
-        let canSearchOnline = store.onlineSubtitleSearchEnabled && store.hasOpenSubtitlesAPIKey && player.current != nil
+        let canSearchOnline = store.hasOpenSubtitlesAPIKey && player.current != nil
         if canSearchOnline {
             HStack(spacing: 6) {
                 PopoverFooterButton(symbol: "folder", title: "本地字幕") {
@@ -313,10 +313,6 @@ extension PlayerView {
                         } else if let mins = durationMinutes {
                             Text("\(mins) 分钟")
                                 .foregroundStyle(Color.white.opacity(0.46))
-                        }
-                        if isWatched && !isCurrent {
-                            Text("· 已观看")
-                                .foregroundStyle(Color.white.opacity(0.38))
                         }
                     }
                     .font(.system(size: 11))

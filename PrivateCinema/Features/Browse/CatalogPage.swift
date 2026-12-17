@@ -180,26 +180,32 @@ struct CatalogPage: View {
                 }
             }
         } else if route == .collections {
-            HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("合集")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Cinema.text)
-                Spacer(minLength: 8)
                 if model.total > 0 {
-                    Text("共 \(model.total) 个")
-                        .font(.system(size: 12))
+                    Text("\(model.total)")
+                        .font(.system(size: 13, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(Cinema.muted)
                 }
+                Spacer(minLength: 8)
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    if model.total > 0 {
-                        Text("共 \(model.total) 项")
-                            .font(.system(size: 12, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(Cinema.secondary)
+                HStack(alignment: .center, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(route.title)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(Cinema.text)
+                            .lineLimit(1)
+                        if model.total > 0 {
+                            Text("\(model.total)")
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(Cinema.muted)
+                        }
                     }
 
                     if !model.filterBarExpanded && model.activeFilterCount > 0 {
@@ -219,31 +225,22 @@ struct CatalogPage: View {
                     .pickerStyle(.menu)
                     .fixedSize()
 
-                    Button {
-                        model.selecting.toggle()
-                        if !model.selecting { model.selectedIDs.removeAll() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: model.selecting ? "checkmark" : "checkmark.circle")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(model.selecting ? "完成" : "多选")
-                                .font(.system(size: 12, weight: model.selecting ? .semibold : .medium))
+                    if model.selecting {
+                        Button {
+                            model.selecting = false
+                            model.selectedIDs.removeAll()
+                        } label: {
+                            Text("完成")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Cinema.primaryText)
+                                .padding(.horizontal, 12)
+                                .frame(height: 30)
+                                .background(Cinema.primaryFill, in: Capsule())
                         }
-                        .foregroundStyle(model.selecting ? Cinema.primaryText : Cinema.ink(0.82))
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(model.selecting ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
-                        .overlay {
-                            if !model.selecting {
-                                Capsule()
-                                    .strokeBorder(Cinema.specularHighlight, lineWidth: Cinema.hairlineWidth)
-                                    .allowsHitTesting(false)
-                            }
-                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .accessibilityLabel("完成多选")
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .accessibilityLabel(model.selecting ? "完成多选" : "多选")
                 }
 
                 if model.filterBarExpanded {

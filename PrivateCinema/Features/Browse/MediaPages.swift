@@ -7,7 +7,6 @@ struct HomePage: View {
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
     var openLibrary: ((String, String) -> Void)? = nil
-    var openTonightPicker: (() -> Void)? = nil
     var openYearReview: (() -> Void)? = nil
     var onAmbientImage: ((NSImage, String) -> Void)? = nil
     var onAmbientItem: ((JellyfinItem) -> Void)? = nil
@@ -97,12 +96,6 @@ struct HomePage: View {
                         .id(section.id)
                     }
                 }
-
-                if let openYearReview, store.connected || store.demo {
-                    yearReviewFooterCard(action: openYearReview)
-                        .padding(.horizontal, Cinema.sidePadding)
-                        .padding(.top, 4)
-                }
             }
             .scrollTargetLayout()
             .padding(.bottom, 96)
@@ -180,12 +173,16 @@ struct HomePage: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: 0) {
-                stageHeroContent(active: active)
-                    .padding(.top, 76)
-                    .padding(.horizontal, Cinema.sidePadding)
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { show(active) }
 
-                Spacer(minLength: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 48)
+
+                stageHeroContent(active: active)
+                    .padding(.horizontal, Cinema.sidePadding)
+                    .padding(.bottom, 22)
 
                 continueWatchingRail(items: items, activeIdx: activeIdx)
                     .padding(.bottom, 12)
@@ -208,58 +205,28 @@ struct HomePage: View {
     func stageHeroContent(active: JellyfinItem) -> some View {
         let isFav = active.userData?.isFavorite == true
 
-        // Editorial hero metadata & primary actions with locked slot heights
-        // so hovering across Continue Watching cards produces 0pt vertical/font jump.
-        return VStack(alignment: .leading, spacing: 8) {
-            Group {
-                if let overline = stageOverline(for: active) {
-                    Text(overline)
-                        .font(.system(size: 11, weight: .medium))
-                        .tracking(active.type == "Episode" ? 0.4 : 2.0)
-                        .foregroundStyle(Color.white.opacity(0.76))
-                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                        .lineLimit(1)
-                } else {
-                    Color.clear
-                }
+        // Restrained Hero: Title + single metadata line + Play & Favorite only — lets backdrop breathe.
+        return VStack(alignment: .leading, spacing: 9) {
+            Button { show(active) } label: {
+                Text(active.title)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .frame(height: 42, alignment: .leading)
+                    .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
             }
-            .frame(height: 16, alignment: .leading)
-
-            Text(active.title)
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Color.white)
-                .lineLimit(1)
-                .frame(height: 42, alignment: .leading)
-                .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
 
             stageMetadataRow(for: active)
                 .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                 .frame(height: 18, alignment: .leading)
-
-            Group {
-                if let overview = active.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
-                    Text(overview)
-                        .font(.system(size: 13))
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.white.opacity(0.86))
-                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                        .lineLimit(2)
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(maxWidth: 540, minHeight: 38, maxHeight: 38, alignment: .topLeading)
 
             HStack(spacing: 10) {
                 Button { play(active) } label: {
                     Label(primaryActionLabel(for: active), systemImage: "play.fill")
                 }
                 .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
-
-                Button { show(active) } label: {
-                    Text("详情")
-                }
-                .buttonStyle(CinemaButtonStyle(overArtwork: true))
 
                 Button {
                     Task { _ = await store.mark(active, favorite: !isFav) }
@@ -327,57 +294,14 @@ struct HomePage: View {
         }
     }
 
-    func yearReviewFooterCard(action: @escaping () -> Void) -> some View {
-        let currentYear = Calendar.current.component(.year, from: Date())
-        return Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles.rectangle.stack")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Cinema.ink(0.76))
-                    .frame(width: 34, height: 34)
-                    .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("年度回顾 · \(String(currentYear))")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Cinema.text)
-                    Text("按年份重温你点亮的海报墙，并导出高清长图或桌面壁纸")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Cinema.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 12)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Cinema.muted)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .modifier(TonalPanel(radius: Cinema.radiusLG, color: Cinema.surface.opacity(0.78)))
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel("打开年度观影回顾")
-    }
-
-    func stageOverline(for item: JellyfinItem) -> String? {
+    func stageMetadataRow(for item: JellyfinItem) -> some View {
+        var parts: [String] = []
         if item.type == "Episode" {
             let ep = item.episodeLabel
             if !ep.isEmpty && ep != item.title {
-                return ep
+                parts.append(ep)
             }
         }
-        if let original = item.originalTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !original.isEmpty, original.caseInsensitiveCompare(item.title) != .orderedSame {
-            return original.uppercased()
-        }
-        return nil
-    }
-
-    func stageMetadataRow(for item: JellyfinItem) -> some View {
-        var parts: [String] = []
         if let year = item.productionYear { parts.append(String(year)) }
         if let genres = item.genres?.prefix(2).joined(separator: " / "), !genres.isEmpty {
             parts.append(genres)
@@ -386,7 +310,7 @@ struct HomePage: View {
             parts.append(timeText)
         }
         if let rating = item.communityRating {
-            parts.append("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
+            parts.append(rating.formatted(.number.precision(.fractionLength(1))))
         }
 
         return HStack(spacing: 7) {

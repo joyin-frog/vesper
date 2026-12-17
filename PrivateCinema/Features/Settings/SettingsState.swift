@@ -13,7 +13,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "常规"
-        case .servers: "服务器"
+        case .servers: "媒体"
         case .playback: "播放"
         case .subtitles: "字幕"
         case .shortcuts: "快捷键"
@@ -22,7 +22,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .servers: "server.rack"
+        case .servers: "rectangle.stack"
         case .playback: "play.fill"
         case .subtitles: "captions.bubble"
         case .shortcuts: "keyboard"

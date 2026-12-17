@@ -12,7 +12,7 @@ extension JellyfinClient {
             "sortOrder": "Descending",
             "startIndex": "\(start)",
             "limit": "\(limit)",
-            "fields": "Overview,Genres,OriginalTitle,DateCreated,Width,Height",
+            "fields": "Overview,Genres,OriginalTitle,ProviderIds,DateCreated,Width,Height",
             "enableTotalRecordCount": "true"
         ], timeout: 20))
     }

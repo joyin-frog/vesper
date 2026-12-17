@@ -86,7 +86,6 @@ final class BrowseNavigation: ObservableObject {
     @Published var refreshID = UUID()
     @Published var toolbarFrosted = false
     @Published var catalogSelecting = false
-    @Published var tonightPickerOpen = false
     @Published var playerControlsVisible = true
 
     let carousel = CarouselModel()
@@ -134,6 +133,5 @@ final class BrowseNavigation: ObservableObject {
         toolbarFrosted = false
         catalogSelecting = false
         searchOpen = false
-        tonightPickerOpen = false
     }
 }

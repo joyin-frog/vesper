@@ -42,7 +42,7 @@ final class VesperStore: ObservableObject {
             defaults.set(backgroundCacheEnabled, forKey: "backgroundCacheEnabled")
             if backgroundCacheEnabled {
                 scheduleBackgroundWarming()
-            scheduleLibraryIndexSync()
+                scheduleLibraryIndexSync()
             } else {
                 cancelBackgroundWarming()
             }
@@ -57,9 +57,67 @@ final class VesperStore: ObservableObject {
         }
     }
     @Published var hasOpenSubtitlesAPIKey = false
+    @Published var tmdbAutoEnrichmentEnabled: Bool {
+        didSet {
+            defaults.set(tmdbAutoEnrichmentEnabled, forKey: "tmdbAutoEnrichmentEnabled")
+            syncAutomationCoordinators()
+            if tmdbAutoEnrichmentEnabled {
+                Task {
+                    await refreshTMDBCredentialStatus()
+                    scheduleAutoEnrichment()
+                }
+            }
+        }
+    }
+    @Published var hasTMDBCredential = false
+    @Published var autoDownloadSubtitlesEnabled: Bool {
+        didSet {
+            defaults.set(autoDownloadSubtitlesEnabled, forKey: "autoDownloadSubtitlesEnabled")
+            syncAutomationCoordinators()
+            if autoDownloadSubtitlesEnabled {
+                Task {
+                    await refreshSubtitleProviderCredentials()
+                    scheduleAutoSubtitleQueue()
+                }
+            }
+        }
+    }
+    @Published var hasAssrtToken = false
 
     func refreshOpenSubtitlesKeyStatus() async {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         hasOpenSubtitlesAPIKey = !(await OpenSubtitlesCredentials.readAPIKey() ?? "").isEmpty
+        syncAutomationCoordinators()
+    }
+
+    func refreshTMDBCredentialStatus() async {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        hasTMDBCredential = !(await TMDBCredentials.readCredential() ?? "").isEmpty
+        syncAutomationCoordinators()
+    }
+
+    func refreshAssrtTokenStatus() async {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        hasAssrtToken = !(await AssrtCredentials.readToken() ?? "").isEmpty
+        syncAutomationCoordinators()
+    }
+
+    func refreshSubtitleProviderCredentials() async {
+        await refreshOpenSubtitlesKeyStatus()
+        await refreshAssrtTokenStatus()
+    }
+
+    func syncAutomationCoordinators() {
+        EnrichmentCoordinator.shared.configure(
+            enabled: tmdbAutoEnrichmentEnabled,
+            hasCredential: hasTMDBCredential
+        )
+        AutoSubtitleQueue.shared.configure(
+            enabled: autoDownloadSubtitlesEnabled,
+            preferredLanguage: defaults.string(forKey: "subtitleLanguage") ?? "chi",
+            hasOpenSubtitlesKey: hasOpenSubtitlesAPIKey,
+            hasAssrtToken: hasAssrtToken
+        )
     }
 
     struct Shelf: Identifiable, Codable, Equatable, Sendable {
@@ -98,9 +156,12 @@ final class VesperStore: ObservableObject {
         useVibrancy = defaults.object(forKey: "useVibrancy") as? Bool ?? true
         backgroundCacheEnabled = defaults.object(forKey: "backgroundCacheEnabled") as? Bool ?? true
         onlineSubtitleSearchEnabled = defaults.bool(forKey: "onlineSubtitleSearchEnabled")
-        if onlineSubtitleSearchEnabled {
+        tmdbAutoEnrichmentEnabled = defaults.bool(forKey: "tmdbAutoEnrichmentEnabled")
+        autoDownloadSubtitlesEnabled = defaults.bool(forKey: "autoDownloadSubtitlesEnabled")
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             Task { @MainActor [weak self] in
-                await self?.refreshOpenSubtitlesKeyStatus()
+                await self?.refreshSubtitleProviderCredentials()
+                await self?.refreshTMDBCredentialStatus()
             }
         }
         // Legacy global records have no reliable account owner. Do not assign them
@@ -310,8 +371,11 @@ final class VesperStore: ObservableObject {
                 await cache.clear(serverID: serverID, userID: userID)
                 await meta.clear(serverID: serverID, userID: userID)
                 await idx.clear(serverID: serverID, userID: userID)
+                await MetadataEnrichmentCache.shared.clear(serverID: serverID, userID: userID)
             }
         }
+        EnrichmentCoordinator.shared.resetSession()
+        AutoSubtitleQueue.shared.setActiveAccount(serverID: nil, userID: nil)
         defaults.removeObject(forKey: "serverSession")
         artworkCache.clear()
         Task.detached(priority: .utility) {
@@ -380,8 +444,15 @@ final class VesperStore: ObservableObject {
                 )
                 await catalogCache.save(snapshot, serverID: session.serverID, userID: session.userID)
             }
+            if let session {
+                await EnrichmentCoordinator.shared.hydrate(serverID: session.serverID, userID: session.userID)
+                AutoSubtitleQueue.shared.setActiveAccount(serverID: session.serverID, userID: session.userID)
+                syncAutomationCoordinators()
+            }
             scheduleBackgroundWarming()
             scheduleLibraryIndexSync()
+            scheduleAutoEnrichment()
+            scheduleAutoSubtitleQueue()
         } catch {
             guard self.generation == generation, !Task.isCancelled else { return }
             if case JellyfinError.response(401) = error {
@@ -402,12 +473,15 @@ final class VesperStore: ObservableObject {
         async let metaBytes = metadataCache.diskUsageBytes()
         async let indexBytes = searchIndex.diskUsageBytes()
         async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes)
+        async let enrichmentBytes = MetadataEnrichmentCache.shared.diskUsageBytes()
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + enrichmentBytes)
     }
 
     func clearCaches() async {
         cancelBackgroundWarming()
         cancelLibraryIndexSync()
+        await EnrichmentCoordinator.shared.clearCacheForActiveAccount()
+        AutoSubtitleQueue.shared.cancelAll()
         await artworkCache.clearSync()
         await catalogCache.clearAll()
         await metadataCache.clearAll()

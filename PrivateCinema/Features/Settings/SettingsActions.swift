@@ -24,23 +24,26 @@ extension VesperSettings {
 
     func settingsRow<Trailing: View>(
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Cinema.text)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Cinema.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Cinema.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 10)
             trailing()
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, subtitle == nil ? 12 : 13)
     }
 
     func pillButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -164,7 +167,9 @@ extension VesperSettings {
                 appearanceMode: store.appearanceMode,
                 useVibrancy: store.useVibrancy,
                 backgroundCacheEnabled: store.backgroundCacheEnabled,
-                onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled
+                onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled,
+                tmdbAutoEnrichmentEnabled: store.tmdbAutoEnrichmentEnabled,
+                autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
         } catch { state.message = error.localizedDescription }
@@ -195,6 +200,8 @@ extension VesperSettings {
             store.useVibrancy = configuration.useVibrancy
             store.backgroundCacheEnabled = configuration.backgroundCacheEnabled
             store.onlineSubtitleSearchEnabled = configuration.onlineSubtitleSearchEnabled
+            store.tmdbAutoEnrichmentEnabled = configuration.tmdbAutoEnrichmentEnabled
+            store.autoDownloadSubtitlesEnabled = configuration.autoDownloadSubtitlesEnabled
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
     }
