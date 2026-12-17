@@ -528,27 +528,34 @@ private struct ShelfEdgeControlsModifier: ViewModifier {
                 }
             }
             .overlay(alignment: .leading) {
-                ShelfEdgeChevronButton(
-                    direction: -1,
-                    size: buttonSize,
-                    visible: shelfHover.active && controller.canScrollLeft
-                ) {
-                    controller.page(-1)
+                if shelfHover.active && controller.canScrollLeft {
+                    ShelfEdgeChevronButton(
+                        direction: -1,
+                        size: buttonSize,
+                        visible: true
+                    ) {
+                        controller.page(-1)
+                    }
+                    .padding(.leading, edgeInset)
+                    .offset(y: buttonOffsetY)
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
-                .padding(.leading, edgeInset)
-                .offset(y: buttonOffsetY)
             }
             .overlay(alignment: .trailing) {
-                ShelfEdgeChevronButton(
-                    direction: 1,
-                    size: buttonSize,
-                    visible: shelfHover.active && controller.canScrollRight
-                ) {
-                    controller.page(1)
+                if shelfHover.active && controller.canScrollRight {
+                    ShelfEdgeChevronButton(
+                        direction: 1,
+                        size: buttonSize,
+                        visible: true
+                    ) {
+                        controller.page(1)
+                    }
+                    .padding(.trailing, edgeInset)
+                    .offset(y: buttonOffsetY)
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
-                .padding(.trailing, edgeInset)
-                .offset(y: buttonOffsetY)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: shelfHover.active)
             .onHover { shelfHover.active = $0 }
     }
 }

@@ -8,6 +8,7 @@ struct VesperSettings: View {
     var openYearReview: (() -> Void)? = nil
     @StateObject var state = SettingsState()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
         GeometryReader { geometry in
@@ -16,10 +17,10 @@ struct VesperSettings: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
 
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
                         switch store.settingsTab {
                         case .general: generalTab
-                        case .servers: serversTab
+                        case .servers: mediaTab
                         case .playback: playbackTab
                         case .subtitles: subtitlesTab
                         case .shortcuts: shortcutsTab
@@ -60,7 +61,7 @@ struct VesperSettings: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将停止当前播放，并清除此账户保存在本机的登录凭证、搜索历史与离线片库缓存。")
+            Text("将停止当前播放，并清除此账户在本机的登录凭证与缓存。")
         }
         .onChange(of: store.settingsTab) { _, _ in
             state.message = nil
@@ -77,18 +78,13 @@ struct VesperSettings: View {
         }
     }
 
-    // MARK: - Integrated Page Header & Segmented Tab Bar
+    // MARK: - Page Header & 5-Tab Segmented Bar
 
     var header: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("设置")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Cinema.text)
-                Text("外观、服务器、播放、字幕与快捷键")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Cinema.secondary)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("设置")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(Cinema.text)
 
             HStack(spacing: 6) {
                 ForEach(SettingsTab.allCases) { tab in
@@ -124,51 +120,38 @@ struct VesperSettings: View {
     var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             settingsCard {
-                settingsRow(title: "外观", subtitle: "跟随系统、日间或夜间影院主题（播放画面保持暗房模式）") {
+                settingsRow(title: "外观") {
                     appearanceModeSwitcher
                 }
 
                 cardDivider
 
-                settingsRow(
-                    title: "本地缓存",
-                    subtitle: cacheSubtitle
-                ) {
+                settingsRow(title: "本地缓存", subtitle: cacheSizeLabel) {
                     Button {
                         clearOfflineAndArtworkCache()
                     } label: {
-                        Text(state.clearingCache ? "清除中…" : "清除缓存")
+                        Text(state.clearingCache ? "清除中…" : "清除")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Cinema.text)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Cinema.ink(0.09), in: Capsule())
+                            .background(Cinema.ink(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .disabled(state.clearingCache)
                 }
 
-                cardDivider
-
-                settingsRow(
-                    title: "后台预缓存",
-                    subtitle: "空闲时低速缓存封面、详情、演职员与片库索引；播放视频时自动暂停"
-                ) {
-                    obsidianToggle(label: "后台预缓存", isOn: $store.backgroundCacheEnabled)
-                }
-
                 if !store.hiddenContinueWatchingIDs.isEmpty {
                     cardDivider
-
                     settingsRow(
                         title: "已隐藏续看",
-                        subtitle: "当前隐藏了 \(store.hiddenContinueWatchingIDs.count) 部影片或剧集（再次播放时自动恢复）"
+                        subtitle: "\(store.hiddenContinueWatchingIDs.count) 项"
                     ) {
-                        pillButton("全部恢复") {
+                        pillButton("恢复") {
                             Task {
                                 await store.restoreHiddenContinueWatching()
-                                state.message = "已恢复所有隐藏的继续观看项目。"
+                                state.message = "已恢复所有隐藏项。"
                             }
                         }
                     }
@@ -176,29 +159,20 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "年度回顾", subtitle: "按年份浏览已看海报墙，并导出暗房长图或桌面壁纸") {
+                settingsRow(title: "年度回顾") {
                     pillButton("打开") {
                         openYearReview?()
                     }
                     .disabled(openYearReview == nil || (!store.connected && !store.demo))
                 }
-
-                cardDivider
-
-                settingsRow(title: "预览模式", subtitle: "离线查看内置示例海报与交互布局") {
-                    obsidianToggle(label: "预览模式", isOn: Binding(get: { store.demo }, set: {
-                        store.setDemo($0)
-                        if !$0 { Task { await store.restore() } }
-                    }))
-                }
             }
 
             settingsCard {
-                settingsRow(title: "配置与日志", subtitle: "配置不含登录凭证；日志导出自动遮蔽 Token 与认证头") {
+                settingsRow(title: "设置与日志") {
                     HStack(spacing: 8) {
-                        pillButton("导出配置", action: exportConfiguration)
-                        pillButton("导入配置", action: importConfiguration)
-                        pillButton("导出日志", action: exportLogs)
+                        pillButton("导出", action: exportConfiguration)
+                        pillButton("导入", action: importConfiguration)
+                        pillButton("日志", action: exportLogs)
                     }
                 }
             }
@@ -252,129 +226,120 @@ struct VesperSettings: View {
         }
     }
 
-    var cacheSubtitle: String {
-        var parts: [String] = []
-        if store.cacheSizeBytes > 0 {
-            let formatted = ByteCountFormatter.string(fromByteCount: Int64(store.cacheSizeBytes), countStyle: .file)
-            parts.append("已缓存 \(formatted)")
-        }
-        if store.warmingCache {
-            parts.append("后台预缓存中…")
-        } else if let syncedAt = store.cachedAt {
-            parts.append("上次同步 \(Self.cacheDateFormatter.string(from: syncedAt))")
-        }
-        parts.append("仅缓存图文与目录，不下载视频文件")
-        return parts.joined(separator: " · ")
+    var cacheSizeLabel: String? {
+        guard store.cacheSizeBytes > 0 else { return nil }
+        return ByteCountFormatter.string(fromByteCount: Int64(store.cacheSizeBytes), countStyle: .file)
     }
 
-    // MARK: - Tab 2: Servers
+    // MARK: - Tab 2: Media (Jellyfin + TMDB + Subtitle Sources)
 
-    var serversTab: some View {
+    var mediaTab: some View {
         VStack(alignment: .leading, spacing: 14) {
-            settingsCard {
-                if let session = store.session {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("\(session.serverName) · \(session.userName)")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text(session.address.absoluteString)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Cinema.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(store.connected ? Cinema.online : Cinema.amber)
-                                    .frame(width: 7, height: 7)
-                                Text(store.connected ? "在线" : (store.showingOfflineCache ? "离线缓存" : "离线"))
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(store.connected ? Cinema.online : Cinema.amber)
-                            }
-                        }
-                        .padding(12)
-                        .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+            jellyfinServerCard
+            TMDBEnrichmentSettings(store: store)
+            AutoSubtitleSettings(store: store)
+        }
+    }
 
-                        if let alternate = session.alternateAddress {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("备用地址")
-                                        .font(.system(size: 12, weight: .medium))
-                                    Text(alternate.absoluteString)
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Cinema.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                if let ping = state.alternateLatency {
-                                    Text("\(ping) ms")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(Cinema.ink(0.75))
-                                }
-                                pillButton(state.probing ? "测速中…" : "测速") {
-                                    probeAlternate(alternate)
-                                }
-                                .disabled(state.probing)
-                            }
-                            .padding(12)
-                            .background(Cinema.ink(0.03), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
-                        }
+    private var jellyfinServerCard: some View {
+        settingsCard {
+            if let session = store.session {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(store.connected ? Cinema.online : Cinema.amber)
+                        .frame(width: 7, height: 7)
+                        .help(store.connected ? "已连接" : (store.showingOfflineCache ? "离线缓存" : "离线"))
 
-                        if let notice = store.credentialNotice {
-                            Label(notice, systemImage: "key")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Cinema.amber)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-
-                        HStack(spacing: 8) {
-                            pillButton(state.reconnecting ? "重连中…" : "重新连接") {
-                                reconnectServer()
-                            }
-                            .disabled(state.reconnecting)
-                            pillButton("修改连接") { state.connect = true }
-                            Spacer()
-                            Button {
-                                state.confirmDisconnect = true
-                            } label: {
-                                Text("断开连接")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Color.red.opacity(0.9))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(Color.red.opacity(0.12), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                        }
-                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(session.serverName) · \(session.userName)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        Text(session.address.absoluteString)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
                     }
-                    .padding(14)
-                } else {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("尚未连接 Jellyfin 服务器")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("支持账号密码、Quick Connect 以及同源主备双地址自动切换。")
-                                .font(.system(size: 11))
+
+                    Spacer(minLength: 10)
+
+                    if !store.connected {
+                        pillButton(state.reconnecting ? "重连中…" : "重连") {
+                            reconnectServer()
+                        }
+                        .disabled(state.reconnecting)
+                    }
+
+                    pillButton("修改") { state.connect = true }
+
+                    Menu {
+                        Button("重新连接") { reconnectServer() }
+                            .disabled(state.reconnecting)
+                        Divider()
+                        Button("断开连接", role: .destructive) {
+                            state.confirmDisconnect = true
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Cinema.ink(0.78))
+                            .frame(width: 28, height: 28)
+                            .background(Cinema.ink(0.08), in: Circle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("更多服务器操作")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
+
+                if let alternate = session.alternateAddress {
+                    cardDivider
+                    HStack(spacing: 10) {
+                        Text("备用地址")
+                            .font(.system(size: 12, weight: .medium))
+                        Text(alternate.absoluteString)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let ping = state.alternateLatency {
+                            Text("\(ping) ms")
+                                .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(Cinema.secondary)
                         }
-                        Spacer()
-                        Button {
-                            state.connect = true
-                        } label: {
-                            Text("连接 Jellyfin")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Cinema.primaryText)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(Cinema.primaryFill, in: Capsule())
+                        pillButton(state.probing ? "测速中…" : "测速") {
+                            probeAlternate(alternate)
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                        .disabled(state.probing)
                     }
-                    .padding(16)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                }
+
+                if let notice = store.credentialNotice {
+                    cardDivider
+                    Label(notice, systemImage: "key")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Cinema.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                }
+            } else {
+                settingsRow(title: "Jellyfin") {
+                    Button {
+                        state.connect = true
+                    } label: {
+                        Text("连接")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Cinema.primaryText)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .background(Cinema.primaryFill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
             }
         }
@@ -385,51 +350,17 @@ struct VesperSettings: View {
     var playbackTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("服务端播放策略")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("严格原始流为默认策略；开启封装或转码前请确认 NAS 负载。")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Cinema.secondary)
-                    }
+                settingsRow(title: "播放方式") {
                     HStack(spacing: 6) {
                         ForEach(PlaybackPolicy.allCases) { policy in
                             let selected = store.policy == policy
                             Button {
                                 store.policy = policy
                             } label: {
-                                Text(policy.title)
+                                Text(Self.policyLabel(for: policy))
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
                                     .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                        }
-                    }
-                }
-                .padding(14)
-
-                cardDivider
-
-                settingsRow(
-                    title: "观看缓存（播放预读）",
-                    subtitle: "播放时预读到内存，高码率 4K 拖动更顺滑，退出播放自动释放，不占硬盘"
-                ) {
-                    HStack(spacing: 6) {
-                        ForEach(PlaybackSession.bufferPresetsMB, id: \.self) { preset in
-                            let selected = player.playbackBufferMB == preset
-                            let label = preset >= 1024 ? "\(preset / 1024) GB" : "\(preset) MB"
-                            Button {
-                                player.playbackBufferMB = preset
-                            } label: {
-                                Text(label)
-                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
-                                    .padding(.horizontal, 11)
                                     .padding(.vertical, 5)
                                     .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                             }
@@ -441,88 +372,46 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(
-                    title: "Metal / MoltenVK 渲染与零拷贝硬解",
-                    subtitle: "内置 gpu-next · libplacebo · libdovi（支持杜比视界 P5/P8 色彩重塑与 VideoToolbox 零拷贝）"
-                ) {
-                    Text("已启用")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Cinema.ink(0.75))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Cinema.tonalFill, in: Capsule())
+                settingsRow(title: "HDR 画质") {
+                    obsidianToggle(label: "HDR 画质", isOn: $player.hdrPassthrough)
                 }
+            }
 
-                cardDivider
-
-                settingsRow(
-                    title: "HDR / EDR 真高动态范围直出",
-                    subtitle: "适配 MacBook Pro XDR 与 HDR 显示器；SDR 屏幕自动关闭直出并走 libplacebo spline 色调映射"
-                ) {
-                    obsidianToggle(label: "HDR / EDR 直出", isOn: $player.hdrPassthrough)
-                }
-
-                cardDivider
-
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("杜比视界与 HDR 色彩保护")
-                            .font(.system(size: 12, weight: .medium))
-                        Text(player.dolbyVisionMode.subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Cinema.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 6) {
-                        ForEach(ColorPipeline.DolbyVisionMode.allCases) { mode in
-                            let selected = player.dolbyVisionMode == mode
-                            Button {
-                                player.dolbyVisionMode = mode
-                            } label: {
-                                Text(mode.title)
-                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                        }
-                    }
-                }
-                .padding(14)
-
-                cardDivider
-
-                settingsRow(title: "片头 / 片尾跳过提示", subtitle: "识别 Jellyfin 分段或 MKV 章节时提供一键跳过（按 Tab 键）") {
-                    obsidianToggle(label: "片头片尾跳过提示", isOn: $player.skipIntroEnabled)
-                }
-
-                cardDivider
-
-                settingsRow(title: "耳机断开或切换音频设备自动暂停", subtitle: "检测到系统默认音频输出变更时暂停播放") {
-                    obsidianToggle(label: "切换音频设备自动暂停", isOn: $player.pauseOnAudioOutputChange)
-                }
-
-                cardDivider
-
-                settingsRow(title: "自动跳过片头", subtitle: "每集首次进入片头时自动跳过，手动回拖后不重复跳过") {
+            settingsCard {
+                settingsRow(title: "自动跳过片头") {
                     obsidianToggle(label: "自动跳过片头", isOn: $player.autoSkipIntro)
                 }
+
                 cardDivider
-                settingsRow(title: "跳过片尾衔接下一集", subtitle: "仅剧集且存在下一集时，进入片尾自动或按 Tab 直接切集") {
-                    obsidianToggle(label: "跳过片尾衔接下一集", isOn: $player.skipOutroToNext)
+
+                settingsRow(title: "片尾自动切下一集") {
+                    obsidianToggle(label: "片尾自动切下一集", isOn: $player.skipOutroToNext)
                 }
+
                 cardDivider
-                settingsRow(title: "剧集自动连播下一集", subtitle: "单集播完后展示 10 秒终幕衔接卡片") {
-                    obsidianToggle(label: "剧集自动连播下一集", isOn: $player.autoPlayNextEpisode)
+
+                settingsRow(title: "播完自动连播下一集") {
+                    obsidianToggle(label: "播完自动连播下一集", isOn: $player.autoPlayNextEpisode)
+                }
+
+                cardDivider
+
+                settingsRow(title: "切换音频设备自动暂停") {
+                    obsidianToggle(label: "切换音频设备自动暂停", isOn: $player.pauseOnAudioOutputChange)
                 }
             }
         }
     }
 
-    // MARK: - Tab 4: Subtitles
+    private static func policyLabel(for policy: PlaybackPolicy) -> String {
+        switch policy {
+        case .direct: "原画"
+        case .remux: "封装"
+        case .compatible: "兼容"
+        }
+    }
+
+    // MARK: - Tab 4: Subtitles (Pure Appearance)
 
     var subtitlesTab: some View {
         let previewFontSize = CGFloat(14 * player.subtitleScale)
@@ -570,14 +459,7 @@ struct VesperSettings: View {
             }
 
             settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("字幕排版样式")
-                            .font(.system(size: 12, weight: .medium))
-                        Text(preset.subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Cinema.secondary)
-                    }
+                settingsRow(title: "样式") {
                     HStack(spacing: 6) {
                         ForEach(SubtitleStylePreset.allCases) { candidate in
                             let selected = player.subtitleStylePreset == candidate
@@ -587,8 +469,8 @@ struct VesperSettings: View {
                                 Text(candidate.title)
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
                                     .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.75))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
                                     .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                             }
                             .buttonStyle(.plain)
@@ -596,11 +478,10 @@ struct VesperSettings: View {
                         }
                     }
                 }
-                .padding(14)
 
                 cardDivider
 
-                settingsRow(title: "默认字号", subtitle: "统一应用于文本字幕") {
+                settingsRow(title: "字号") {
                     HStack(spacing: 6) {
                         ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.25)], id: \.0) { label, scale in
                             let selected = abs(player.subtitleScale - scale) < 0.05
@@ -622,7 +503,7 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "字幕字体", subtitle: "应用于普通文本字幕；ASS 可使用原字幕字体") {
+                settingsRow(title: "字体") {
                     Picker("字幕字体", selection: $player.subtitleFont) {
                         ForEach(PlaybackSession.subtitleFonts, id: \.1) { label, name in
                             Text(label).tag(name)
@@ -634,14 +515,14 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "字幕位置", subtitle: "向上抬高字幕，控制栏出现时自动避让") {
+                settingsRow(title: "高度") {
                     HStack(spacing: 8) {
                         Slider(value: Binding(
                             get: { 100 - player.subtitlePosition },
                             set: { player.subtitlePosition = 100 - $0.rounded() }
                         ), in: 0...50)
                         .tint(Cinema.primaryFill)
-                        .accessibilityLabel("字幕抬高位置")
+                        .accessibilityLabel("字幕高度")
                         .frame(width: 130)
                         Text("\(Int(100 - player.subtitlePosition))%")
                             .font(.system(size: 11, design: .monospaced))
@@ -651,33 +532,16 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "HDR 柔光护眼白", subtitle: "在 XDR / HDR 屏幕上将字幕亮度限制在 203 nit 参照白，暗房观影不刺眼") {
-                    obsidianToggle(label: "HDR 柔光护眼白", isOn: $player.subtitleHDRComfort)
+                settingsRow(title: "保留特效字幕原排版") {
+                    obsidianToggle(label: "保留特效字幕原排版", isOn: $player.preserveSubtitleStyle)
                 }
 
                 cardDivider
 
-                settingsRow(title: "保留 ASS 原样式", subtitle: "保留字幕字体与特效排版；关闭后使用统一字体与样式，排版可能变化") {
-                    obsidianToggle(label: "保留 ASS 原样式", isOn: $player.preserveSubtitleStyle)
-                }
-
-                cardDivider
-
-                settingsRow(title: "恢复默认外观", subtitle: "图片字幕的字体和字号由原图片决定，烧录字幕随视频显示") {
-                    pillButton("恢复默认") { player.resetSubtitleAppearance() }
-                }
-
-                cardDivider
-
-                settingsRow(
-                    title: "默认选轨与按剧记忆",
-                    subtitle: "中英双语单轨优先 → 简中 → 繁中 → 英文；追剧时自动记住你手动切过的音轨与字幕"
-                ) {
-                    EmptyView()
+                settingsRow(title: "恢复默认") {
+                    pillButton("重置") { player.resetSubtitleAppearance() }
                 }
             }
-
-            OpenSubtitlesSettings(store: store)
         }
     }
 }

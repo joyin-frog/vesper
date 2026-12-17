@@ -35,21 +35,6 @@ struct CommandSearchOverlay: View {
                             .controlSize(.small)
                             .scaleEffect(0.8)
                     }
-
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text("ESC")
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Cinema.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Cinema.tonalFill, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .help("关闭搜索 (Esc)")
-                    .keyboardShortcut(.escape, modifiers: [])
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
@@ -80,8 +65,8 @@ struct CommandSearchOverlay: View {
                                         .foregroundStyle(Cinema.secondary)
                                         .frame(maxWidth: .infinity, alignment: .center)
                                         .padding(.vertical, 28)
-                                } else {
-                                    Text(trimmed.isEmpty ? "输入关键词或拼音首字母查找影片、剧集" : "未找到匹配「\(trimmed)」的内容")
+                                } else if !trimmed.isEmpty {
+                                    Text("无匹配结果")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Cinema.muted)
                                         .frame(maxWidth: .infinity, alignment: .center)
@@ -101,9 +86,9 @@ struct CommandSearchOverlay: View {
                         .overlayVerticalScrollBar()
                     }
                     .frame(maxHeight: 340)
-                    .onChange(of: model.selectedIndex) { _, newIndex in
-                        guard model.results.indices.contains(newIndex) else { return }
-                        proxy.scrollTo(model.results[newIndex].id, anchor: .center)
+                    .onChange(of: model.keyboardScrollTick) { _, _ in
+                        guard model.results.indices.contains(model.selectedIndex) else { return }
+                        proxy.scrollTo(model.results[model.selectedIndex].id, anchor: .center)
                     }
                 }
             }
@@ -331,6 +316,7 @@ private final class CommandSearchModel: ObservableObject {
     @Published var query = ""
     @Published var results: [JellyfinItem] = []
     @Published var selectedIndex = 0
+    @Published var keyboardScrollTick = 0
     @Published var loading = false
     @Published var error: String?
     var requestID = UUID()
@@ -351,5 +337,6 @@ private final class CommandSearchModel: ObservableObject {
     func moveSelection(_ delta: Int) {
         guard !results.isEmpty else { return }
         selectedIndex = (selectedIndex + delta + results.count) % results.count
+        keyboardScrollTick += 1
     }
 }

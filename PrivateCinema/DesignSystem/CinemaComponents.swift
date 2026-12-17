@@ -154,6 +154,8 @@ struct MediaArtwork: View {
     var wide = false
     var onImageLoaded: ((NSImage) -> Void)? = nil
 
+    @ObservedObject private var enrichment = EnrichmentCoordinator.shared
+
     private struct Artwork {
         let url: URL
         let image: NSImage
@@ -209,6 +211,36 @@ struct MediaArtwork: View {
                     artwork.wrappedValue = Artwork(url: url, image: image)
                     onImageLoaded?(image)
                 }
+            } else if let tmdbURL = enrichment.fallbackArtworkURL(for: item, wide: wide) {
+                let resolved = (artwork.wrappedValue?.url == tmdbURL ? artwork.wrappedValue?.image : nil)
+                    ?? ArtworkCache.shared.cachedImage(for: tmdbURL)
+                Group {
+                    if let image = resolved {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    } else {
+                        placeholder
+                    }
+                }
+                .task(id: tmdbURL) {
+                    if let cached = ArtworkCache.shared.cachedImage(for: tmdbURL) {
+                        artwork.wrappedValue = Artwork(url: tmdbURL, image: cached)
+                        onImageLoaded?(cached)
+                        return
+                    }
+                    let image: NSImage?
+                    if client != nil {
+                        image = await ArtworkCache.shared.image(forExternalURL: tmdbURL)
+                    } else {
+                        image = await ArtworkCache.shared.cachedImageFromDiskOrMemory(for: tmdbURL)
+                    }
+                    guard let image, !Task.isCancelled else { return }
+                    artwork.wrappedValue = Artwork(url: tmdbURL, image: image)
+                    onImageLoaded?(image)
+                }
             } else if item.id.hasPrefix("demo-") {
                 let assetName = "art-\(item.id)\(wide ? "-wide" : "")"
                 Image(assetName)
@@ -223,6 +255,11 @@ struct MediaArtwork: View {
                     }
             } else {
                 placeholder
+                    .task(id: item.id) {
+                        if client != nil {
+                            enrichment.enrichOnDemandIfNeeded(item)
+                        }
+                    }
             }
         }
         .accessibilityHidden(true)
@@ -285,10 +322,12 @@ struct CardEdgeProgressBar: View {
 struct MediaLogo: View {
     let item: JellyfinItem
     var client: JellyfinClient?
+    var showTitleFallback: Bool = false
+    @ObservedObject private var enrichment = EnrichmentCoordinator.shared
 
     private var loaded = State<(URL, NSImage)?>(wrappedValue: nil)
 
-    private var logoURL: URL? {
+    private var jellyfinLogoURL: URL? {
         guard let client else { return nil }
         if let tag = item.imageTags?["Logo"] {
             return client.imageURL(item: item.id, type: "Logo", tag: tag, width: 640)
@@ -300,26 +339,51 @@ struct MediaLogo: View {
     }
 
     var body: some View {
-        if let url = logoURL, let client {
-            let resolved = (loaded.wrappedValue?.0 == url ? loaded.wrappedValue?.1 : nil) ?? ArtworkCache.shared.cachedImage(for: url)
-            Group {
-                if let image = resolved {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 360, maxHeight: 72, alignment: .leading)
+        if let url = jellyfinLogoURL, let client {
+            logoImage(url: url) {
+                await ArtworkCache.shared.image(for: url, client: client)
+            }
+        } else if let externalURL = enrichment.fallbackLogoURL(for: item) {
+            logoImage(url: externalURL) {
+                if client != nil {
+                    await ArtworkCache.shared.image(forExternalURL: externalURL)
+                } else {
+                    await ArtworkCache.shared.cachedImageFromDiskOrMemory(for: externalURL)
                 }
             }
-            .task(id: url) {
-                if let cached = ArtworkCache.shared.cachedImage(for: url) {
-                    loaded.wrappedValue = (url, cached)
-                    return
-                }
-                guard let image = await ArtworkCache.shared.image(for: url, client: client),
-                      !Task.isCancelled else { return }
-                loaded.wrappedValue = (url, image)
+        } else if showTitleFallback {
+            titleFallback
+        }
+    }
+
+    private func logoImage(url: URL, loader: @escaping () async -> NSImage?) -> some View {
+        let resolved = (loaded.wrappedValue?.0 == url ? loaded.wrappedValue?.1 : nil) ?? ArtworkCache.shared.cachedImage(for: url)
+        return Group {
+            if let image = resolved {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 360, maxHeight: 72, alignment: .leading)
+            } else if showTitleFallback {
+                titleFallback
             }
         }
+        .task(id: url) {
+            if let cached = ArtworkCache.shared.cachedImage(for: url) {
+                loaded.wrappedValue = (url, cached)
+                return
+            }
+            guard let image = await loader(), !Task.isCancelled else { return }
+            loaded.wrappedValue = (url, image)
+        }
+    }
+
+    private var titleFallback: some View {
+        Text(item.title)
+            .font(.system(size: 34, weight: .bold))
+            .foregroundStyle(Color.white)
+            .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
+            .lineLimit(2)
     }
 }
 

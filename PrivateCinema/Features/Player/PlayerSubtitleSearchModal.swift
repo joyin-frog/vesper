@@ -11,6 +11,7 @@ struct PlayerSubtitleSearchModal: View {
         @Published var scope: SubtitleCacheScope?
         @Published var movieHash: String?
         @Published var cachedItems: [SubtitleCache.Cached] = []
+        @Published var activeFile: String?
     }
 
     private func cachedMatch(for subtitle: OpenSubtitle) -> SubtitleCache.Cached? {
@@ -141,14 +142,68 @@ struct PlayerSubtitleSearchModal: View {
 
             Divider().overlay(Color.white.opacity(0.08))
 
+            if !state.cachedItems.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("已保存（\(state.cachedItems.count)）")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Cinema.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(state.cachedItems) { cached in
+                                let isActive = state.activeFile == cached.file
+                                HStack(spacing: 6) {
+                                    Button {
+                                        guard let scope = state.scope else { return }
+                                        state.activeFile = cached.file
+                                        player.mountCachedSubtitle(cached)
+                                        Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
+                                        player.showControlNotice("已切换字幕")
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            if isActive {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 9, weight: .bold))
+                                            }
+                                            Text(cached.title)
+                                                .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(isActive ? Cinema.background : Cinema.text)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .focusEffectDisabled()
+
+                                    Button {
+                                        guard let scope = state.scope else { return }
+                                        Task {
+                                            await player.removeCachedSubtitle(cached, scope: scope)
+                                            state.cachedItems = await player.subtitleCache.all(scope: scope)
+                                            state.activeFile = await player.subtitleCache.selected(scope: scope)?.file
+                                            await store.refreshCacheMetadata()
+                                        }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(isActive ? Cinema.background.opacity(0.72) : Cinema.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .focusEffectDisabled()
+                                    .accessibilityLabel("移除 \(cached.title)")
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(isActive ? Color.white : Color.white.opacity(0.09), in: Capsule())
+                            }
+                        }
+                        .hideHorizontalScrollBar()
+                    }
+                    .scrollIndicators(.hidden)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             if search.results.isEmpty {
                 Spacer(minLength: 0)
-                if !search.busy && search.message == nil {
-                    Text("点击「搜索」查找 OpenSubtitles 匹配字幕")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Cinema.muted)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -174,6 +229,7 @@ struct PlayerSubtitleSearchModal: View {
                 state.scope = scope
                 state.movieHash = hash
                 state.cachedItems = await player.subtitleCache.all(scope: scope)
+                state.activeFile = await player.subtitleCache.selected(scope: scope)?.file
             }
             state.search.search(request: request, movieHash: state.movieHash)
         }
@@ -191,6 +247,7 @@ struct PlayerSubtitleSearchModal: View {
             Button {
                 guard let scope = state.scope else { return }
                 if let cached {
+                    state.activeFile = cached.file
                     player.mountCachedSubtitle(cached)
                     Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
                     player.showControlNotice("已切换字幕")
@@ -198,6 +255,7 @@ struct PlayerSubtitleSearchModal: View {
                     state.search.download(subtitle, scope: scope, cache: player.subtitleCache) { saved in
                         Task {
                             state.cachedItems = await player.subtitleCache.all(scope: scope)
+                            state.activeFile = saved.file
                             await store.refreshCacheMetadata()
                         }
                         player.mountCachedSubtitle(saved)

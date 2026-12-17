@@ -21,9 +21,9 @@ enum OpenSubtitlesError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .missingKey: "请先在「设置 → 字幕」配置 OpenSubtitles API Key。"
+        case .missingKey: "请先在「设置 → 媒体」填写 OpenSubtitles API Key。"
         case .quota: "OpenSubtitles 今日下载额度已用尽或请求过于频繁（406/429），请稍后重试。"
-        case .authentication: "OpenSubtitles API Key 无效，请在「设置 → 字幕」检查后重试。"
+        case .authentication: "OpenSubtitles API Key 无效，请在「设置 → 媒体」检查后重试。"
         case .network: "无法连接 OpenSubtitles，请检查网络后重试。"
         case .transport(let code): "无法连接 OpenSubtitles（网络错误 \(code)），请检查网络后重试。"
         case .response(let code): "OpenSubtitles 请求失败（HTTP \(code)），请稍后重试或尝试手动关键词。"
@@ -127,6 +127,22 @@ struct OpenSubtitlesClient: Sendable {
     init(apiKey: String, transport: URLSession = Self.transport) {
         self.apiKey = apiKey
         self.transport = transport
+    }
+
+    /// Lightweight authenticated ping (`infos/formats`) that consumes zero download quota.
+    func verify() async -> CredentialHealth {
+        struct FormatsReply: Decodable {}
+        do {
+            let req = try request("infos/formats")
+            _ = try await perform(req, as: FormatsReply.self)
+            return .valid
+        } catch OpenSubtitlesError.authentication, OpenSubtitlesError.missingKey {
+            return .invalid
+        } catch OpenSubtitlesError.quota {
+            return .valid
+        } catch {
+            return .unreachable
+        }
     }
 
     func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {

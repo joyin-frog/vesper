@@ -47,8 +47,10 @@ final class SettingsUXTests: XCTestCase {
     }
 
     func testSettingsIncludesDedicatedShortcutsTab() {
-        XCTAssertTrue(SettingsTab.allCases.contains(.shortcuts))
-        XCTAssertEqual(SettingsTab.shortcuts.title, "快捷键")
+        XCTAssertEqual(SettingsTab.allCases.map(\.title), ["常规", "媒体", "播放", "字幕", "快捷键"])
         XCTAssertEqual(SettingsTab.shortcuts.symbol, "keyboard")
+        XCTAssertEqual(SettingsTab.servers.symbol, "rectangle.stack")
+        XCTAssertEqual(CredentialHealth.valid.tooltip, "校验通过")
+        XCTAssertFalse(CredentialHealth.invalid.tooltip.isEmpty)
     }
 }

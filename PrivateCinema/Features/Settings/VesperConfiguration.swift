@@ -27,6 +27,8 @@ struct VesperConfiguration: Codable, Equatable {
     let useVibrancy: Bool
     let backgroundCacheEnabled: Bool
     let onlineSubtitleSearchEnabled: Bool
+    let tmdbAutoEnrichmentEnabled: Bool
+    let autoDownloadSubtitlesEnabled: Bool
 
     init(
         version: Int = currentVersion,
@@ -48,7 +50,9 @@ struct VesperConfiguration: Codable, Equatable {
         appearanceMode: AppearanceMode = .dark,
         useVibrancy: Bool = true,
         backgroundCacheEnabled: Bool = true,
-        onlineSubtitleSearchEnabled: Bool = false
+        onlineSubtitleSearchEnabled: Bool = false,
+        tmdbAutoEnrichmentEnabled: Bool = false,
+        autoDownloadSubtitlesEnabled: Bool = false
     ) {
         self.version = version
         self.policy = policy
@@ -70,6 +74,8 @@ struct VesperConfiguration: Codable, Equatable {
         self.useVibrancy = useVibrancy
         self.backgroundCacheEnabled = backgroundCacheEnabled
         self.onlineSubtitleSearchEnabled = onlineSubtitleSearchEnabled
+        self.tmdbAutoEnrichmentEnabled = tmdbAutoEnrichmentEnabled
+        self.autoDownloadSubtitlesEnabled = autoDownloadSubtitlesEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +104,8 @@ struct VesperConfiguration: Codable, Equatable {
         useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? true
         backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
         onlineSubtitleSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .onlineSubtitleSearchEnabled) ?? false
+        tmdbAutoEnrichmentEnabled = try container.decodeIfPresent(Bool.self, forKey: .tmdbAutoEnrichmentEnabled) ?? false
+        autoDownloadSubtitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadSubtitlesEnabled) ?? false
     }
 
     static func decode(from data: Data) throws -> VesperConfiguration {

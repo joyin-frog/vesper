@@ -8,28 +8,23 @@ struct ConnectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image("BrandMark")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 36)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("连接 Jellyfin")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Cinema.text)
-                    Text("连接后可浏览你的片库和观看记录。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Cinema.secondary)
-                }
+                Text("连接 Jellyfin")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Cinema.text)
                 Spacer()
             }
 
             VStack(spacing: 12) {
                 obsidianField("服务器地址", placeholder: "https://jellyfin.example.com", text: $form.address)
-                obsidianField("备用地址", placeholder: "可选，必须指向同一服务器", text: $form.alternate)
-                obsidianField("用户名", placeholder: "Jellyfin 用户名", text: $form.username)
-                obsidianSecureField("密码", placeholder: "密码（可留空）", text: $form.password)
+                obsidianField("备用地址", placeholder: "可选", text: $form.alternate)
+                obsidianField("用户名", placeholder: "用户名", text: $form.username)
+                obsidianSecureField("密码", placeholder: "密码", text: $form.password)
             }
             .disabled(form.loading)
             .opacity(form.loading ? 0.6 : 1)
@@ -69,7 +64,7 @@ struct ConnectionView: View {
                         ProgressView()
                             .controlSize(.small)
                             .scaleEffect(0.75)
-                        Text("在已登录的 Jellyfin 客户端输入此代码完成授权，正在等待确认…")
+                        Text("等待客户端确认…")
                             .font(.system(size: 11))
                             .foregroundStyle(Cinema.secondary)
                     }

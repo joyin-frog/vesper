@@ -175,54 +175,7 @@ final class V1FeaturesTests: XCTestCase {
         XCTAssertEqual(filtered.map(\.id), ["1"])
     }
 
-    // MARK: - 3. Tonight Random Picker Logic
-
-    func testTonightPickerPrioritizesUnwatchedAndDeduplicates() {
-        let items = [
-            JellyfinItem(id: "m1", name: "M1", type: "Movie", genres: ["科幻"], userData: .init(played: false)),
-            JellyfinItem(id: "m2", name: "M2", type: "Movie", genres: ["科幻"], userData: .init(played: false)),
-            JellyfinItem(id: "m3", name: "M3", type: "Movie", genres: ["科幻"], userData: .init(played: false)),
-            JellyfinItem(id: "m4", name: "M4", type: "Movie", genres: ["科幻"], userData: .init(played: true)),
-            JellyfinItem(id: "s1", name: "S1", type: "Series", genres: ["悬疑"], userData: .init(played: false))
-        ]
-
-        let first = TonightPickerLogic.pick(
-            from: items,
-            mediaFilter: .movie,
-            unwatchedOnly: true,
-            genre: "科幻",
-            excluding: [],
-            count: 2
-        )
-        XCTAssertEqual(first.totalMatching, 3)
-        XCTAssertEqual(first.picks.count, 2)
-        XCTAssertFalse(first.picks.contains { $0.id == "m4" })
-
-        let excluded = Set(first.picks.map(\.id))
-        let second = TonightPickerLogic.pick(
-            from: items,
-            mediaFilter: .movie,
-            unwatchedOnly: true,
-            genre: "科幻",
-            excluding: excluded,
-            count: 2
-        )
-        XCTAssertEqual(second.picks.count, 2)
-        // Must include the single unseen unwatched item before recycling.
-        let remainingUnseen = Set(["m1", "m2", "m3"]).subtracting(excluded)
-        XCTAssertTrue(remainingUnseen.isSubset(of: Set(second.picks.map(\.id))))
-
-        let empty = TonightPickerLogic.pick(
-            from: items,
-            mediaFilter: .series,
-            unwatchedOnly: true,
-            genre: "科幻"
-        )
-        XCTAssertTrue(empty.picks.isEmpty)
-        XCTAssertEqual(empty.totalMatching, 0)
-    }
-
-    // MARK: - 4. Trickplay Resolution & Frame Coordinates
+    // MARK: - 3. Trickplay Resolution & Frame Coordinates
 
     func testTrickplaySpecResolutionAndTileCoordinates() {
         let low = JellyfinItem.TrickplayInfo(

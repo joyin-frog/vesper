@@ -82,6 +82,17 @@ extension PlaybackSession {
                           presentPlayer: presentPlayer)
             store.unhideFromContinueWatching(target)
             let id = currentID
+            AutoSubtitleQueue.shared.prioritizePlayingItem(
+                target,
+                source: source,
+                client: client,
+                serverID: session.serverID,
+                userID: session.userID
+            ) { [weak self] cached in
+                guard let self, self.currentID == id else { return }
+                self.mountCachedSubtitle(cached)
+                self.showControlNotice("已自动匹配并加载字幕")
+            }
             if let resolvedSpec = TrickplaySpec.resolve(
                 itemID: target.id,
                 mediaSourceID: source.id,

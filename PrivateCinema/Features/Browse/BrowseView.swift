@@ -16,7 +16,13 @@ struct BrowseView: View {
     }
 
     var showToolbarTitle: Bool {
-        navigation.toolbarFrosted || !isFullBleedRoute
+        if navigation.toolbarFrosted { return true }
+        switch navigation.route {
+        case .person, .search, .collection, .discover:
+            return true
+        case .home, .detail, .library, .favorites, .collections, .settings, .yearReview:
+            return false
+        }
     }
 
     var showMiniPlayer: Bool {
@@ -64,12 +70,12 @@ struct BrowseView: View {
                             }
 
                         toolbar
-
+                    }
+                    .overlay(alignment: .bottom) {
                         if showMiniPlayer {
                             MiniPlayer(player: player, client: store.client)
                                 .padding(.bottom, 18)
                                 .padding(.horizontal, 16)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                                 .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -110,29 +116,10 @@ struct BrowseView: View {
                     .zIndex(50)
                     .transition(reduceMotion ? .identity : .opacity)
                 }
-
-                // "今晚看什么" Random Blind-Box Picker Overlay
-                if navigation.tonightPickerOpen && !player.isPresented {
-                    TonightPickerOverlay(
-                        store: store,
-                        dismiss: { navigation.tonightPickerOpen = false },
-                        select: { item in
-                            navigation.tonightPickerOpen = false
-                            show(item)
-                        },
-                        play: { item in
-                            navigation.tonightPickerOpen = false
-                            play(item)
-                        }
-                    )
-                    .zIndex(50)
-                    .transition(reduceMotion ? .identity : .opacity)
-                }
             }
             .ignoresSafeArea(.all, edges: .top)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: player.isPresented)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.searchOpen)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.tonightPickerOpen)
             .foregroundStyle(Cinema.text)
         }
         .task {
@@ -198,7 +185,6 @@ struct BrowseView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .vesperOpenSettings)) { _ in
             navigation.searchOpen = false
-            navigation.tonightPickerOpen = false
             if player.isPresented {
                 player.minimize()
             }
@@ -268,46 +254,11 @@ struct BrowseView: View {
             WindowDragArea()
                 .frame(minWidth: 40, maxWidth: .infinity, minHeight: 36, maxHeight: 36)
 
-            Button {
+            toolbarIcon("magnifyingglass", label: "搜索 (⌘K)", overHero: overHero) {
                 guard !player.isPresented else { return }
-                navigation.tonightPickerOpen = false
                 navigation.searchOpen = true
-            } label: {
-                HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("搜索…")
-                            .font(.system(size: 12, weight: .regular))
-                    }
-                    .foregroundStyle(overHero ? Color.white.opacity(0.84) : Cinema.secondary)
-
-                    Spacer(minLength: 4)
-
-                    Text("⌘K")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(overHero ? Color.white.opacity(0.60) : Cinema.muted)
-                }
-                .padding(.horizontal, 12)
-                .frame(width: 210, height: 30, alignment: .leading)
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(
-                    (overHero ? Color.black.opacity(0.30) : Cinema.capsule.opacity(0.82)),
-                    in: Capsule()
-                )
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            overHero ? Color.white.opacity(0.18) : Cinema.specularHighlight,
-                            lineWidth: 0.75
-                        )
-                        .allowsHitTesting(false)
-                }
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
             .keyboardShortcut("k", modifiers: .command)
-            .accessibilityLabel("搜索媒体")
 
             toolbarIcon("folder", label: "打开本地文件 (⌘O)", overHero: overHero, action: openLocal)
         }
@@ -384,27 +335,21 @@ struct BrowseView: View {
             }
             .frame(height: Cinema.toolbarHeight)
 
-            // Clean monochrome navigation list
+            // Clean monochrome navigation list without redundant section labels
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
                         navRow(.home, "house")
-                    }
-
-                    if !store.libraries.isEmpty || !store.collections.isEmpty {
-                        navGroup("媒体库") {
-                            ForEach(store.libraries) { library in
-                                navRow(.library(library.id, library.name), libraryIcon(for: library))
-                            }
-                            if !store.collections.isEmpty {
-                                navRow(.collections, "square.stack.3d.up")
-                            }
+                        ForEach(store.libraries) { library in
+                            navRow(.library(library.id, library.name), libraryIcon(for: library))
+                        }
+                        if !store.collections.isEmpty {
+                            navRow(.collections, "square.stack.3d.up")
                         }
                     }
 
-                    navGroup("我的") {
+                    VStack(alignment: .leading, spacing: 3) {
                         navRow(.favorites, "heart")
-                        navRow(.settings, "gearshape")
                     }
                 }
                 .padding(.horizontal, 10)
@@ -414,65 +359,19 @@ struct BrowseView: View {
 
             Spacer(minLength: 0)
 
-            // Bottom account & server capsule
-            let settingsSelected = navigation.route == .settings
-            Button {
+            // Single unified settings footer with quiet 6pt connection dot (eliminates duplicate Settings + hostname noise)
+            SidebarSettingsFooter(
+                selected: navigation.route == .settings,
+                statusColor: connectionStatusColor,
+                tooltip: store.credentialNotice ?? (store.connected ? (store.session?.serverName ?? "已连接") : "未连接")
+            ) {
                 if store.session == nil && !store.demo {
                     navigation.connecting = true
                 } else {
                     navigation.go(.settings)
                 }
-            } label: {
-                HStack(spacing: 10) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Circle()
-                            .fill(Cinema.ink(0.12))
-                            .frame(width: 28, height: 28)
-                            .overlay {
-                                if let initial = accountInitial {
-                                    Text(initial)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(Cinema.text)
-                                } else {
-                                    Image(systemName: "server.rack")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(Cinema.text.opacity(0.85))
-                                }
-                            }
-
-                        Circle()
-                            .fill(connectionStatusColor)
-                            .frame(width: 7, height: 7)
-                            .overlay {
-                                Circle().stroke(Cinema.sidebar, lineWidth: 1.5)
-                            }
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.demo ? "预览片库" : (store.session?.serverName ?? "连接 Jellyfin"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Cinema.text)
-                            .lineLimit(1)
-                        Text(serverSubtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle((store.credentialNotice == nil && !store.showingOfflineCache) || store.demo ? Cinema.secondary : Cinema.amber)
-                            .lineLimit(1)
-                            .help(store.credentialNotice ?? "")
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(settingsSelected ? Cinema.text : Cinema.muted)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .modifier(TonalPanel(radius: Cinema.sidebarCardRadius, color: settingsSelected ? Cinema.tonalFillHover : Cinema.tonalFill))
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.bottom, 12)
         }
         .background {
@@ -491,13 +390,6 @@ struct BrowseView: View {
         }
     }
 
-    var accountInitial: String? {
-        if store.demo { return "V" }
-        guard let name = store.session?.userName.trimmingCharacters(in: .whitespacesAndNewlines),
-              let first = name.first else { return nil }
-        return String(first).uppercased()
-    }
-
     var connectionStatusColor: Color {
         if store.demo { return Cinema.secondary }
         if store.connected {
@@ -507,36 +399,11 @@ struct BrowseView: View {
         return Cinema.muted
     }
 
-    var serverSubtitle: String {
-        if store.demo { return "设计预览" }
-        if store.connected {
-            if store.credentialNotice != nil { return "仅本次登录" }
-            if let user = store.session?.userName, !user.isEmpty { return "\(user) · 已连接" }
-            return "已连接"
-        }
-        if store.showingOfflineCache {
-            if let user = store.session?.userName, !user.isEmpty { return "\(user) · 离线缓存" }
-            return "离线缓存"
-        }
-        return store.session == nil ? "未连接" : "离线"
-    }
-
     func libraryIcon(for library: JellyfinItem) -> String {
         switch library.collectionType?.lowercased() {
         case "tvshows": "tv"
         case "boxsets": "square.stack.3d.up"
         default: "film"
-        }
-    }
-
-    func navGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Cinema.muted)
-                .padding(.leading, 10)
-                .padding(.bottom, 2)
-            content()
         }
     }
 
@@ -608,9 +475,6 @@ struct BrowseView: View {
                     Text("连接你的私人影院")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Cinema.text)
-                    Text("使用 Jellyfin 账户访问媒体库，或直接打开本地影片。")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Cinema.secondary)
                     HStack(spacing: 10) {
                         Button("连接 Jellyfin") { navigation.connecting = true }
                             .buttonStyle(CinemaButtonStyle(primary: true))
@@ -688,19 +552,9 @@ struct BrowseView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(overHero ? Color.white.opacity(0.92) : Cinema.ink(0.84))
+                .foregroundStyle(overHero ? Color.white.opacity(0.90) : Cinema.ink(0.80))
                 .frame(width: 30, height: 30)
-                .background {
-                    if overHero {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Circle().fill(Color.black.opacity(0.28)))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-                    } else {
-                        Circle()
-                            .fill(Cinema.ink(navigation.toolbarFrosted ? 0.06 : 0.08))
-                    }
-                }
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
@@ -708,4 +562,45 @@ struct BrowseView: View {
         .help(label)
     }
 
+}
+
+private struct SidebarSettingsFooter: View {
+    let selected: Bool
+    let statusColor: Color
+    let tooltip: String
+    let action: () -> Void
+
+    @StateObject private var hover = HoverState()
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Cinema.text : Cinema.secondary)
+                    .frame(width: 18)
+
+                Text("设置")
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Cinema.text : Cinema.ink(0.82))
+
+                Spacer(minLength: 0)
+
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 6, height: 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                selected ? Cinema.ink(0.08) : (hover.active ? Cinema.ink(0.05) : Color.clear),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hover.active = $0 }
+        .help(tooltip)
+    }
 }

@@ -12,9 +12,13 @@ struct DetailPage: View {
     @StateObject var model = DetailModel()
     @StateObject var castShelfController = HorizontalShelfController()
     @StateObject var similarShelfController = HorizontalShelfController()
+    @ObservedObject var enrichment = EnrichmentCoordinator.shared
     @Environment(\.colorScheme) var colorScheme
 
-    var item: JellyfinItem { model.item ?? initial }
+    var item: JellyfinItem {
+        let base = model.item ?? initial
+        return EnrichmentCoordinator.mergeMissingFields(into: base, using: enrichment.enriched(for: base.id))
+    }
     var primaryPlayTarget: JellyfinItem {
         item.isSeries ? (model.selectedEpisode ?? model.nextUpEpisode ?? item) : item
     }
@@ -41,10 +45,7 @@ struct DetailPage: View {
                             .foregroundStyle(Cinema.amber)
                             .font(.callout)
                     }
-                    if item.isSeries {
-                        episodeSection
-                    }
-                    if let overview = item.overview, overview.count > 72 {
+                    if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
                         overviewSection(overview)
                     }
                     if let people = item.people, !people.isEmpty {
@@ -52,6 +53,9 @@ struct DetailPage: View {
                         if !uniquePeople.isEmpty {
                             castSection(uniquePeople)
                         }
+                    }
+                    if item.isSeries {
+                        episodeSection
                     }
                     if !model.similar.isEmpty {
                         similarSection(model.similar)
@@ -66,7 +70,10 @@ struct DetailPage: View {
             .overlayVerticalScrollBar()
         }
         .coordinateSpace(name: "detailScroll")
-        .task(id: initial.id) { await load(preserveSelection: false) }
+        .task(id: initial.id) {
+            await load(preserveSelection: false)
+            enrichment.enrichOnDemandIfNeeded(model.item ?? initial)
+        }
         .onChange(of: refreshToken) { _, _ in
             Task { await load(preserveSelection: true) }
         }
@@ -123,71 +130,10 @@ struct DetailPage: View {
             }
 
             VStack(alignment: .leading, spacing: 11) {
-                if hasLogo {
-                    MediaLogo(item: item, client: store.client)
-                    Text(item.title)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .shadow(color: .black.opacity(0.55), radius: 8, y: 1)
-                        .lineLimit(1)
-                } else {
-                    if let original = item.originalTitle, !original.isEmpty, original != item.title {
-                        Text(original.uppercased())
-                            .font(.system(size: 11, weight: .medium))
-                            .tracking(2.2)
-                            .foregroundStyle(Color.white.opacity(0.76))
-                            .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                            .lineLimit(1)
-                    }
-                    Text(item.title)
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
-                        .lineLimit(2)
-                }
+                MediaLogo(item: item, client: store.client, showTitleFallback: true)
 
                 metadataRow
                     .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-
-                if let tagline = item.taglines?.first, !tagline.isEmpty {
-                    Text("“\(tagline)”")
-                        .font(.system(size: 12, weight: .regular))
-                        .italic()
-                        .foregroundStyle(Color.white.opacity(0.80))
-                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                        .lineLimit(1)
-                }
-
-                if let overview = item.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.white.opacity(0.88))
-                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                        .lineLimit(2)
-                        .frame(maxWidth: 580, alignment: .leading)
-                }
-
-                if !directors.isEmpty {
-                    HStack(spacing: 6) {
-                        Text("导演")
-                            .foregroundStyle(Color.white.opacity(0.68))
-                        Text("·")
-                            .foregroundStyle(Color.white.opacity(0.45))
-                        ForEach(Array(directors.prefix(3).enumerated()), id: \.element.id) { index, director in
-                            if index > 0 {
-                                Text("/")
-                                    .foregroundStyle(Color.white.opacity(0.45))
-                            }
-                            DetailMetadataLink(label: director.name) {
-                                showPerson?(director)
-                            }
-                            .help("浏览导演「\(director.name)」的作品")
-                            .accessibilityLabel("导演 \(director.name)")
-                        }
-                    }
-                    .font(.system(size: 12))
-                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
-                }
 
                 HStack(spacing: 10) {
                     if canResume {
@@ -268,16 +214,11 @@ struct DetailPage: View {
     }
 
     var hasLogo: Bool {
-        guard store.client != nil else { return false }
-        return item.imageTags?["Logo"] != nil || (item.parentLogoItemId != nil && item.parentLogoImageTag != nil)
-    }
-
-    var directors: [JellyfinItem.Person] {
-        guard let people = item.people else { return [] }
-        var seen: Set<String> = []
-        return people.filter {
-            $0.type?.caseInsensitiveCompare("Director") == .orderedSame && seen.insert($0.id).inserted
+        if store.client != nil,
+           item.imageTags?["Logo"] != nil || (item.parentLogoItemId != nil && item.parentLogoImageTag != nil) {
+            return true
         }
+        return enrichment.fallbackLogoURL(for: item) != nil
     }
 
     var metadataRow: some View {
@@ -308,26 +249,14 @@ struct DetailPage: View {
             }
             if item.isSeries, !model.seasons.isEmpty {
                 metadataDot
-                Text("共 \(model.seasons.count) 季")
+                Text("\(model.seasons.count) 季")
             } else if item.seconds > 0 {
                 metadataDot
                 Text(Self.formattedDuration(seconds: item.seconds))
             }
             if let rating = item.communityRating {
                 metadataDot
-                Text("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
-            }
-            if let officialRating = item.officialRating, !officialRating.isEmpty {
-                Text(officialRating)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Cinema.ink(0.75))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Cinema.ink(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Cinema.radiusXS)
-                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
-                    }
+                Text(rating.formatted(.number.precision(.fractionLength(1))))
             }
             if let source = activeSource {
                 let tags = Self.specSummaryTags(for: source)
@@ -400,7 +329,7 @@ struct DetailPage: View {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Cinema.secondary)
-            Text("离线浏览模式 · 连接服务器后可播放或查看完整剧集、媒体规格与演职员。")
+            Text("离线模式 · 连接服务器后可播放")
                 .font(.system(size: 12))
                 .foregroundStyle(Cinema.secondary)
             Spacer()
@@ -464,13 +393,9 @@ struct DetailPage: View {
                             episode: episode,
                             client: store.client,
                             isSelected: model.selectedEpisode?.id == episode.id,
-                            isExpanded: model.expandedEpisodeID == episode.id,
                             isNextUp: model.nextUpEpisode?.id == episode.id,
                             canPlay: canPlay,
                             episodeCode: Self.shortEpisodeCode(episode),
-                            expandedSpecLine: (model.expandedEpisodeID == episode.id && model.selectedEpisode?.id == episode.id)
-                                ? activeSource.map(Self.compactSpecLine)
-                                : nil,
                             onPlay: {
                                 let source = (model.selectedEpisode?.id == episode.id) ? selectedSourceID : nil
                                 model.selectedEpisode = episode
@@ -480,10 +405,6 @@ struct DetailPage: View {
                                 let source = (model.selectedEpisode?.id == episode.id) ? selectedSourceID : nil
                                 model.selectedEpisode = episode
                                 play(episode, source, true)
-                            },
-                            onToggleExpand: {
-                                model.selectedEpisode = episode
-                                model.expandedEpisodeID = (model.expandedEpisodeID == episode.id) ? nil : episode.id
                             },
                             onToggleWatched: {
                                 let isWatched = episode.userData?.played == true
@@ -628,6 +549,7 @@ struct DetailPage: View {
                             person: person,
                             subtitle: Self.personSubtitle(person),
                             client: store.client,
+                            fallbackAvatarURL: enrichment.fallbackPersonAvatarURL(for: person, in: item.id),
                             onSelect: showPerson.map { handler in { handler(person) } }
                         )
                     }
