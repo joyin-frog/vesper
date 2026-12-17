@@ -36,4 +36,19 @@ final class HomeHeroCarouselTests: XCTestCase {
         XCTAssertEqual(HomeHeroLogic.previousIndex(current: 0, count: 4), 3)
         XCTAssertEqual(HomeHeroLogic.previousIndex(current: 2, count: 4), 1)
     }
+
+    func testAdaptiveHeroHeightScalesAcrossWindowSizes() {
+        // Narrow 960x620 window (~750pt content width)
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 750, viewportHeight: 620), 397)
+        // Default 1240x820 window (~1030pt content width)
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1030, viewportHeight: 820), 525)
+        // Fullscreen MacBook (~1300x982)
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1300, viewportHeight: 982), 628)
+        // Ultrawide desktop clamps at 640pt
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 2200, viewportHeight: 1400), 640)
+        // Very narrow viewport clamps at 380pt
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 500, viewportHeight: 500), 380)
+        // Zero-size fallback before first layout pass
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 0, viewportHeight: 0), 500)
+    }
 }

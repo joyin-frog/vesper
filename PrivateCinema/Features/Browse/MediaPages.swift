@@ -4,6 +4,7 @@ import SwiftUI
 struct HomePage: View {
     @ObservedObject var store: VesperStore
     @ObservedObject var carousel: CarouselModel
+    @ObservedObject var externalRatings = ExternalRatingsCoordinator.shared
     var isPlaybackActive: Bool = false
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
@@ -31,12 +32,17 @@ struct HomePage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                if let active = activeHeroItem {
-                    heroCarouselStage(active: active, items: heroItems)
-                        .id("stage")
-                } else if store.loading {
+        GeometryReader { proxy in
+            let heroHeight = HomeHeroLogic.adaptiveHeroHeight(
+                contentWidth: proxy.size.width,
+                viewportHeight: proxy.size.height
+            )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    if let active = activeHeroItem {
+                        heroCarouselStage(active: active, items: heroItems, height: heroHeight)
+                            .id("stage")
+                    } else if store.loading {
                     VStack(spacing: 12) {
                         ProgressView()
                             .controlSize(.regular)
@@ -98,17 +104,20 @@ struct HomePage: View {
                 BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
             }
             .overlayVerticalScrollBar()
+            }
+            .scrollPosition(id: $carousel.verticalPosition)
+            .coordinateSpace(name: "homeScroll")
         }
-        .scrollPosition(id: $carousel.verticalPosition)
-        .coordinateSpace(name: "homeScroll")
         .onAppear {
             if let active = activeHeroItem {
                 onAmbientItem?(active)
+                Task { await externalRatings.fetchIfNeeded(for: active) }
             }
         }
         .onChange(of: activeHeroItem?.id) { _, _ in
             if let active = activeHeroItem {
                 onAmbientItem?(active)
+                Task { await externalRatings.fetchIfNeeded(for: active) }
             }
         }
         .task(id: "\(heroItems.count)-\(carousel.interactionNonce)-\(carousel.hoveringHero)-\(isPlaybackActive)-\(reduceMotion)") {
@@ -128,7 +137,7 @@ struct HomePage: View {
         }
     }
 
-    func heroCarouselStage(active: JellyfinItem, items: [JellyfinItem]) -> some View {
+    func heroCarouselStage(active: JellyfinItem, items: [JellyfinItem], height: CGFloat) -> some View {
         let activeIdx = min(max(carousel.index, 0), max(items.count - 1, 0))
 
         return ZStack(alignment: .bottomLeading) {
@@ -211,7 +220,7 @@ struct HomePage: View {
                 .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .frame(height: 460)
+        .frame(height: height)
         .clipped()
         .onHover { hovering in
             if reduceMotion {
@@ -366,6 +375,9 @@ struct HomePage: View {
     }
 
     func stageMetadataRow(for item: JellyfinItem) -> some View {
+        let fetchedRatings = externalRatings.ratings(for: item.id)
+        let hasExternalRatings = fetchedRatings.map { !$0.isEmpty } ?? false
+
         var parts: [String] = []
         if item.type == "Episode" {
             let ep = item.episodeLabel
@@ -380,7 +392,7 @@ struct HomePage: View {
         if let timeText = StageTimeFormatter.stageDurationText(for: item) {
             parts.append(timeText)
         }
-        if let rating = item.communityRating {
+        if !hasExternalRatings, let rating = item.communityRating {
             parts.append(rating.formatted(.number.precision(.fractionLength(1))))
         }
 
@@ -392,6 +404,21 @@ struct HomePage: View {
                 Text(part)
                     .fontWeight(idx == 0 ? .medium : .regular)
                     .foregroundStyle(idx == 0 ? Cinema.text : Cinema.ink(0.75))
+            }
+            if let fetched = fetchedRatings, !fetched.isEmpty {
+                if !parts.isEmpty {
+                    Text("·").foregroundStyle(Cinema.ink(0.32))
+                }
+                HStack(spacing: 9) {
+                    ForEach(fetched.heroEntries) { entry in
+                        HStack(spacing: 4) {
+                            ExternalRatingBrandMark(source: entry.source)
+                            Text(entry.compactDisplayValue)
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(Cinema.ink(0.92))
+                        }
+                    }
+                }
             }
         }
         .font(.system(size: 12))
@@ -673,6 +700,16 @@ enum HomeHeroLogic {
         guard count > 1 else { return 0 }
         let clamped = min(max(current, 0), count - 1)
         return (clamped - 1 + count) % count
+    }
+
+    /// Computes a responsive Hero height (~64% of viewport, bounded by 16:9 content width
+    /// and clamped to 380...640pt) so backdrops stay cinematic without pushing shelves off-screen.
+    static func adaptiveHeroHeight(contentWidth: CGFloat, viewportHeight: CGFloat) -> CGFloat {
+        guard contentWidth > 0, viewportHeight > 0 else { return 500 }
+        let widthBased = contentWidth * 9.0 / 16.0
+        let viewportBased = viewportHeight * 0.64
+        let target = min(widthBased, viewportBased)
+        return min(max(target.rounded(), 380), 640)
     }
 }
 
