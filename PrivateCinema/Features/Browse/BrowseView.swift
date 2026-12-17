@@ -454,6 +454,7 @@ struct BrowseView: View {
                 HomePage(
                     store: store,
                     carousel: navigation.carousel,
+                    isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
                     show: show,
                     play: { play($0) },
                     openLibrary: { id, name in
