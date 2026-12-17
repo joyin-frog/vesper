@@ -169,6 +169,7 @@ extension VesperSettings {
                 backgroundCacheEnabled: store.backgroundCacheEnabled,
                 onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled,
                 tmdbAutoEnrichmentEnabled: store.tmdbAutoEnrichmentEnabled,
+                externalRatingsEnabled: store.externalRatingsEnabled,
                 autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
@@ -201,6 +202,7 @@ extension VesperSettings {
             store.backgroundCacheEnabled = configuration.backgroundCacheEnabled
             store.onlineSubtitleSearchEnabled = configuration.onlineSubtitleSearchEnabled
             store.tmdbAutoEnrichmentEnabled = configuration.tmdbAutoEnrichmentEnabled
+            store.externalRatingsEnabled = configuration.externalRatingsEnabled
             store.autoDownloadSubtitlesEnabled = configuration.autoDownloadSubtitlesEnabled
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }

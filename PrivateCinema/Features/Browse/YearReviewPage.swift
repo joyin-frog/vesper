@@ -5,6 +5,7 @@ struct YearReviewPage: View {
     let show: (JellyfinItem) -> Void
     var onReconnect: (() -> Void)? = nil
     @StateObject private var model = YearReviewModel()
+    @ObservedObject private var personalRatings = PersonalRatingStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum FilterKind: String, CaseIterable, Hashable {
@@ -71,7 +72,10 @@ struct YearReviewPage: View {
                     } else {
                         statsGrid(summary)
                         if !summary.topRated.isEmpty {
-                            topRatedSection(summary.topRated)
+                            topRatedSection(summary.topRated, hasPersonal: summary.hasPersonalTopRated)
+                        }
+                        if !summary.personalNotes.isEmpty {
+                            personalNotesSection(summary.personalNotes)
                         }
                         posterWallSection(summary)
                     }
@@ -91,7 +95,10 @@ struct YearReviewPage: View {
             await load()
         }
         .onChange(of: model.selectedYear) { _, _ in
-            model.rebuildSummary()
+            model.rebuildSummary(personalRatings: personalRatings.records)
+        }
+        .onChange(of: personalRatings.records) { _, newRecords in
+            model.rebuildSummary(personalRatings: newRecords)
         }
     }
 
@@ -166,9 +173,9 @@ struct YearReviewPage: View {
         .modifier(TonalPanel(radius: Cinema.radiusLG, color: Cinema.surface))
     }
 
-    private func topRatedSection(_ entries: [YearReviewEntry]) -> some View {
+    private func topRatedSection(_ entries: [YearReviewEntry], hasPersonal: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("年度高分精选")
+            Text(hasPersonal ? "年度挚爱" : "年度高分精选")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
 
@@ -192,12 +199,21 @@ struct YearReviewPage: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Cinema.text)
                                     .lineLimit(1)
-                                if let rating = entry.item.communityRating {
+                                if let personalStars = entry.formattedPersonalStars {
+                                    Text("★ \(personalStars)")
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
+                                        .foregroundStyle(RatingPalette.starActive)
+                                } else if let rating = entry.item.communityRating {
                                     Text("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
-                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(Cinema.ink(0.84))
                                 }
-                                if let genres = entry.item.genres?.prefix(2).joined(separator: " / "), !genres.isEmpty {
+                                if let note = entry.personalNote, !note.isEmpty {
+                                    Text("“\(note)”")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Cinema.secondary)
+                                        .lineLimit(1)
+                                } else if let genres = entry.item.genres?.prefix(2).joined(separator: " / "), !genres.isEmpty {
                                     Text(genres)
                                         .font(.system(size: 11))
                                         .foregroundStyle(Cinema.secondary)
@@ -212,6 +228,45 @@ struct YearReviewPage: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .accessibilityLabel(entry.item.title)
+                }
+            }
+        }
+    }
+
+    private func personalNotesSection(_ notes: [PersonalRatingRecord]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("年度影评摘录")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Cinema.text)
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 260, maximum: 520), spacing: 12)],
+                spacing: 12
+            ) {
+                ForEach(notes) { record in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(record.displayTitle)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Cinema.text)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if let stars = record.formattedStars {
+                                Text("★ \(stars)")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
+                                    .foregroundStyle(RatingPalette.starActive)
+                            }
+                        }
+                        Text("“\(record.trimmedNote)”")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(3)
+                            .lineSpacing(3)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(TonalPanel(radius: Cinema.radiusMD, color: Cinema.surface))
                 }
             }
         }
@@ -320,7 +375,12 @@ struct YearReviewPage: View {
                     demoMovies.append(copy)
                 }
             }
-            model.applyLoaded(movies: demoMovies, episodes: demoEpisodes, seriesLookup: lookup)
+            model.applyLoaded(
+                movies: demoMovies,
+                episodes: demoEpisodes,
+                seriesLookup: lookup,
+                personalRatings: personalRatings.records
+            )
             return
         }
 
@@ -347,7 +407,12 @@ struct YearReviewPage: View {
                 }
             }
 
-            model.applyLoaded(movies: movies, episodes: episodes, seriesLookup: lookup)
+            model.applyLoaded(
+                movies: movies,
+                episodes: episodes,
+                seriesLookup: lookup,
+                personalRatings: personalRatings.records
+            )
         } catch {
             model.error = error.localizedDescription
         }
@@ -446,7 +511,12 @@ private final class YearReviewModel: ObservableObject {
     private var episodes: [JellyfinItem] = []
     private var seriesLookup: [String: JellyfinItem] = [:]
 
-    func applyLoaded(movies: [JellyfinItem], episodes: [JellyfinItem], seriesLookup: [String: JellyfinItem]) {
+    func applyLoaded(
+        movies: [JellyfinItem],
+        episodes: [JellyfinItem],
+        seriesLookup: [String: JellyfinItem],
+        personalRatings: [String: PersonalRatingRecord] = [:]
+    ) {
         self.movies = movies
         self.episodes = episodes
         self.seriesLookup = seriesLookup
@@ -456,15 +526,16 @@ private final class YearReviewModel: ObservableObject {
         if !years.contains(selectedYear), let first = years.first {
             selectedYear = first
         }
-        rebuildSummary()
+        rebuildSummary(personalRatings: personalRatings)
     }
 
-    func rebuildSummary() {
+    func rebuildSummary(personalRatings: [String: PersonalRatingRecord] = [:]) {
         summary = YearReviewLogic.build(
             year: selectedYear,
             movies: movies,
             episodes: episodes,
-            seriesLookup: seriesLookup
+            seriesLookup: seriesLookup,
+            personalRatings: personalRatings
         )
     }
 }

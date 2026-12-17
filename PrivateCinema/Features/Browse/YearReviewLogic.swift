@@ -4,9 +4,15 @@ struct YearReviewEntry: Identifiable, Equatable, Sendable {
     let item: JellyfinItem
     let playedDate: Date
     let watchedEpisodeCount: Int
+    var personalRating10: Int? = nil
+    var personalNote: String? = nil
 
     var id: String { item.id }
     var isSeries: Bool { item.isSeries || watchedEpisodeCount > 0 }
+    var formattedPersonalStars: String? {
+        guard let personalRating10, (1...10).contains(personalRating10) else { return nil }
+        return String(format: "%.1f", Double(personalRating10) / 2.0)
+    }
 }
 
 struct YearReviewGenreStat: Equatable, Hashable, Sendable {
@@ -22,8 +28,10 @@ struct YearReviewSummary: Equatable, Sendable {
     let totalEpisodesWatched: Int
     let topGenres: [YearReviewGenreStat]
     let topRated: [YearReviewEntry]
+    var personalNotes: [PersonalRatingRecord] = []
 
     var isEmpty: Bool { allEntries.isEmpty }
+    var hasPersonalTopRated: Bool { topRated.contains { $0.personalRating10 != nil } }
 }
 
 enum YearReviewLogic {
@@ -52,6 +60,7 @@ enum YearReviewLogic {
         movies: [JellyfinItem],
         episodes: [JellyfinItem],
         seriesLookup: [String: JellyfinItem] = [:],
+        personalRatings: [String: PersonalRatingRecord] = [:],
         calendar: Calendar = .current
     ) -> YearReviewSummary {
         var movieEntries: [YearReviewEntry] = []
@@ -63,7 +72,16 @@ enum YearReviewLogic {
                   calendar.component(.year, from: playedDate) == year else {
                 continue
             }
-            movieEntries.append(YearReviewEntry(item: movie, playedDate: playedDate, watchedEpisodeCount: 0))
+            let record = personalRatings[movie.id]
+            movieEntries.append(
+                YearReviewEntry(
+                    item: movie,
+                    playedDate: playedDate,
+                    watchedEpisodeCount: 0,
+                    personalRating10: record?.rating10,
+                    personalNote: record?.hasNote == true ? record?.trimmedNote : nil
+                )
+            )
         }
         movieEntries.sort { $0.playedDate > $1.playedDate }
 
@@ -119,11 +137,14 @@ enum YearReviewLogic {
                     userData: sample.userData
                 )
             }
+            let record = personalRatings[resolvedItem.id]
             seriesEntries.append(
                 YearReviewEntry(
                     item: resolvedItem,
                     playedDate: bucket.latestDate,
-                    watchedEpisodeCount: bucket.episodeIDs.count
+                    watchedEpisodeCount: bucket.episodeIDs.count,
+                    personalRating10: record?.rating10,
+                    personalNote: record?.hasNote == true ? record?.trimmedNote : nil
                 )
             )
         }
@@ -146,14 +167,25 @@ enum YearReviewLogic {
             .prefix(3)
 
         let topRated = allEntries
-            .filter { ($0.item.communityRating ?? 0) > 0 }
+            .filter { ($0.personalRating10 ?? 0) > 0 || ($0.item.communityRating ?? 0) > 0 }
             .sorted { lhs, rhs in
+                let lp = lhs.personalRating10 ?? -1
+                let rp = rhs.personalRating10 ?? -1
+                if lp != rp { return lp > rp }
                 let l = lhs.item.communityRating ?? 0
                 let r = rhs.item.communityRating ?? 0
                 if l != r { return l > r }
                 return lhs.playedDate > rhs.playedDate
             }
             .prefix(3)
+
+        let personalNotes = personalRatings.values
+            .filter { $0.hasNote && calendar.component(.year, from: $0.ratedAt) == year }
+            .sorted { lhs, rhs in
+                if lhs.ratedAt != rhs.ratedAt { return lhs.ratedAt > rhs.ratedAt }
+                return lhs.id < rhs.id
+            }
+            .prefix(6)
 
         return YearReviewSummary(
             year: year,
@@ -162,7 +194,8 @@ enum YearReviewLogic {
             allEntries: allEntries,
             totalEpisodesWatched: totalEpisodes,
             topGenres: Array(topGenres),
-            topRated: Array(topRated)
+            topRated: Array(topRated),
+            personalNotes: Array(personalNotes)
         )
     }
 }

@@ -28,6 +28,7 @@ struct VesperConfiguration: Codable, Equatable {
     let backgroundCacheEnabled: Bool
     let onlineSubtitleSearchEnabled: Bool
     let tmdbAutoEnrichmentEnabled: Bool
+    let externalRatingsEnabled: Bool
     let autoDownloadSubtitlesEnabled: Bool
 
     init(
@@ -52,6 +53,7 @@ struct VesperConfiguration: Codable, Equatable {
         backgroundCacheEnabled: Bool = true,
         onlineSubtitleSearchEnabled: Bool = false,
         tmdbAutoEnrichmentEnabled: Bool = false,
+        externalRatingsEnabled: Bool = false,
         autoDownloadSubtitlesEnabled: Bool = false
     ) {
         self.version = version
@@ -75,6 +77,7 @@ struct VesperConfiguration: Codable, Equatable {
         self.backgroundCacheEnabled = backgroundCacheEnabled
         self.onlineSubtitleSearchEnabled = onlineSubtitleSearchEnabled
         self.tmdbAutoEnrichmentEnabled = tmdbAutoEnrichmentEnabled
+        self.externalRatingsEnabled = externalRatingsEnabled
         self.autoDownloadSubtitlesEnabled = autoDownloadSubtitlesEnabled
     }
 
@@ -105,6 +108,7 @@ struct VesperConfiguration: Codable, Equatable {
         backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
         onlineSubtitleSearchEnabled = try container.decodeIfPresent(Bool.self, forKey: .onlineSubtitleSearchEnabled) ?? false
         tmdbAutoEnrichmentEnabled = try container.decodeIfPresent(Bool.self, forKey: .tmdbAutoEnrichmentEnabled) ?? false
+        externalRatingsEnabled = try container.decodeIfPresent(Bool.self, forKey: .externalRatingsEnabled) ?? false
         autoDownloadSubtitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadSubtitlesEnabled) ?? false
     }
 

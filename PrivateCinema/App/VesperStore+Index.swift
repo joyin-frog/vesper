@@ -85,6 +85,7 @@ extension VesperStore {
                     self.indexedLibraryRecords = snapshot.records
                     self.libraryIndexUpdatedAt = snapshot.updatedAt
                     self.scheduleAutoEnrichment()
+                    self.scheduleExternalRatingsScan()
                     self.scheduleAutoSubtitleQueue()
                 }
                 await self?.refreshCacheMetadata()
@@ -297,6 +298,18 @@ extension VesperStore {
         syncAutomationCoordinators()
         EnrichmentCoordinator.shared.startBackgroundScan(
             items: indexedLibraryItems,
+            pauseFlag: warmingPause,
+            forceRetryNotFound: forceRetryNotFound
+        )
+    }
+
+    func scheduleExternalRatingsScan(forceRetryNotFound: Bool = false) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard externalRatingsEnabled, connected, !demo else { return }
+        syncAutomationCoordinators()
+        let candidates = shelves.flatMap(\.items) + indexedLibraryItems
+        ExternalRatingsCoordinator.shared.startBackgroundScan(
+            items: candidates,
             pauseFlag: warmingPause,
             forceRetryNotFound: forceRetryNotFound
         )

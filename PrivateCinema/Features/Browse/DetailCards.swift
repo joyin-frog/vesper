@@ -432,6 +432,9 @@ struct SimilarPosterCard: View {
     @Published var similar: [JellyfinItem] = []
     @Published var loadingEpisodes = false
     @Published var showingSpecs = false
+    @Published var showingExternalRatings = false
+    @Published var showingItemNote = false
+    @Published var showingSeasonNote = false
     @Published var error: String?
     var preferredEpisodeID: String?
 }

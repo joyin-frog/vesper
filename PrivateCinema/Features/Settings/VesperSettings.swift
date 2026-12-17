@@ -237,6 +237,10 @@ struct VesperSettings: View {
         VStack(alignment: .leading, spacing: 14) {
             jellyfinServerCard
             TMDBEnrichmentSettings(store: store)
+            ExternalRatingsSettings(store: store)
+            PersonalRatingsBackupSettings { message in
+                state.message = message
+            }
             AutoSubtitleSettings(store: store)
         }
     }

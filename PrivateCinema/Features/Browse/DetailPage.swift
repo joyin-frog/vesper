@@ -13,6 +13,8 @@ struct DetailPage: View {
     @StateObject var castShelfController = HorizontalShelfController()
     @StateObject var similarShelfController = HorizontalShelfController()
     @ObservedObject var enrichment = EnrichmentCoordinator.shared
+    @ObservedObject var personalRatings = PersonalRatingStore.shared
+    @ObservedObject var externalRatings = ExternalRatingsCoordinator.shared
     @Environment(\.colorScheme) var colorScheme
 
     var item: JellyfinItem {
@@ -47,6 +49,10 @@ struct DetailPage: View {
                     }
                     if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
                         overviewSection(overview)
+                    } else if let noteRecord = personalRatings.record(for: item.id), noteRecord.hasNote {
+                        quietNoteLine(record: noteRecord) {
+                            model.showingItemNote = true
+                        }
                     }
                     if let people = item.people, !people.isEmpty {
                         let uniquePeople = Self.deduplicatedPeople(people, limit: 24)
@@ -72,7 +78,12 @@ struct DetailPage: View {
         .coordinateSpace(name: "detailScroll")
         .task(id: initial.id) {
             await load(preserveSelection: false)
-            enrichment.enrichOnDemandIfNeeded(model.item ?? initial)
+            let resolved = model.item ?? initial
+            enrichment.enrichOnDemandIfNeeded(resolved)
+            await externalRatings.fetchIfNeeded(for: resolved)
+        }
+        .task(id: "\(model.item?.id ?? initial.id)-\(externalRatings.isEnabled)-\(externalRatings.hasCredential)") {
+            await externalRatings.fetchIfNeeded(for: model.item ?? initial)
         }
         .onChange(of: refreshToken) { _, _ in
             Task { await load(preserveSelection: true) }
@@ -192,6 +203,42 @@ struct DetailPage: View {
                     .opacity(canPlay ? 1 : 0.35)
                     .help(isWatched ? "已看（点击标为未看）" : "标为已看")
                     .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
+
+                    if item.type != "BoxSet" {
+                        let currentRecord = personalRatings.record(for: item.id)
+                        PersonalStarRatingStrip(
+                            rating10: currentRecord?.rating10,
+                            hasNote: currentRecord?.hasNote == true,
+                            starSize: 15,
+                            onDarkBackdrop: true,
+                            compact: false,
+                            onRate: { nextRating in
+                                personalRatings.setRating(nextRating, for: item)
+                            },
+                            onToggleNote: {
+                                model.showingItemNote.toggle()
+                            }
+                        )
+                        .popover(isPresented: $model.showingItemNote, arrowEdge: .bottom) {
+                            PersonalNotePopoverView(
+                                title: item.isSeries ? "整剧观影感想" : "观影感想",
+                                rating10: currentRecord?.rating10,
+                                initialNote: currentRecord?.note ?? "",
+                                onSave: { text in
+                                    personalRatings.setNote(text, for: item)
+                                    model.showingItemNote = false
+                                },
+                                onClear: {
+                                    personalRatings.setNote("", for: item)
+                                    model.showingItemNote = false
+                                },
+                                onCancel: {
+                                    model.showingItemNote = false
+                                }
+                            )
+                            .environment(\.colorScheme, colorScheme)
+                        }
+                    }
                 }
                 .padding(.top, 4)
             }
@@ -254,7 +301,34 @@ struct DetailPage: View {
                 metadataDot
                 Text(Self.formattedDuration(seconds: item.seconds))
             }
-            if let rating = item.communityRating {
+            if let fetched = externalRatings.ratings(for: item.id), !fetched.isEmpty {
+                metadataDot
+                Button {
+                    model.showingExternalRatings.toggle()
+                } label: {
+                    HStack(spacing: 10) {
+                        ForEach(fetched.heroEntries) { entry in
+                            HStack(spacing: 4) {
+                                ExternalRatingBrandMark(source: entry.source)
+                                Text(entry.compactDisplayValue)
+                                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(Cinema.ink(0.92))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("查看全部平台评分与原站链接")
+                .accessibilityLabel("外部平台评分")
+                .popover(isPresented: $model.showingExternalRatings, arrowEdge: .bottom) {
+                    ExternalRatingsPopoverView(ratings: fetched)
+                        .environment(\.colorScheme, colorScheme)
+                }
+            } else if let rating = item.communityRating {
                 metadataDot
                 Text(rating.formatted(.number.precision(.fractionLength(1))))
             }
@@ -349,18 +423,27 @@ struct DetailPage: View {
                         HStack(spacing: 8) {
                             ForEach(model.seasons) { season in
                                 let active = model.seasonID == season.id
+                                let seasonStars = personalRatings.record(for: season.id)?.formattedStars
                                 Button {
                                     model.seasonID = season.id
                                 } label: {
-                                    Text(season.name)
-                                        .font(.system(size: 12, weight: active ? .semibold : .medium))
-                                        .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.72))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+                                    HStack(spacing: 5) {
+                                        Text(season.name)
+                                        if let seasonStars {
+                                            Text("· \(seasonStars)")
+                                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                                .opacity(0.75)
+                                        }
+                                    }
+                                    .font(.system(size: 12, weight: active ? .semibold : .medium))
+                                    .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.72))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                                 }
                                 .buttonStyle(.plain)
                                 .focusEffectDisabled()
+                                .accessibilityLabel(season.name)
                             }
                         }
                         .hideHorizontalScrollBar()
@@ -373,11 +456,54 @@ struct DetailPage: View {
                         .foregroundStyle(Cinema.text)
                 }
                 Spacer(minLength: 8)
+                if let activeSeason = model.seasons.first(where: { $0.id == model.seasonID }) {
+                    let seasonRecord = personalRatings.record(for: activeSeason.id)
+                    PersonalStarRatingStrip(
+                        rating10: seasonRecord?.rating10,
+                        hasNote: seasonRecord?.hasNote == true,
+                        starSize: 12,
+                        onDarkBackdrop: false,
+                        compact: true,
+                        onRate: { nextRating in
+                            personalRatings.setRating(nextRating, for: activeSeason, parentSeries: item)
+                        },
+                        onToggleNote: {
+                            model.showingSeasonNote.toggle()
+                        }
+                    )
+                    .popover(isPresented: $model.showingSeasonNote, arrowEdge: .bottom) {
+                        PersonalNotePopoverView(
+                            title: "\(activeSeason.name) 感想",
+                            rating10: seasonRecord?.rating10,
+                            initialNote: seasonRecord?.note ?? "",
+                            onSave: { text in
+                                personalRatings.setNote(text, for: activeSeason, parentSeries: item)
+                                model.showingSeasonNote = false
+                            },
+                            onClear: {
+                                personalRatings.setNote("", for: activeSeason, parentSeries: item)
+                                model.showingSeasonNote = false
+                            },
+                            onCancel: {
+                                model.showingSeasonNote = false
+                            }
+                        )
+                        .environment(\.colorScheme, colorScheme)
+                    }
+                }
                 if !model.episodes.isEmpty {
                     Text("\(model.episodes.count) 集")
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(Cinema.muted)
                         .lineLimit(1)
+                }
+            }
+
+            if let activeSeason = model.seasons.first(where: { $0.id == model.seasonID }),
+               let seasonRecord = personalRatings.record(for: activeSeason.id),
+               seasonRecord.hasNote {
+                quietNoteLine(record: seasonRecord) {
+                    model.showingSeasonNote = true
                 }
             }
 
@@ -523,7 +649,7 @@ struct DetailPage: View {
     // MARK: - Overview
 
     func overviewSection(_ overview: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("剧情简介")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
@@ -532,7 +658,37 @@ struct DetailPage: View {
                 .foregroundStyle(Cinema.secondary)
                 .lineSpacing(4)
                 .textSelection(.enabled)
+            if let record = personalRatings.record(for: item.id), record.hasNote {
+                quietNoteLine(record: record) {
+                    model.showingItemNote = true
+                }
+            }
         }
+    }
+
+    func quietNoteLine(record: PersonalRatingRecord, onTap: @escaping () -> Void) -> some View {
+        Button(action: onTap) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Rectangle()
+                    .fill(Cinema.cardBorder(0.28))
+                    .frame(width: 2)
+                Text("“\(record.trimmedNote)”")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Cinema.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Text(record.ratedAt.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits)))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Cinema.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .help("点击编辑观影感想")
+        .accessibilityLabel("我的观影感想：\(record.trimmedNote)")
     }
 
     // MARK: - Cast & Crew Strip
