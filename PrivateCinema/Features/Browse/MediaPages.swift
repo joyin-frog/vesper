@@ -4,6 +4,8 @@ import SwiftUI
 struct HomePage: View {
     @ObservedObject var store: VesperStore
     @ObservedObject var carousel: CarouselModel
+    @ObservedObject var externalRatings = ExternalRatingsCoordinator.shared
+    var isPlaybackActive: Bool = false
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
     var openLibrary: ((String, String) -> Void)? = nil
@@ -16,37 +18,31 @@ struct HomePage: View {
 
     var isLightMode: Bool { colorScheme == .light }
 
-    var isContinueWatchingMode: Bool { !store.continueWatching.isEmpty }
-
-    var stageItems: [JellyfinItem] {
-        if !store.continueWatching.isEmpty {
-            return Array(store.continueWatching.prefix(8))
-        }
-        if store.demo {
-            let items = store.shelves.flatMap(\.items)
-            let curated = ["demo-dune", "demo-br2049", "demo-interstellar", "demo-severance"]
-                .compactMap { id in items.first { $0.id == id } }
-            if !curated.isEmpty { return curated }
-        }
-        var seen: Set<String> = []
-        return store.shelves.flatMap(\.items)
-            .filter { seen.insert($0.id).inserted }
-            .prefix(4)
-            .map { $0 }
+    var heroItems: [JellyfinItem] {
+        HomeHeroLogic.selectSpotlightItems(
+            shelves: store.shelves,
+            continueWatching: store.continueWatching,
+            demo: store.demo
+        )
     }
 
-    var activeStageItem: JellyfinItem? {
-        guard !stageItems.isEmpty else { return nil }
-        return stageItems[min(max(carousel.index, 0), stageItems.count - 1)]
+    var activeHeroItem: JellyfinItem? {
+        guard !heroItems.isEmpty else { return nil }
+        return heroItems[min(max(carousel.index, 0), heroItems.count - 1)]
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                if let active = activeStageItem {
-                    unifiedStage(active: active, items: stageItems)
-                        .id("stage")
-                } else if store.loading {
+        GeometryReader { proxy in
+            let heroHeight = HomeHeroLogic.adaptiveHeroHeight(
+                contentWidth: proxy.size.width,
+                viewportHeight: proxy.size.height
+            )
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    if let active = activeHeroItem {
+                        heroCarouselStage(active: active, items: heroItems, height: heroHeight)
+                            .id("stage")
+                    } else if store.loading {
                     VStack(spacing: 12) {
                         ProgressView()
                             .controlSize(.regular)
@@ -78,6 +74,11 @@ struct HomePage: View {
                     .frame(maxWidth: .infinity)
                 }
 
+                if !store.continueWatching.isEmpty {
+                    continueWatchingShelf(items: Array(store.continueWatching.prefix(12)))
+                        .id("continueWatching")
+                }
+
                 ForEach(store.shelves) { section in
                     if !section.items.isEmpty {
                         let libName = store.libraries.first(where: { $0.id == section.libraryID })?.name
@@ -103,26 +104,43 @@ struct HomePage: View {
                 BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
             }
             .overlayVerticalScrollBar()
+            }
+            .scrollPosition(id: $carousel.verticalPosition)
+            .coordinateSpace(name: "homeScroll")
         }
-        .scrollPosition(id: $carousel.verticalPosition)
-        .coordinateSpace(name: "homeScroll")
         .onAppear {
-            if let active = activeStageItem {
+            if let active = activeHeroItem {
                 onAmbientItem?(active)
+                Task { await externalRatings.fetchIfNeeded(for: active) }
             }
         }
-        .onChange(of: activeStageItem?.id) { _, _ in
-            if let active = activeStageItem {
+        .onChange(of: activeHeroItem?.id) { _, _ in
+            if let active = activeHeroItem {
                 onAmbientItem?(active)
+                Task { await externalRatings.fetchIfNeeded(for: active) }
+            }
+        }
+        .task(id: "\(heroItems.count)-\(carousel.interactionNonce)-\(carousel.hoveringHero)-\(isPlaybackActive)-\(reduceMotion)") {
+            guard heroItems.count > 1, !reduceMotion, !carousel.hoveringHero, !isPlaybackActive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(7))
+                guard !Task.isCancelled, !carousel.hoveringHero, !isPlaybackActive, heroItems.count > 1 else { break }
+                let next = HomeHeroLogic.nextIndex(current: carousel.index, count: heroItems.count)
+                if reduceMotion {
+                    carousel.index = next
+                } else {
+                    withAnimation(.easeInOut(duration: 0.42)) {
+                        carousel.index = next
+                    }
+                }
             }
         }
     }
 
-    func unifiedStage(active: JellyfinItem, items: [JellyfinItem]) -> some View {
+    func heroCarouselStage(active: JellyfinItem, items: [JellyfinItem], height: CGFloat) -> some View {
         let activeIdx = min(max(carousel.index, 0), max(items.count - 1, 0))
 
         return ZStack(alignment: .bottomLeading) {
-            // Dynamic full-bleed stage backdrop
             MediaArtwork(
                 item: active,
                 client: store.client,
@@ -134,15 +152,14 @@ struct HomePage: View {
             )
             .id(active.id)
             .transition(reduceMotion ? .identity : .opacity)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.38), value: active.id)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.42), value: active.id)
 
-            // Apple TV-inspired crystal-clear backdrop: right & center artwork stays 100% sharp and vivid,
-            // with localized feather-soft text protection on the left and airy shading behind Continue Watching.
+            // Localized feather-soft left & bottom scrims so right & center artwork stay sharp.
             LinearGradient(
                 stops: [
                     .init(color: Color.black.opacity(0.56), location: 0.0),
-                    .init(color: Color.black.opacity(0.28), location: 0.30),
-                    .init(color: .clear, location: 0.56)
+                    .init(color: Color.black.opacity(0.24), location: 0.32),
+                    .init(color: .clear, location: 0.58)
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
@@ -150,11 +167,10 @@ struct HomePage: View {
             if isLightMode {
                 LinearGradient(
                     stops: [
-                        .init(color: Color.black.opacity(0.24), location: 0.0),
-                        .init(color: .clear, location: 0.18),
-                        .init(color: .clear, location: 0.58),
-                        .init(color: Color.black.opacity(0.40), location: 0.84),
-                        .init(color: Color.black.opacity(0.58), location: 1.0)
+                        .init(color: Color.black.opacity(0.22), location: 0.0),
+                        .init(color: .clear, location: 0.20),
+                        .init(color: .clear, location: 0.62),
+                        .init(color: Color.black.opacity(0.46), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -163,9 +179,9 @@ struct HomePage: View {
                 LinearGradient(
                     stops: [
                         .init(color: Color.black.opacity(0.26), location: 0.0),
-                        .init(color: .clear, location: 0.18),
-                        .init(color: .clear, location: 0.56),
-                        .init(color: Cinema.darkCanvas.opacity(0.72), location: 0.84),
+                        .init(color: .clear, location: 0.20),
+                        .init(color: .clear, location: 0.58),
+                        .init(color: Cinema.darkCanvas.opacity(0.76), location: 0.88),
                         .init(color: Cinema.darkCanvas, location: 1.0)
                     ],
                     startPoint: .top,
@@ -177,21 +193,44 @@ struct HomePage: View {
                 .contentShape(Rectangle())
                 .onTapGesture { show(active) }
 
-            VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 48)
-
+            HStack(alignment: .bottom, spacing: 16) {
                 stageHeroContent(active: active)
-                    .padding(.horizontal, Cinema.sidePadding)
-                    .padding(.bottom, 22)
-
-                continueWatchingRail(items: items, activeIdx: activeIdx)
-                    .padding(.bottom, 12)
+                Spacer(minLength: 16)
+                if items.count > 1 {
+                    carouselIndicators(count: items.count, activeIndex: activeIdx)
+                }
             }
+            .padding(.horizontal, Cinema.sidePadding)
+            .padding(.bottom, 26)
             .environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if items.count > 1 && carousel.hoveringHero {
+                HStack {
+                    heroStepButton(symbol: "chevron.left", label: "上一张海报") {
+                        stepHero(to: HomeHeroLogic.previousIndex(current: activeIdx, count: items.count))
+                    }
+                    Spacer()
+                    heroStepButton(symbol: "chevron.right", label: "下一张海报") {
+                        stepHero(to: HomeHeroLogic.nextIndex(current: activeIdx, count: items.count))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .transition(reduceMotion ? .identity : .opacity)
+            }
         }
-        .frame(height: 500)
+        .frame(height: height)
         .clipped()
+        .onHover { hovering in
+            if reduceMotion {
+                carousel.hoveringHero = hovering
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    carousel.hoveringHero = hovering
+                }
+            }
+        }
         .overlay(alignment: .bottom) {
             if isLightMode {
                 Rectangle()
@@ -202,21 +241,67 @@ struct HomePage: View {
         }
     }
 
+    private func stepHero(to target: Int) {
+        carousel.interactionNonce &+= 1
+        if reduceMotion {
+            carousel.index = target
+        } else {
+            withAnimation(.easeInOut(duration: 0.36)) {
+                carousel.index = target
+            }
+        }
+    }
+
+    private func heroStepButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.92))
+                .frame(width: 36, height: 36)
+                .background(Color.black.opacity(0.46), in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: Cinema.hairlineWidth)
+                        .allowsHitTesting(false)
+                }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel(label)
+    }
+
+    private func carouselIndicators(count: Int, activeIndex: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { idx in
+                let active = idx == activeIndex
+                Button {
+                    stepHero(to: idx)
+                } label: {
+                    Capsule()
+                        .fill(Color.white.opacity(active ? 0.94 : 0.36))
+                        .frame(width: active ? 22 : 6, height: 6)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: activeIndex)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel("切换到第 \(idx + 1) 张海报")
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
     func stageHeroContent(active: JellyfinItem) -> some View {
         let isFav = active.userData?.isFavorite == true
 
-        // Restrained Hero: Title + single metadata line + Play & Favorite only — lets backdrop breathe.
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 10) {
             Button { show(active) } label: {
-                Text(active.title)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                    .frame(height: 42, alignment: .leading)
-                    .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
+                MediaLogo(item: active, client: store.client, showTitleFallback: true)
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
+            .accessibilityLabel("查看 \(active.title) 详情")
 
             stageMetadataRow(for: active)
                 .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
@@ -242,38 +327,34 @@ struct HomePage: View {
         }
     }
 
-    func continueWatchingRail(items: [JellyfinItem], activeIdx: Int) -> some View {
+    func continueWatchingShelf(items: [JellyfinItem]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(isContinueWatchingMode ? "继续观看" : "精选放映")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.94))
-                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                Text("继续观看")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Cinema.text)
                 Spacer()
             }
             .padding(.horizontal, Cinema.sidePadding)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    ForEach(items) { item in
                         StageFilmstripCard(
                             item: item,
                             client: store.client,
                             cacheServerAddress: store.cacheServerAddress,
-                            isActive: index == activeIdx,
-                            onActivate: {
-                                if carousel.index != index {
-                                    carousel.index = index
-                                }
-                            },
+                            isActive: false,
+                            onLightCanvas: isLightMode,
+                            onActivate: {},
                             show: { show(item) },
                             play: { play(item) },
                             mark: { favorite, watched in
                                 Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
                             },
-                            hideFromContinueWatching: isContinueWatchingMode ? {
+                            hideFromContinueWatching: {
                                 store.hideFromContinueWatching(item)
-                            } : nil
+                            }
                         )
                         .frame(width: 224)
                     }
@@ -288,13 +369,15 @@ struct HomePage: View {
                 controller: stageShelfController,
                 buttonOffsetY: -11,
                 buttonSize: 38,
-                edgeInset: 14,
-                fadeColor: isLightMode ? Color.black.opacity(0.32) : Cinema.darkCanvas.opacity(0.85)
+                edgeInset: 14
             )
         }
     }
 
     func stageMetadataRow(for item: JellyfinItem) -> some View {
+        let fetchedRatings = externalRatings.ratings(for: item.id)
+        let hasExternalRatings = fetchedRatings.map { !$0.isEmpty } ?? false
+
         var parts: [String] = []
         if item.type == "Episode" {
             let ep = item.episodeLabel
@@ -309,7 +392,7 @@ struct HomePage: View {
         if let timeText = StageTimeFormatter.stageDurationText(for: item) {
             parts.append(timeText)
         }
-        if let rating = item.communityRating {
+        if !hasExternalRatings, let rating = item.communityRating {
             parts.append(rating.formatted(.number.precision(.fractionLength(1))))
         }
 
@@ -321,6 +404,21 @@ struct HomePage: View {
                 Text(part)
                     .fontWeight(idx == 0 ? .medium : .regular)
                     .foregroundStyle(idx == 0 ? Cinema.text : Cinema.ink(0.75))
+            }
+            if let fetched = fetchedRatings, !fetched.isEmpty {
+                if !parts.isEmpty {
+                    Text("·").foregroundStyle(Cinema.ink(0.32))
+                }
+                HStack(spacing: 9) {
+                    ForEach(fetched.heroEntries) { entry in
+                        HStack(spacing: 4) {
+                            ExternalRatingBrandMark(source: entry.source)
+                            Text(entry.compactDisplayValue)
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(Cinema.ink(0.92))
+                        }
+                    }
+                }
             }
         }
         .font(.system(size: 12))
@@ -555,7 +653,69 @@ enum StageTimeFormatter {
     }
 }
 
+enum HomeHeroLogic {
+    static func selectSpotlightItems(
+        shelves: [VesperStore.Shelf],
+        continueWatching: [JellyfinItem],
+        demo: Bool,
+        limit: Int = 6
+    ) -> [JellyfinItem] {
+        guard limit > 0 else { return [] }
+        if demo {
+            let items = shelves.flatMap(\.items)
+            let curated = ["demo-dune", "demo-br2049", "demo-interstellar", "demo-severance"]
+                .compactMap { id in items.first { $0.id == id } }
+            if !curated.isEmpty { return Array(curated.prefix(limit)) }
+        }
+
+        // Round-robin interleave across shelves so movies and series both appear in the carousel.
+        var interleaved: [JellyfinItem] = []
+        var seen: Set<String> = []
+        let maxShelfDepth = shelves.map(\.items.count).max() ?? 0
+        for row in 0..<maxShelfDepth {
+            for shelf in shelves where row < shelf.items.count {
+                let item = shelf.items[row]
+                if seen.insert(item.id).inserted {
+                    interleaved.append(item)
+                }
+            }
+        }
+        for item in continueWatching where seen.insert(item.id).inserted {
+            interleaved.append(item)
+        }
+
+        // Prefer items with widescreen backdrops so every full-bleed Hero slide stays crisp.
+        let withBackdrop = interleaved.filter { !($0.backdropImageTags ?? []).isEmpty }
+        let withoutBackdrop = interleaved.filter { ($0.backdropImageTags ?? []).isEmpty }
+        return Array((withBackdrop + withoutBackdrop).prefix(limit))
+    }
+
+    static func nextIndex(current: Int, count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        let clamped = min(max(current, 0), count - 1)
+        return (clamped + 1) % count
+    }
+
+    static func previousIndex(current: Int, count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        let clamped = min(max(current, 0), count - 1)
+        return (clamped - 1 + count) % count
+    }
+
+    /// Computes a responsive Hero height (~64% of viewport, bounded by 16:9 content width
+    /// and clamped to 380...640pt) so backdrops stay cinematic without pushing shelves off-screen.
+    static func adaptiveHeroHeight(contentWidth: CGFloat, viewportHeight: CGFloat) -> CGFloat {
+        guard contentWidth > 0, viewportHeight > 0 else { return 500 }
+        let widthBased = contentWidth * 9.0 / 16.0
+        let viewportBased = viewportHeight * 0.64
+        let target = min(widthBased, viewportBased)
+        return min(max(target.rounded(), 380), 640)
+    }
+}
+
 @MainActor final class CarouselModel: ObservableObject {
     @Published var index = 0
     @Published var verticalPosition: String?
+    @Published var hoveringHero = false
+    @Published var interactionNonce = 0
 }

@@ -168,12 +168,8 @@ struct VesperSettings: View {
             }
 
             settingsCard {
-                settingsRow(title: "设置与日志") {
-                    HStack(spacing: 8) {
-                        pillButton("导出", action: exportConfiguration)
-                        pillButton("导入", action: importConfiguration)
-                        pillButton("日志", action: exportLogs)
-                    }
+                settingsRow(title: "诊断日志") {
+                    pillButton("导出日志", action: exportLogs)
                 }
             }
         }
@@ -238,9 +234,6 @@ struct VesperSettings: View {
             jellyfinServerCard
             TMDBEnrichmentSettings(store: store)
             ExternalRatingsSettings(store: store)
-            PersonalRatingsBackupSettings { message in
-                state.message = message
-            }
             AutoSubtitleSettings(store: store)
         }
     }
