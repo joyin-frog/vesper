@@ -26,7 +26,7 @@ struct BrowseView: View {
     }
 
     var showMiniPlayer: Bool {
-        player.title != nil && !player.isPresented && !navigation.catalogSelecting
+        player.title != nil && !player.isPresented && !navigation.catalogSelecting && !(player.ended && player.next == nil)
     }
 
     var body: some View {
@@ -131,9 +131,17 @@ struct BrowseView: View {
             }
         }
         .task(id: store.connected) {
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
             while !Task.isCancelled, let client = store.client, let session = store.session {
                 await player.retryPending(client: client, session: session)
                 try? await Task.sleep(for: .seconds(30))
+                if !Task.isCancelled,
+                   NSApp.isActive,
+                   !player.isPresented,
+                   player.title == nil || player.paused,
+                   await store.syncIfStale(minInterval: 300) {
+                    navigation.refreshID = UUID()
+                }
             }
         }
         .onChange(of: navigation.route) { _, newRoute in
@@ -189,6 +197,29 @@ struct BrowseView: View {
                 player.minimize()
             }
             navigation.go(.settings)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vesperRefreshLibrary)) { _ in
+            guard !player.isPresented else { return }
+            Task {
+                if store.showingOfflineCache && !store.connected {
+                    await store.restore()
+                } else {
+                    await store.reload(forceIndexSync: true)
+                }
+                navigation.refreshID = UUID()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+                  !player.isPresented,
+                  player.title == nil || player.paused,
+                  store.connected,
+                  !store.demo else { return }
+            Task {
+                if await store.syncIfStale(minInterval: 30) {
+                    navigation.refreshID = UUID()
+                }
+            }
         }
         .onAppear {
             navigation.isFullScreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
@@ -262,24 +293,6 @@ struct BrowseView: View {
 
             toolbarIcon("folder", label: "打开本地文件 (⌘O)", overHero: overHero, action: openLocal)
         }
-        .background {
-            Button {
-                guard !player.isPresented else { return }
-                Task {
-                    if store.showingOfflineCache && !store.connected {
-                        await store.restore()
-                    } else {
-                        await store.reload()
-                    }
-                    navigation.refreshID = UUID()
-                }
-            } label: {
-                EmptyView()
-            }
-            .keyboardShortcut("r", modifiers: .command)
-            .frame(width: 0, height: 0)
-            .opacity(0)
-        }
         .padding(.leading, leadingPad)
         .padding(.trailing, 20)
         .frame(height: Cinema.toolbarHeight)
@@ -339,17 +352,26 @@ struct BrowseView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
-                        navRow(.home, "house")
-                        ForEach(store.libraries) { library in
-                            navRow(.library(library.id, library.name), libraryIcon(for: library))
-                        }
-                        if !store.collections.isEmpty {
-                            navRow(.collections, "square.stack.3d.up")
-                        }
+                        navRow(.home, "house", selectedIcon: "house.fill")
+                        navRow(.favorites, "heart", selectedIcon: "heart.fill")
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        navRow(.favorites, "heart")
+                    if !store.libraries.isEmpty || !store.collections.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("媒体库")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Cinema.ink(0.38))
+                                .padding(.horizontal, 10)
+                                .padding(.top, 2)
+                                .padding(.bottom, 3)
+
+                            ForEach(store.libraries) { library in
+                                navRow(.library(library.id, library.name), LibraryIconResolver.symbol(for: library))
+                            }
+                            if !store.collections.isEmpty {
+                                navRow(.collections, "square.stack.3d.up")
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -399,22 +421,14 @@ struct BrowseView: View {
         return Cinema.muted
     }
 
-    func libraryIcon(for library: JellyfinItem) -> String {
-        switch library.collectionType?.lowercased() {
-        case "tvshows": "tv"
-        case "boxsets": "square.stack.3d.up"
-        default: "film"
-        }
-    }
-
-    func navRow(_ route: BrowseRoute, _ icon: String) -> some View {
+    func navRow(_ route: BrowseRoute, _ icon: String, selectedIcon: String? = nil) -> some View {
         let selected = navigation.route == route
         return Button {
             navigation.go(route)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                Image(systemName: selected ? (selectedIcon ?? icon) : icon)
+                    .font(.system(size: 13, weight: .regular))
                     .frame(width: 18)
                     .foregroundStyle(selected ? Cinema.text : Cinema.ink(0.60))
                 Text(route.title)
@@ -518,7 +532,7 @@ struct BrowseView: View {
             DetailPage(
                 store: store,
                 initial: item,
-                refreshToken: player.sessionFinishedToken,
+                refreshToken: navigation.refreshID,
                 play: { play($0, source: $1, restart: $2) },
                 show: show,
                 showPerson: { person in navigation.go(.person(person)) },
@@ -529,7 +543,7 @@ struct BrowseView: View {
             PersonPage(
                 store: store,
                 person: person,
-                refreshToken: player.sessionFinishedToken,
+                refreshToken: navigation.refreshID,
                 show: show,
                 play: { play($0) },
                 onReconnect: { navigation.connecting = true }

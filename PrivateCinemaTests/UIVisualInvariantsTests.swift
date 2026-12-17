@@ -326,4 +326,105 @@ final class UIVisualInvariantsTests: XCTestCase {
         XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 0.995), 0.98, accuracy: 0.0001)
         XCTAssertEqual(CinemaResumeButtonStyle.normalizedFillFraction(for: 1.5), 0.98, accuracy: 0.0001)
     }
+
+    // MARK: - 9. Sidebar Library Semantic Icons
+
+    func testLibraryIconResolverDifferentiatesCommonCategoriesAndRespectsTokenBoundaries() {
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "电影", collectionType: "movies"), "film")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "电视剧", collectionType: "tvshows"), "play.tv")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "动漫", collectionType: "tvshows"), "paintpalette")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "纪录片", collectionType: "tvshows"), "video")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "综艺", collectionType: "tvshows"), "theatermasks")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "4K 电影", collectionType: "movies"), "4k.tv")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "BBC Documentary", collectionType: "tvshows"), "video")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "Live Concerts", collectionType: "movies"), "music.note")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "Nova", collectionType: "movies"), "film")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "Alive", collectionType: "tvshows"), "play.tv")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "自定义片库", collectionType: "boxsets"), "square.stack.3d.up")
+        XCTAssertEqual(LibraryIconResolver.symbol(name: "未分类", collectionType: nil), "rectangle.stack")
+    }
+
+    // MARK: - 10. Movie EOF Auto-Close vs Episode Next-Up Retention
+
+    @MainActor
+    func testMovieEOFAutoClosesSessionWhileEpisodeWithNextRemainsOpen() {
+        let suiteName = "vesper.ui.invariants.eof.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let player = PlaybackSession(defaults: defaults)
+        let movie = JellyfinItem(id: "movie-1", name: "测试电影", type: "Movie")
+        let movieRequest = PlaybackSession.Request(
+            title: "测试电影",
+            url: URL(fileURLWithPath: "/tmp/test-movie.mkv"),
+            item: movie,
+            client: nil,
+            source: nil,
+            session: nil,
+            method: "直连播放",
+            serverID: nil,
+            route: nil,
+            start: 0
+        )
+        player.current = movieRequest
+        player.title = movieRequest.title
+        player.item = movie
+        player.duration = 7200
+        player.isPresented = true
+
+        let eofSnapshot = MPVMetalSurface.Snapshot(
+            loaded: true,
+            videoReady: true,
+            ended: true,
+            failure: nil,
+            paused: true,
+            pausedForCache: false,
+            seeking: false,
+            seekRevision: 0,
+            position: 7200,
+            duration: 7200,
+            cacheTime: nil,
+            cacheDuration: nil,
+            tracks: [],
+            chapters: [],
+            diagnostics: nil,
+            decoderDroppedFrames: nil,
+            voDroppedFrames: nil,
+            logMessages: []
+        )
+
+        player.applySnapshot(eofSnapshot, current: movieRequest)
+        XCTAssertFalse(player.isPresented, "Movie reaching EOF must dismiss player back to browse")
+        XCTAssertNil(player.title, "Movie reaching EOF must close session so MiniPlayer does not linger")
+        XCTAssertNil(player.current)
+
+        // Episode with a known next episode must stay open to show next-up / auto-play countdown.
+        let ep1 = JellyfinItem(id: "ep-1", name: "第一集", type: "Episode", seriesName: "剧集", seriesId: "series-1", indexNumber: 1, parentIndexNumber: 1)
+        let ep2 = JellyfinItem(id: "ep-2", name: "第二集", type: "Episode", seriesName: "剧集", seriesId: "series-1", indexNumber: 2, parentIndexNumber: 1)
+        let epRequest = PlaybackSession.Request(
+            title: "第一集",
+            url: URL(fileURLWithPath: "/tmp/test-ep1.mkv"),
+            item: ep1,
+            client: nil,
+            source: nil,
+            session: nil,
+            method: "直连播放",
+            serverID: nil,
+            route: nil,
+            start: 0
+        )
+        player.current = epRequest
+        player.title = epRequest.title
+        player.item = ep1
+        player.next = ep2
+        player.duration = 2700
+        player.isPresented = true
+        player.autoPlayNextEpisode = false
+
+        player.applySnapshot(eofSnapshot, current: epRequest)
+        XCTAssertTrue(player.ended)
+        XCTAssertTrue(player.isPresented, "Episode with a next episode should remain open for next-up card")
+        XCTAssertEqual(player.next?.id, "ep-2")
+        player.close()
+    }
 }

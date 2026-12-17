@@ -147,11 +147,12 @@ struct PosterCard: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Cinema.text.opacity(0.92))
                         .lineLimit(1)
-                    Text(subtitleText)
+                    Text(subtitleText ?? " ")
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(Cinema.muted)
                         .lineLimit(1)
+                        .opacity(subtitleText == nil ? 0 : 1)
                 }
                 .padding(.horizontal, 2)
             }
@@ -170,12 +171,10 @@ struct PosterCard: View {
         .contextMenu { cardMenuItems }
     }
 
-    var subtitleText: String {
+    var subtitleText: String? {
         if item.type == "BoxSet" { return "合集" }
         if item.type == "Episode" { return item.episodeLabel }
-        let kind = item.isSeries ? "剧集" : "电影"
-        if let year = item.productionYear { return "\(year) · \(kind)" }
-        return kind
+        return item.productionYear.map(String.init)
     }
 
     @ViewBuilder

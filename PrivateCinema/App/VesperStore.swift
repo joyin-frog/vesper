@@ -22,6 +22,8 @@ final class VesperStore: ObservableObject {
     @Published var indexingLibrary = false
     var libraryIndexUpdatedAt: Date?
     var libraryIndexTask: Task<Void, Never>?
+    var lastSyncedAt: Date?
+    private var silentSyncing = false
     @Published var loading = false
     @Published var restoring = false
     @Published var restoreAttempted = false
@@ -347,6 +349,7 @@ final class VesperStore: ObservableObject {
         libraryIndexUpdatedAt = nil
         showingOfflineCache = false
         cachedAt = nil
+        lastSyncedAt = nil
         connection = JellyfinClient(address: client.address, token: result.accessToken, deviceID: device, userID: result.user.id)
         connected = true
         restoreAttempted = true
@@ -397,17 +400,42 @@ final class VesperStore: ObservableObject {
         libraryIndexUpdatedAt = nil
         showingOfflineCache = false
         cachedAt = nil
+        lastSyncedAt = nil
         cacheSizeBytes = 0
     }
 
-    func reload() async {
-        guard !loading, let client else { return }
+    @discardableResult
+    func syncIfStale(minInterval: TimeInterval = 30) async -> Bool {
+        guard connected, !demo, !loading, !silentSyncing else { return false }
+        if let lastSyncedAt, Date().timeIntervalSince(lastSyncedAt) < minInterval {
+            return false
+        }
+        return await reload(forceIndexSync: false, silent: true)
+    }
+
+    @discardableResult
+    func reload(forceIndexSync: Bool = false, silent: Bool = false) async -> Bool {
+        guard !loading, !silentSyncing, let client else { return false }
         let generation = generation
-        loading = true
-        defer { if self.generation == generation { loading = false } }
+        let previousLibraryIDs = libraries.map(\.id)
+        let previousShelfItemIDs = shelves.map { $0.items.map(\.id) }
+        let previousContinueIDs = continueWatching.map(\.id)
+        let hadLoadedContent = !libraries.isEmpty || !shelves.isEmpty
+        if silent {
+            silentSyncing = true
+        } else {
+            loading = true
+        }
+        defer {
+            if silent {
+                silentSyncing = false
+            } else if self.generation == generation {
+                loading = false
+            }
+        }
         do {
             let libraries = try await client.libraries()
-            guard self.generation == generation else { return }
+            guard self.generation == generation else { return false }
             self.libraries = libraries
             async let resumed = try? client.resume()
             async let upcoming = try? client.nextUp()
@@ -426,14 +454,21 @@ final class VesperStore: ObservableObject {
             let (resumable, nextEpisodes, boxSets) = await (resumed, upcoming, fetchedCollections)
             let combined = (resumable ?? []) + (nextEpisodes ?? [])
             var seen: Set<String> = []
-            guard self.generation == generation else { return }
+            guard self.generation == generation else { return false }
             let deduplicatedResume = combined.filter { seen.insert($0.seriesId ?? $0.id).inserted }
-            continueWatching = deduplicatedResume.filter { !hiddenContinueWatchingIDs.contains($0.seriesId ?? $0.id) }
+            let visibleResume = deduplicatedResume.filter { !hiddenContinueWatchingIDs.contains($0.seriesId ?? $0.id) }
+            let catalogChanged = hadLoadedContent && (
+                libraries.map(\.id) != previousLibraryIDs ||
+                shelves.map { $0.items.map(\.id) } != previousShelfItemIDs
+            )
+            let contentChanged = catalogChanged || (hadLoadedContent && visibleResume.map(\.id) != previousContinueIDs)
+            continueWatching = visibleResume
             self.shelves = shelves
             collections = boxSets ?? []
             showingOfflineCache = false
             let now = Date()
             cachedAt = now
+            lastSyncedAt = now
             if let session {
                 let snapshot = OfflineCatalogCache.Snapshot(
                     libraries: libraries,
@@ -450,17 +485,21 @@ final class VesperStore: ObservableObject {
                 syncAutomationCoordinators()
             }
             scheduleBackgroundWarming()
-            scheduleLibraryIndexSync()
+            scheduleLibraryIndexSync(force: forceIndexSync || catalogChanged)
             scheduleAutoEnrichment()
             scheduleAutoSubtitleQueue()
+            return contentChanged
         } catch {
-            guard self.generation == generation, !Task.isCancelled else { return }
+            guard self.generation == generation, !Task.isCancelled else { return false }
             if case JellyfinError.response(401) = error {
                 connected = false
                 connection = nil
                 credentialNotice = "登录状态已失效（HTTP 401），请重新登录。"
             }
-            alert = "无法刷新媒体库。\(error.localizedDescription)"
+            if !silent {
+                alert = "无法刷新媒体库。\(error.localizedDescription)"
+            }
+            return false
         }
     }
 

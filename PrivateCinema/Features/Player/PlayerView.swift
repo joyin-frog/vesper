@@ -166,7 +166,7 @@ struct PlayerView: View {
                         .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.12))
                         .shadow(color: .black.opacity(0.75), radius: 32, y: 16)
                     }
-                } else if player.ended {
+                } else if player.ended, player.next != nil {
                     episodeEndCard
                         .transition(reduceMotion ? .identity : .opacity)
                 }

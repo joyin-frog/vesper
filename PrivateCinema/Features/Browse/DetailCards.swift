@@ -396,10 +396,11 @@ struct SimilarPosterCard: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Cinema.text.opacity(0.92))
                     .lineLimit(1)
-                Text(subtitle)
+                Text(subtitle ?? " ")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(Cinema.secondary)
                     .lineLimit(1)
+                    .opacity(subtitle == nil ? 0 : 1)
             }
             .padding(.horizontal, 2)
         }
@@ -413,10 +414,8 @@ struct SimilarPosterCard: View {
         }
     }
 
-    var subtitle: String {
-        let kind = item.isSeries ? "剧集" : "电影"
-        if let year = item.productionYear { return "\(year) · \(kind)" }
-        return kind
+    var subtitle: String? {
+        item.productionYear.map(String.init)
     }
 }
 

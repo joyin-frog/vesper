@@ -2,6 +2,7 @@ import SwiftUI
 
 extension Notification.Name {
     static let vesperOpenSettings = Notification.Name("vesper.openSettings")
+    static let vesperRefreshLibrary = Notification.Name("vesper.refreshLibrary")
 }
 
 @main
@@ -41,6 +42,13 @@ struct PrivateCinemaApp: App {
                     }
                 }
                 .keyboardShortcut("o", modifiers: .command)
+            }
+            CommandGroup(after: .toolbar) {
+                Button("刷新媒体库") {
+                    NotificationCenter.default.post(name: .vesperRefreshLibrary, object: nil)
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(player.isPresented || (!store.connected && !store.showingOfflineCache))
             }
         }
     }

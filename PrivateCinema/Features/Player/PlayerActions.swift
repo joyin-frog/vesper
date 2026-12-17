@@ -211,40 +211,6 @@ extension PlayerView {
                 .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
                 .shadow(color: .black.opacity(0.80), radius: 36, y: 18)
                 .padding(24)
-            } else {
-                // Movie or final episode end-card
-                VStack(spacing: 16) {
-                    Text("播放结束")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.55))
-                    if let title = player.title {
-                        Text(title)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(ObsidianPlayer.textPrimary)
-                            .multilineTextAlignment(.center)
-                    }
-                    Button {
-                        player.replay()
-                        overlay.reveal()
-                    } label: {
-                        Label("重播", systemImage: "arrow.counterclockwise")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(ObsidianPlayer.background)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 10)
-                            .background(Color.white, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .padding(.top, 4)
-                }
-                .padding(28)
-                .frame(minWidth: 320, maxWidth: 440)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
-                .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
-                .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
-                .shadow(color: .black.opacity(0.80), radius: 36, y: 18)
-                .padding(24)
             }
         }
     }

@@ -171,18 +171,26 @@ extension PlaybackSession {
                 finishCurrent()
                 updateSleepAssertion()
                 syncSystemMedia(force: true)
-                startAutoPlayCountdownIfNeeded()
-                if self.next == nil, let item = current.item, let series = item.seriesId, let client = current.client {
+                if self.next != nil {
+                    startAutoPlayCountdownIfNeeded()
+                } else if let item = current.item, let series = item.seriesId, let client = current.client {
                     let id = currentID
                     let queue = reportQueue
                     Task { [weak self] in
                         await queue?.value
                         let following = try? await client.nextUp(series: series).first
-                        guard let self, self.currentID == id, self.next == nil,
-                              let following, following.id != item.id else { return }
-                        self.next = following
-                        self.startAutoPlayCountdownIfNeeded()
+                        guard let self, self.currentID == id, self.ended else { return }
+                        if self.next == nil, let following, following.id != item.id {
+                            self.next = following
+                            self.startAutoPlayCountdownIfNeeded()
+                        } else if self.next == nil {
+                            self.close()
+                        }
                     }
+                } else {
+                    // Movie, local file, or standalone item with no next episode:
+                    // dismiss the player & mini-player cleanly back to browsing.
+                    close()
                 }
             }
             return
