@@ -71,8 +71,21 @@ hdiutil create -volname "Vesper ${tag}" -srcfolder "$stage_dir" -ov -format UDZO
 )
 
 checksums="$(cat "$output_dir/SHA256SUMS.txt")"
+changelog_section="$(
+    python3 - "$tag" <<'PY'
+import pathlib, re, sys
+tag = sys.argv[1]
+text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+m = re.search(rf"^##\s+{re.escape(tag)}\b[^\n]*\n(.*?)(?=^##\s+|\Z)", text, re.MULTILINE | re.DOTALL)
+print(m.group(1).strip() if m else "")
+PY
+)"
 cat > "$output_dir/RELEASE_NOTES.md" <<EOF
 ## Vesper ${tag}
+
+${changelog_section}
+
+---
 
 - **应用版本**：\`${marketing_version}\`（Build \`${build_number}\`）
 - **安装包架构**：macOS Universal（\`arm64\` Apple Silicon + \`x86_64\` Intel）
