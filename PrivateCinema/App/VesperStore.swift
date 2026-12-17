@@ -72,6 +72,19 @@ final class VesperStore: ObservableObject {
         }
     }
     @Published var hasTMDBCredential = false
+    @Published var externalRatingsEnabled: Bool {
+        didSet {
+            defaults.set(externalRatingsEnabled, forKey: "externalRatingsEnabled")
+            syncAutomationCoordinators()
+            if externalRatingsEnabled {
+                Task {
+                    await refreshMDBListCredentialStatus()
+                    scheduleExternalRatingsScan()
+                }
+            }
+        }
+    }
+    @Published var hasMDBListAPIKey = false
     @Published var autoDownloadSubtitlesEnabled: Bool {
         didSet {
             defaults.set(autoDownloadSubtitlesEnabled, forKey: "autoDownloadSubtitlesEnabled")
@@ -98,6 +111,12 @@ final class VesperStore: ObservableObject {
         syncAutomationCoordinators()
     }
 
+    func refreshMDBListCredentialStatus() async {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        hasMDBListAPIKey = !(await MDBListCredentials.readCredential() ?? "").isEmpty
+        syncAutomationCoordinators()
+    }
+
     func refreshAssrtTokenStatus() async {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         hasAssrtToken = !(await AssrtCredentials.readToken() ?? "").isEmpty
@@ -113,6 +132,10 @@ final class VesperStore: ObservableObject {
         EnrichmentCoordinator.shared.configure(
             enabled: tmdbAutoEnrichmentEnabled,
             hasCredential: hasTMDBCredential
+        )
+        ExternalRatingsCoordinator.shared.configure(
+            enabled: externalRatingsEnabled,
+            hasCredential: hasMDBListAPIKey
         )
         AutoSubtitleQueue.shared.configure(
             enabled: autoDownloadSubtitlesEnabled,
@@ -159,11 +182,13 @@ final class VesperStore: ObservableObject {
         backgroundCacheEnabled = defaults.object(forKey: "backgroundCacheEnabled") as? Bool ?? true
         onlineSubtitleSearchEnabled = defaults.bool(forKey: "onlineSubtitleSearchEnabled")
         tmdbAutoEnrichmentEnabled = defaults.bool(forKey: "tmdbAutoEnrichmentEnabled")
+        externalRatingsEnabled = defaults.bool(forKey: "externalRatingsEnabled")
         autoDownloadSubtitlesEnabled = defaults.bool(forKey: "autoDownloadSubtitlesEnabled")
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             Task { @MainActor [weak self] in
                 await self?.refreshSubtitleProviderCredentials()
                 await self?.refreshTMDBCredentialStatus()
+                await self?.refreshMDBListCredentialStatus()
             }
         }
         // Legacy global records have no reliable account owner. Do not assign them
@@ -172,6 +197,9 @@ final class VesperStore: ObservableObject {
         defaults.removeObject(forKey: "searchHistory")
         if let data = defaults.data(forKey: "serverSession") {
             session = try? JSONDecoder().decode(ServerSession.self, from: data)
+        }
+        if let session, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            PersonalRatingStore.shared.hydrate(serverID: session.serverID, userID: session.userID)
         }
         loadBrowsingPreferences()
     }
@@ -375,9 +403,12 @@ final class VesperStore: ObservableObject {
                 await meta.clear(serverID: serverID, userID: userID)
                 await idx.clear(serverID: serverID, userID: userID)
                 await MetadataEnrichmentCache.shared.clear(serverID: serverID, userID: userID)
+                await ExternalRatingsCache.shared.clear(serverID: serverID, userID: userID)
             }
         }
         EnrichmentCoordinator.shared.resetSession()
+        ExternalRatingsCoordinator.shared.resetSession()
+        PersonalRatingStore.shared.resetActiveSession()
         AutoSubtitleQueue.shared.setActiveAccount(serverID: nil, userID: nil)
         defaults.removeObject(forKey: "serverSession")
         artworkCache.clear()
@@ -481,12 +512,15 @@ final class VesperStore: ObservableObject {
             }
             if let session {
                 await EnrichmentCoordinator.shared.hydrate(serverID: session.serverID, userID: session.userID)
+                await ExternalRatingsCoordinator.shared.hydrate(serverID: session.serverID, userID: session.userID)
+                PersonalRatingStore.shared.hydrate(serverID: session.serverID, userID: session.userID)
                 AutoSubtitleQueue.shared.setActiveAccount(serverID: session.serverID, userID: session.userID)
                 syncAutomationCoordinators()
             }
             scheduleBackgroundWarming()
             scheduleLibraryIndexSync(force: forceIndexSync || catalogChanged)
             scheduleAutoEnrichment()
+            scheduleExternalRatingsScan()
             scheduleAutoSubtitleQueue()
             return contentChanged
         } catch {
@@ -520,6 +554,7 @@ final class VesperStore: ObservableObject {
         cancelBackgroundWarming()
         cancelLibraryIndexSync()
         await EnrichmentCoordinator.shared.clearCacheForActiveAccount()
+        await ExternalRatingsCoordinator.shared.clearCacheForActiveAccount()
         AutoSubtitleQueue.shared.cancelAll()
         await artworkCache.clearSync()
         await catalogCache.clearAll()

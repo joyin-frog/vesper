@@ -1,3 +1,9 @@
 // Single source of truth for application version and build number.
 MARKETING_VERSION = 1.1.1
 CURRENT_PROJECT_VERSION = 9
+
+// Default to ad-hoc signing for CI and clean checkouts; optional gitignored
+// Config/LocalSigning.xcconfig can override Debug signing locally so macOS
+// Keychain trusts rebuilds without repeated password prompts.
+CODE_SIGN_IDENTITY = -
+#include? "LocalSigning.xcconfig"

@@ -160,7 +160,6 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A00000000000000000000023 /* Version.xcconfig */;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
 				ENABLE_PREVIEWS = YES;
 				ENABLE_TESTABILITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -177,7 +176,6 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A00000000000000000000023 /* Version.xcconfig */;
 			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Vesper;
