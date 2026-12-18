@@ -551,31 +551,11 @@ struct ProviderManagementSheet: View {
     }
 
     private func compactToggle(label: String, isOn: Binding<Bool>) -> some View {
-        Button {
-            if reduceMotion {
-                isOn.wrappedValue.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    isOn.wrappedValue.toggle()
-                }
-            }
-        } label: {
-            Capsule()
-                .fill(isOn.wrappedValue ? Cinema.primaryFill : Cinema.ink(0.16))
-                .frame(width: 34, height: 18)
-                .overlay(alignment: isOn.wrappedValue ? .trailing : .leading) {
-                    Circle()
-                        .fill(isOn.wrappedValue ? Cinema.primaryText : Cinema.surface)
-                        .frame(width: 14, height: 14)
-                        .padding(2)
-                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                }
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
-        .accessibilityAddTraits(.isButton)
+        Toggle(label, isOn: isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel(label)
     }
 }
 #endif

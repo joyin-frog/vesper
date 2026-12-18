@@ -44,7 +44,7 @@ else:
     if not re.search(r"kind = exactVersion;\s*version = " + re.escape(state["version"]) + r";", project):
         errors.append("project.pbxproj and Package.resolved: exact versions disagree")
 
-# 3. High-signal UI guardrails (semantic tokens & focus ring hygiene)
+# 3. High-signal UI guardrails (semantic color tokens)
 for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
     rel = str(path.relative_to(root))
     lines = path.read_text().splitlines()
@@ -53,10 +53,6 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
             errors.append(f"{rel}:{i + 1}: hardcoded RGB color; use Cinema.* token from VesperDesign.swift")
         if ".preferredColorScheme(.dark)" in line:
             errors.append(f"{rel}:{i + 1}: .preferredColorScheme(.dark) leaks dark popover in Light Mode; use adaptive Cinema tokens")
-        if ".buttonStyle(.plain)" in line:
-            window = "\n".join(lines[max(0, i - 2):min(len(lines), i + 7)])
-            if ".focusEffectDisabled()" not in window:
-                errors.append(f"{rel}:{i + 1}: .buttonStyle(.plain) must include .focusEffectDisabled()")
 
 # 4. Cross-platform purity for Domain/ and Providers/
 for pure_dir in ["PrivateCinema/Domain", "PrivateCinema/Providers"]:

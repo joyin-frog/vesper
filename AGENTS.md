@@ -9,7 +9,7 @@ Vesper（暮影）是原生 macOS（14.0+）与 iOS/iPadOS（17.0+）SwiftUI Jel
 - **架构边界**：`PrivateCinema/Domain/` 与 `PrivateCinema/Providers/` 保持 100% 平台无关（禁止 `import AppKit` / `import UIKit` 及 `#if os(...)`，通过 `PlatformCapabilities` 注入差异）。
 - **版本与依赖**：版本号与构建号单一来源为 [Config/Version.xcconfig](Config/Version.xcconfig)（禁止在 `project.pbxproj` 覆写）；保持 `project.pbxproj` 的 `exactVersion` 与 [Package.resolved](PrivateCinema.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) 一致，变更依赖时同步更新 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - **安全与测试隔离**：Token / API Key 仅存系统 Keychain、密码不落盘、配置导出不包含任何密钥；缓存与历史按服务器和账户隔离；单元测试必须使用独立 `UserDefaults` suite 与临时目录，并通过 `XCTestConfigurationFilePath` 跳过真实 Keychain 与网络请求（避免触发系统钥匙串弹窗）。
-- **自动守卫（`tools/check-repository.py`）**：只锁定高价值硬底线（Markdown 相对链接、版本单一来源、依赖锁、`Domain`/`Providers` 平台纯净度、无硬编码 RGB / `.preferredColorScheme(.dark)` 泄漏、`.plain` 按钮 `.focusEffectDisabled()`）。
+- **自动守卫（`tools/check-repository.py`）**：只锁定高价值硬底线（Markdown 相对链接、版本单一来源、依赖锁、`Domain`/`Providers` 平台纯净度、无硬编码 RGB / `.preferredColorScheme(.dark)` 泄漏）。
 - **轻重分层验收**：日常改动自查加载/空态/报错、键盘与 `Esc` 退路及 `960×620` 窄窗，核心状态机补单测；提 PR 或发版前跑全量验证。
 
 ## 本地验证

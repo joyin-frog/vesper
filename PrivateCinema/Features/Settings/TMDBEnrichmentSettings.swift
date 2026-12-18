@@ -366,34 +366,22 @@ struct TMDBEnrichmentSettings: View {
     }
 
     private var toggleButton: some View {
-        Button {
-            if reduceMotion {
-                store.tmdbAutoEnrichmentEnabled.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    store.tmdbAutoEnrichmentEnabled.toggle()
+        Toggle(
+            "自动补齐封面与简介",
+            isOn: Binding(
+                get: { store.tmdbAutoEnrichmentEnabled },
+                set: { newValue in
+                    store.tmdbAutoEnrichmentEnabled = newValue
+                    if newValue && keyModel.maskedKey == nil {
+                        keyModel.beginAdding()
+                    }
                 }
-            }
-            if store.tmdbAutoEnrichmentEnabled && keyModel.maskedKey == nil {
-                keyModel.beginAdding()
-            }
-        } label: {
-            Capsule()
-                .fill(store.tmdbAutoEnrichmentEnabled ? Cinema.primaryFill : Cinema.ink(0.16))
-                .frame(width: 36, height: 20)
-                .overlay(alignment: store.tmdbAutoEnrichmentEnabled ? .trailing : .leading) {
-                    Circle()
-                        .fill(store.tmdbAutoEnrichmentEnabled ? Cinema.primaryText : Color.white)
-                        .frame(width: 16, height: 16)
-                        .padding(2)
-                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                }
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+            )
+        )
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.small)
         .accessibilityLabel("自动补齐封面与简介")
-        .accessibilityValue(store.tmdbAutoEnrichmentEnabled ? "已开启" : "已关闭")
-        .accessibilityAddTraits(.isButton)
     }
 }
 #endif

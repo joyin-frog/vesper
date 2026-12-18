@@ -141,34 +141,22 @@ struct AutoSubtitleSettings: View {
     }
 
     private var toggleButton: some View {
-        Button {
-            if reduceMotion {
-                store.autoDownloadSubtitlesEnabled.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    store.autoDownloadSubtitlesEnabled.toggle()
+        Toggle(
+            "自动下载缺失字幕",
+            isOn: Binding(
+                get: { store.autoDownloadSubtitlesEnabled },
+                set: { newValue in
+                    store.autoDownloadSubtitlesEnabled = newValue
+                    if newValue && !hasAnyProvider {
+                        assrtModel.beginAdding()
+                    }
                 }
-            }
-            if store.autoDownloadSubtitlesEnabled && !hasAnyProvider {
-                assrtModel.beginAdding()
-            }
-        } label: {
-            Capsule()
-                .fill(store.autoDownloadSubtitlesEnabled ? Cinema.primaryFill : Cinema.ink(0.16))
-                .frame(width: 36, height: 20)
-                .overlay(alignment: store.autoDownloadSubtitlesEnabled ? .trailing : .leading) {
-                    Circle()
-                        .fill(store.autoDownloadSubtitlesEnabled ? Cinema.primaryText : Color.white)
-                        .frame(width: 16, height: 16)
-                        .padding(2)
-                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                }
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+            )
+        )
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.small)
         .accessibilityLabel("自动下载缺失字幕")
-        .accessibilityValue(store.autoDownloadSubtitlesEnabled ? "已开启" : "已关闭")
-        .accessibilityAddTraits(.isButton)
     }
 }
 #endif
