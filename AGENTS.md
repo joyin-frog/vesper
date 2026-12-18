@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Vesper（暮影）是原生 macOS SwiftUI + AppKit Jellyfin 客户端，工程为 `PrivateCinema.xcodeproj`（scheme `PrivateCinema`），播放内核通过 SPM 锁定内置 `MPVKit 1.0.0`（不依赖 Homebrew `mpv`）。架构概览见 [docs/03-engineering/ARCHITECTURE.md](docs/03-engineering/ARCHITECTURE.md)。
+Vesper（暮影）是原生 macOS（14.0+）与 iOS/iPadOS（17.0+）SwiftUI Jellyfin 客户端，工程为 `PrivateCinema.xcodeproj`（scheme `PrivateCinema` / `PrivateCinemaIOS`），播放内核通过 SPM 锁定内置 `MPVKit 1.0.0`（不依赖 Homebrew `mpv`）。架构概览见 [docs/03-engineering/ARCHITECTURE.md](docs/03-engineering/ARCHITECTURE.md)。
 
 ## 界面与工程红线
 
@@ -26,12 +26,13 @@ xcodebuild -project PrivateCinema.xcodeproj -scheme PrivateCinema -derivedDataPa
 ```
 （定向验证可追加 `-only-testing:PrivateCinemaTests/<TestClass>`。）
 
-- **提 PR / 发版前全量验证**（全单测 + 通用架构 Release 构建）：
+- **提 PR / 发版前全量验证**（全单测 + macOS 通用架构 Release 构建 + iOS Simulator/Device 构建）：
 
 ```sh
 python3 tools/check-repository.py
-bash -n tools/ci/verify-macos.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
+bash -n tools/ci/verify-macos.sh tools/ci/verify-ios.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
 bash tools/ci/verify-macos.sh
+bash tools/ci/verify-ios.sh
 ```
 
 > 工程使用 `PBXFileSystemSynchronizedRootGroup`，新增 Swift 文件放进对应目录即可自动识别。

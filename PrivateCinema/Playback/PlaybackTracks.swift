@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import SwiftUI
 extension PlaybackSession {
@@ -16,6 +15,12 @@ extension PlaybackSession {
         if shouldPause && isSpeedBoosting {
             endSpeedBoost()
         }
+        #if os(iOS)
+        if !shouldPause {
+            wasPlayingBeforeInterruption = false
+            iosAudioSession.activateIfNeeded()
+        }
+        #endif
         surface.dispatchCommand(["set", "pause", shouldPause ? "yes" : "no"])
         if paused != shouldPause {
             paused = shouldPause
@@ -361,6 +366,9 @@ extension PlaybackSession {
     func updateSleepAssertion() {
         let playing = current != nil && !paused && !ended && failure == nil
         sleepPreventer.setActive(playing)
+        #if os(iOS)
+        iosAudioSession.setIdleTimerDisabled(playing)
+        #endif
     }
 
     func syncSystemMedia(force: Bool = false) {

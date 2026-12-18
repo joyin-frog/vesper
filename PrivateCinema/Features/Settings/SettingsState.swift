@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 struct ShortcutEntry {
     let title: String
     let subtitle: String?

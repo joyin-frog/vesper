@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import SwiftUI
 extension PlaybackSession {
@@ -121,6 +120,10 @@ extension PlaybackSession {
         pollingTask?.cancel()
         surface.dispatchCommand(["stop"])
         updateSleepAssertion()
+        #if os(iOS)
+        wasPlayingBeforeInterruption = false
+        iosAudioSession.deactivateIfNeeded()
+        #endif
         systemMedia.clear()
     }
 

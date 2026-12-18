@@ -24,7 +24,7 @@ jobs:
       - name: Check documentation, version configuration and dependency lock
         run: python3 tools/check-repository.py
       - name: Check shell syntax
-        run: bash -n tools/ci/verify-macos.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
+        run: bash -n tools/ci/verify-macos.sh tools/ci/verify-ios.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
 
   macos:
     name: Xcode 27 tests and universal Release build
@@ -42,6 +42,12 @@ jobs:
           VESPER_PACKAGES_PATH: ${{ runner.temp }}/vesper-source-packages
           VESPER_REPORTS_PATH: ${{ runner.temp }}/vesper-ci
         run: bash tools/ci/verify-macos.sh
+      - name: Build iOS/iPadOS Simulator and Device targets
+        env:
+          VESPER_DERIVED_DATA_PATH: ${{ runner.temp }}/vesper-derived-data
+          VESPER_PACKAGES_PATH: ${{ runner.temp }}/vesper-source-packages
+          VESPER_REPORTS_PATH: ${{ runner.temp }}/vesper-ci
+        run: bash tools/ci/verify-ios.sh
       - name: Keep build and test logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

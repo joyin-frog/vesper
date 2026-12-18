@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 struct CatalogPage: View {
@@ -777,3 +778,4 @@ struct CatalogPage: View {
         }
     }
 }
+#endif

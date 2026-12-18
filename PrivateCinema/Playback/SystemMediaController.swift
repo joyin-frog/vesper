@@ -1,6 +1,11 @@
-import AppKit
 import Foundation
 import MediaPlayer
+
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 struct SystemMediaMetadata: Equatable, Sendable {
     let title: String
@@ -320,11 +325,19 @@ final class SystemMediaController {
                   let self,
                   self.artworkItemID == targetID else { return }
             let size = image.size
+            #if os(macOS)
             let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
             let tiffData = cgImage == nil ? image.tiffRepresentation : nil
             guard let artwork = Self.makeNonisolatedArtwork(size: size, cgImage: cgImage, tiffData: tiffData) else {
                 return
             }
+            #elseif os(iOS)
+            let cgImage = image.vesperCGImage
+            let pngData = cgImage == nil ? image.vesperPNGData() : nil
+            guard let artwork = Self.makeNonisolatedArtwork(size: size, cgImage: cgImage, imageData: pngData) else {
+                return
+            }
+            #endif
             self.cachedArtwork = artwork
             if let metadata = self.lastMetadata {
                 self.pushToSystem(metadata)
@@ -334,6 +347,7 @@ final class SystemMediaController {
 
     /// Creates `MPMediaItemArtwork` outside `@MainActor` isolation because MediaPlayer invokes
     /// the requestHandler on its internal background `accessQueue` (Swift 6 would otherwise trap).
+    #if os(macOS)
     nonisolated static func makeNonisolatedArtwork(
         size: CGSize,
         cgImage: CGImage?,
@@ -352,4 +366,24 @@ final class SystemMediaController {
         }
         return nil
     }
+    #elseif os(iOS)
+    nonisolated static func makeNonisolatedArtwork(
+        size: CGSize,
+        cgImage: CGImage?,
+        imageData: Data?
+    ) -> MPMediaItemArtwork? {
+        let safeSize = (size.width > 0 && size.height > 0) ? size : CGSize(width: 300, height: 300)
+        if let cgImage {
+            return MPMediaItemArtwork(boundsSize: safeSize) { _ in
+                UIImage(cgImage: cgImage)
+            }
+        }
+        if let imageData {
+            return MPMediaItemArtwork(boundsSize: safeSize) { _ in
+                UIImage(data: imageData) ?? UIImage()
+            }
+        }
+        return nil
+    }
+    #endif
 }

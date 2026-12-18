@@ -41,6 +41,7 @@ enum PersonWorksFilter: String, CaseIterable, Identifiable {
     }
 }
 
+#if os(macOS)
 struct PersonPage: View {
     @ObservedObject var store: VesperStore
     let person: JellyfinItem.Person
@@ -299,3 +300,4 @@ struct PersonPage: View {
     @Published var loading = false
     @Published var error: String?
 }
+#endif

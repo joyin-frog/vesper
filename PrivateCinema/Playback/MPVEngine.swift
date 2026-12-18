@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Libmpv
 import QuartzCore
@@ -44,6 +43,8 @@ final class MPVEngine: @unchecked Sendable {
     var endedState = false
     var failureState: String?
     var logBuffer: [String] = []
+    var backgroundVideoSuspended = false
+    var savedVideoTrackBeforeBackground: String?
 
     var cachedTracks: [MPVMetalSurface.TrackSnapshot]?
     var lastDiagnosticsRead: ContinuousClock.Instant?
@@ -173,6 +174,8 @@ final class MPVEngine: @unchecked Sendable {
             self.seekCoalescer.reset()
             self.endedState = false
             self.failureState = nil
+            self.backgroundVideoSuspended = false
+            self.savedVideoTrackBeforeBackground = nil
             self.cachedTracks = nil
             self.lastDiagnosticsRead = nil
             self.cachedChapters = []
@@ -259,6 +262,8 @@ final class MPVEngine: @unchecked Sendable {
                 self.transition.reset()
                 self.seekCoalescer.reset()
                 self.endedState = false
+                self.backgroundVideoSuspended = false
+                self.savedVideoTrackBeforeBackground = nil
                 self.cachedTracks = nil
                 self.lastDiagnosticsRead = nil
                 self.cachedChapters = []
@@ -275,6 +280,27 @@ final class MPVEngine: @unchecked Sendable {
             self.desiredBufferMB = bufferMB
             if self.mpv != nil {
                 self.applyBufferOptions(bufferMB)
+            }
+        }
+    }
+
+    func setBackgroundVideoSuspended(_ suspended: Bool) {
+        queue.async { [weak self] in
+            guard let self, self.mpv != nil else { return }
+            if suspended {
+                guard !self.backgroundVideoSuspended, self.transition.fileLoaded else { return }
+                let currentVid = self.getPropertyString("vid")
+                self.savedVideoTrackBeforeBackground = (currentVid == nil || currentVid == "no") ? "auto" : currentVid
+                self.backgroundVideoSuspended = true
+                self.setPropertyString("vid", "no")
+            } else {
+                guard self.backgroundVideoSuspended else { return }
+                let restore = self.savedVideoTrackBeforeBackground ?? "auto"
+                self.backgroundVideoSuspended = false
+                self.savedVideoTrackBeforeBackground = nil
+                if self.transition.fileLoaded {
+                    self.setPropertyString("vid", restore)
+                }
             }
         }
     }
@@ -430,8 +456,13 @@ final class MPVEngine: @unchecked Sendable {
         mpv_set_option_string(handle, "video-sync", "audio")
         mpv_set_option_string(handle, "keepaspect", "yes")
         mpv_set_option_string(handle, "panscan", "0")
+        #if os(iOS)
+        // MPVKit enables both avfoundation (AVSampleBufferAudioRenderer) and audiounit on iOS.
+        mpv_set_option_string(handle, "ao", "avfoundation,audiounit")
+        #else
         // mpv 0.41.0 can leave a CoreAudio listener registered after AO init fails (mpv#18383).
         mpv_set_option_string(handle, "ao", "avfoundation")
+        #endif
         mpv_set_option_string(handle, "audio-channels", "auto-safe")
         mpv_set_option_string(handle, "audio-pitch-correction", "yes")
 
@@ -495,6 +526,8 @@ final class MPVEngine: @unchecked Sendable {
         transition.reset()
         seekCoalescer.reset()
         endedState = false
+        backgroundVideoSuspended = false
+        savedVideoTrackBeforeBackground = nil
         cachedTracks = nil
         lastDiagnosticsRead = nil
         cachedChapters = []
@@ -503,7 +536,12 @@ final class MPVEngine: @unchecked Sendable {
     }
 
     func applyBufferOptions(_ bufferMB: Int) {
-        let budget = PlaybackTuning.BufferBudget(totalMB: bufferMB)
+        #if os(iOS)
+        let effectiveMB = min(bufferMB, 256)
+        #else
+        let effectiveMB = bufferMB
+        #endif
+        let budget = PlaybackTuning.BufferBudget(totalMB: effectiveMB)
         setPropertyString("demuxer-max-bytes", budget.forwardBytesOption)
         setPropertyString("demuxer-max-back-bytes", budget.backwardBytesOption)
         setPropertyString("demuxer-readahead-secs", budget.readaheadSecsOption)

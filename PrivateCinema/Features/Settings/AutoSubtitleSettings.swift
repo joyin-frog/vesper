@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// Unified subtitle services & full-library auto-download card in the "媒体" settings tab.
@@ -170,3 +171,4 @@ struct AutoSubtitleSettings: View {
         .accessibilityAddTraits(.isButton)
     }
 }
+#endif

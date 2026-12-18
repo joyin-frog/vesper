@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -365,3 +366,4 @@ import UniformTypeIdentifiers
         return panel.runModal() == .OK ? panel.url : nil
     }
 }
+#endif

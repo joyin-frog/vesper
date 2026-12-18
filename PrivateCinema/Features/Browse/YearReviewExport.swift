@@ -1,6 +1,4 @@
-import AppKit
-import SwiftUI
-import UniformTypeIdentifiers
+import Foundation
 
 enum YearReviewExportFormat {
     case longPoster
@@ -13,6 +11,11 @@ enum YearReviewExportFormat {
         }
     }
 }
+
+#if os(macOS)
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 enum YearReviewExporter {
@@ -360,3 +363,4 @@ private struct YearReviewWallpaperCanvas: View {
         .clipped()
     }
 }
+#endif

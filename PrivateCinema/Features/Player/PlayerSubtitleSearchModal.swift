@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 struct PlayerSubtitleSearchModal: View {
@@ -340,3 +341,4 @@ struct PlayerSubtitleSearchModal: View {
         state.search.search(request: request, movieHash: state.movieHash)
     }
 }
+#endif

@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if os(macOS)
 struct CatalogFilterBar: View {
     @ObservedObject var model: CatalogModel
     let availableGenres: [String]
@@ -130,6 +131,7 @@ struct BatchPillButtonStyle: ButtonStyle {
             .focusEffectDisabled()
     }
 }
+#endif
 
 enum CatalogSort {
     static let defaultKey = "DateCreated"

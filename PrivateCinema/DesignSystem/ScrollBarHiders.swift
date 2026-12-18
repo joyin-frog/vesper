@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
 
 /// Forces an enclosing vertical NSScrollView into macOS `.overlay` scroller style even when
 /// an external mouse is attached or System Settings enables "Show scroll bars: Always".
@@ -145,6 +147,58 @@ final class OverlayVerticalScrollProbeView: NSView {
     }
 }
 
+struct HorizontalScrollBarHider: NSViewRepresentable {
+    var controller: HorizontalShelfController? = nil
+
+    func makeNSView(context: Context) -> HorizontalScrollProbeView {
+        let view = HorizontalScrollProbeView()
+        view.controller = controller
+        return view
+    }
+
+    func updateNSView(_ nsView: HorizontalScrollProbeView, context: Context) {
+        nsView.controller = controller
+        nsView.bindEnclosingScrollView()
+    }
+}
+
+final class HorizontalScrollProbeView: NSView {
+    weak var controller: HorizontalShelfController?
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        scheduleBind()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        scheduleBind()
+    }
+
+    private func scheduleBind() {
+        bindEnclosingScrollView()
+        DispatchQueue.main.async { [weak self] in
+            self?.bindEnclosingScrollView()
+        }
+    }
+
+    func bindEnclosingScrollView() {
+        var current: NSView? = superview
+        while let view = current {
+            if let scrollView = view as? NSScrollView {
+                scrollView.hasHorizontalScroller = false
+                scrollView.autohidesScrollers = true
+                scrollView.scrollerStyle = .overlay
+                scrollView.horizontalScroller?.isHidden = true
+                scrollView.horizontalScroller?.alphaValue = 0
+                controller?.attach(to: scrollView)
+                return
+            }
+            current = view.superview
+        }
+    }
+}
+
 extension View {
     /// Forces the enclosing vertical `ScrollView` into macOS floating `.overlay` scrollbar style
     /// with no reserved right-edge gutter and no opaque track background, while keeping the
@@ -156,4 +210,24 @@ extension View {
                 .allowsHitTesting(false)
         )
     }
+
+    func hideHorizontalScrollBar(controller: HorizontalShelfController? = nil) -> some View {
+        background(
+            HorizontalScrollBarHider(controller: controller)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+        )
+    }
 }
+#elseif os(iOS)
+extension View {
+    /// iOS scroll views already use native floating overlay indicators.
+    func overlayVerticalScrollBar() -> some View {
+        self
+    }
+
+    func hideHorizontalScrollBar(controller: HorizontalShelfController? = nil) -> some View {
+        scrollIndicators(.hidden)
+    }
+}
+#endif

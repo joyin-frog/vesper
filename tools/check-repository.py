@@ -27,8 +27,8 @@ for key, pattern in [("MARKETING_VERSION", r"\d+\.\d+\.\d+"), ("CURRENT_PROJECT_
 project = root.joinpath("PrivateCinema.xcodeproj/project.pbxproj").read_text()
 if re.search(r"\b(?:MARKETING_VERSION|CURRENT_PROJECT_VERSION)\s*=", project):
     errors.append("project.pbxproj: version overrides must live in Config/Version.xcconfig")
-if len(re.findall(r"baseConfigurationReference = .*?/\* Version.xcconfig \*/;", project)) != 2:
-    errors.append("project.pbxproj: both app configurations must use Version.xcconfig")
+if len(re.findall(r"baseConfigurationReference = .*?/\* (?:Config/)?Version\.xcconfig \*/;", project)) != 4:
+    errors.append("project.pbxproj: all four app configurations (macOS + iOS) must use Version.xcconfig")
 
 lock = json.loads(root.joinpath("PrivateCinema.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())
 pins = lock["pins"]
@@ -53,9 +53,10 @@ light_adaptive_files = {
 for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
     rel = str(path.relative_to(root))
     lines = path.read_text().splitlines()
+    is_ios_feature = rel.startswith("PrivateCinema/Features/iOS/")
     is_light_adaptive = rel in light_adaptive_files or rel.startswith("PrivateCinema/Features/Settings/")
     for i, line in enumerate(lines):
-        if re.search(r"\b(?:Color|NSColor)\s*\(\s*red:", line):
+        if re.search(r"\b(?:Color|NSColor|UIColor)\s*\(\s*red:", line):
             errors.append(f"{rel}:{i + 1}: hardcoded RGB color; use Cinema.* token from VesperDesign.swift")
         if ".preferredColorScheme(.dark)" in line:
             errors.append(f"{rel}:{i + 1}: .preferredColorScheme(.dark) leaks dark popover in Light Mode; use adaptive Cinema tokens")
@@ -74,7 +75,7 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
             window = "\n".join(lines[max(0, i - 2):min(len(lines), i + 7)])
             if ".focusEffectDisabled()" not in window:
                 errors.append(f"{rel}:{i + 1}: .buttonStyle(.plain) must include .focusEffectDisabled()")
-        if "ScrollView(.horizontal" in line:
+        if not is_ios_feature and "ScrollView(.horizontal" in line:
             indent = len(line) - len(line.lstrip())
             end = i + 1
             while end < len(lines):
@@ -88,7 +89,7 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
                 errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .hideHorizontalScrollBar")
             if ".fixedSize(horizontal: false, vertical: true)" not in block:
                 errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .fixedSize(horizontal: false, vertical: true)")
-        elif re.match(r"^\s*ScrollView\s*\{", line):
+        elif not is_ios_feature and re.match(r"^\s*ScrollView\s*\{", line):
             indent = len(line) - len(line.lstrip())
             end = i + 1
             while end < len(lines):

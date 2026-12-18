@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import SwiftUI
 struct CinemaButtonStyle: ButtonStyle {
     var primary = false
@@ -152,13 +152,13 @@ struct MediaArtwork: View {
     var client: JellyfinClient?
     var cacheServerAddress: URL? = nil
     var wide = false
-    var onImageLoaded: ((NSImage) -> Void)? = nil
+    var onImageLoaded: ((PlatformImage) -> Void)? = nil
 
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
 
     private struct Artwork {
         let url: URL
-        let image: NSImage
+        let image: PlatformImage
     }
 
     private var artwork = State<Artwork?>(wrappedValue: nil)
@@ -170,7 +170,7 @@ struct MediaArtwork: View {
                 let resolved = (artwork.wrappedValue?.url == url ? artwork.wrappedValue?.image : nil) ?? ArtworkCache.shared.cachedImage(for: url)
                 Group {
                     if let image = resolved {
-                        Image(nsImage: image)
+                        Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -196,7 +196,7 @@ struct MediaArtwork: View {
                 let resolved = (artwork.wrappedValue?.url == url ? artwork.wrappedValue?.image : nil) ?? ArtworkCache.shared.cachedImage(for: url)
                 Group {
                     if let image = resolved {
-                        Image(nsImage: image)
+                        Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -216,7 +216,7 @@ struct MediaArtwork: View {
                     ?? ArtworkCache.shared.cachedImage(for: tmdbURL)
                 Group {
                     if let image = resolved {
-                        Image(nsImage: image)
+                        Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -231,7 +231,7 @@ struct MediaArtwork: View {
                         onImageLoaded?(cached)
                         return
                     }
-                    let image: NSImage?
+                    let image: PlatformImage?
                     if client != nil {
                         image = await ArtworkCache.shared.image(forExternalURL: tmdbURL)
                     } else {
@@ -249,7 +249,7 @@ struct MediaArtwork: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
                     .task(id: assetName) {
-                        if let onImageLoaded, let image = NSImage(named: assetName) {
+                        if let onImageLoaded, let image = PlatformImage.vesperNamed(assetName) {
                             onImageLoaded(image)
                         }
                     }
@@ -325,7 +325,7 @@ struct MediaLogo: View {
     var showTitleFallback: Bool = false
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
 
-    private var loaded = State<(URL, NSImage)?>(wrappedValue: nil)
+    private var loaded = State<(URL, PlatformImage)?>(wrappedValue: nil)
 
     private var jellyfinLogoURL: URL? {
         guard let client else { return nil }
@@ -356,11 +356,11 @@ struct MediaLogo: View {
         }
     }
 
-    private func logoImage(url: URL, loader: @escaping () async -> NSImage?) -> some View {
+    private func logoImage(url: URL, loader: @escaping () async -> PlatformImage?) -> some View {
         let resolved = (loaded.wrappedValue?.0 == url ? loaded.wrappedValue?.1 : nil) ?? ArtworkCache.shared.cachedImage(for: url)
         return Group {
             if let image = resolved {
-                Image(nsImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: 360, maxHeight: 72, alignment: .leading)

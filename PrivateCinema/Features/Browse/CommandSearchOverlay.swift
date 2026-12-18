@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 struct CommandSearchOverlay: View {
@@ -340,3 +341,4 @@ private final class CommandSearchModel: ObservableObject {
         keyboardScrollTick += 1
     }
 }
+#endif

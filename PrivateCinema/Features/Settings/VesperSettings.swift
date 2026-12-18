@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -542,3 +543,4 @@ struct VesperSettings: View {
         }
     }
 }
+#endif

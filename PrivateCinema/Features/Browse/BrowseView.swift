@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 struct BrowseView: View {
@@ -619,3 +620,4 @@ private struct SidebarSettingsFooter: View {
         .help(tooltip)
     }
 }
+#endif

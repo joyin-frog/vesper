@@ -1,6 +1,4 @@
-import AppKit
-import SwiftUI
-import UniformTypeIdentifiers
+import Foundation
 
 struct VesperConfiguration: Codable, Equatable {
     static let currentVersion = 1

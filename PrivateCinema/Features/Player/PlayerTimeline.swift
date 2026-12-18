@@ -1,5 +1,20 @@
-import AppKit
 import SwiftUI
+
+enum PlayerTimeFormatter {
+    static func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let whole = Int(seconds)
+        if whole >= 3600 { return String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60) }
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+
+    static func formatRemaining(_ seconds: Double) -> String {
+        "−\(formatTime(seconds))"
+    }
+}
+
+#if os(macOS)
+import AppKit
 import UniformTypeIdentifiers
 
 struct PlayerTimeline: View {
@@ -81,14 +96,11 @@ struct PlayerTimeline: View {
     }
 
     static func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let whole = Int(seconds)
-        if whole >= 3600 { return String(format: "%d:%02d:%02d", whole / 3600, whole / 60 % 60, whole % 60) }
-        return String(format: "%d:%02d", whole / 60, whole % 60)
+        PlayerTimeFormatter.formatTime(seconds)
     }
 
     static func formatRemaining(_ seconds: Double) -> String {
-        "−\(formatTime(seconds))"
+        PlayerTimeFormatter.formatRemaining(seconds)
     }
 }
 
@@ -156,6 +168,7 @@ struct PlayerDiagnosticsCard: View {
         }
     }
 }
+#endif
 
 func specularBorder(radius: CGFloat, opacity: Double) -> some View {
     RoundedRectangle(cornerRadius: radius, style: .continuous)

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -364,3 +365,4 @@ struct ObsidianMiniPillButtonStyle: ButtonStyle {
             .background(Color.white.opacity(configuration.isPressed ? 0.20 : 0.10), in: Capsule())
     }
 }
+#endif

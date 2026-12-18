@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 struct YearReviewPage: View {
@@ -539,3 +540,4 @@ private final class YearReviewModel: ObservableObject {
         )
     }
 }
+#endif

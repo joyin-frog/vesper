@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Warm cinema star accent matching Vesper's darkroom palette.
@@ -140,7 +139,7 @@ struct ExternalRatingsPopoverView: View {
 
                     if let url = entry.destinationURL {
                         Button {
-                            NSWorkspace.shared.open(url)
+                            PlatformSystem.openURL(url)
                         } label: {
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 10, weight: .semibold))

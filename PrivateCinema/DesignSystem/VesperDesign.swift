@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 enum AppearanceMode: String, Codable, CaseIterable, Hashable, Sendable {
@@ -30,6 +32,7 @@ enum AppearanceMode: String, Codable, CaseIterable, Hashable, Sendable {
         }
     }
 
+    #if os(macOS)
     var nsAppearance: NSAppearance? {
         switch self {
         case .system: nil
@@ -37,32 +40,35 @@ enum AppearanceMode: String, Codable, CaseIterable, Hashable, Sendable {
         case .dark: NSAppearance(named: .darkAqua)
         }
     }
+    #endif
 }
 
 enum Cinema {
-    private static func adaptive(dark: NSColor, light: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        })
+    private static func adaptive(dark: PlatformColor, light: PlatformColor) -> Color {
+        PlatformColor.vesperDynamicColor(light: light, dark: dark)
     }
 
-    static func adaptiveNSColor(dark: NSColor, light: NSColor) -> NSColor {
-        NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        }
+    static func adaptivePlatformColor(dark: PlatformColor, light: PlatformColor) -> PlatformColor {
+        PlatformColor.vesperDynamic(light: light, dark: dark)
     }
+
+    #if os(macOS)
+    static func adaptiveNSColor(dark: NSColor, light: NSColor) -> NSColor {
+        PlatformColor.vesperDynamic(light: light, dark: dark)
+    }
+    #endif
 
     static func ink(_ opacity: Double) -> Color {
         adaptive(
-            dark: NSColor.white.withAlphaComponent(opacity),
-            light: NSColor.black.withAlphaComponent(opacity)
+            dark: PlatformColor.white.withAlphaComponent(opacity),
+            light: PlatformColor.black.withAlphaComponent(opacity)
         )
     }
 
     static func cardBorder(_ opacity: Double) -> Color {
         adaptive(
-            dark: NSColor.white.withAlphaComponent(opacity),
-            light: NSColor.black.withAlphaComponent(min(opacity * 1.1, 0.22))
+            dark: PlatformColor.white.withAlphaComponent(opacity),
+            light: PlatformColor.black.withAlphaComponent(min(opacity * 1.1, 0.22))
         )
     }
 
@@ -71,102 +77,102 @@ enum Cinema {
 
     // Adaptive Obsidian / Daylight Cinema palette
     static let background = adaptive(
-        dark: NSColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1),
-        light: NSColor(red: 245/255, green: 246/255, blue: 248/255, alpha: 1)
+        dark: PlatformColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1),
+        light: PlatformColor(red: 245/255, green: 246/255, blue: 248/255, alpha: 1)
     )
     static let surface = adaptive(
-        dark: NSColor(red: 19/255, green: 20/255, blue: 26/255, alpha: 1),
-        light: NSColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 1)
+        dark: PlatformColor(red: 19/255, green: 20/255, blue: 26/255, alpha: 1),
+        light: PlatformColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 1)
     )
     static let raised = adaptive(
-        dark: NSColor(red: 26/255, green: 28/255, blue: 36/255, alpha: 1),
-        light: NSColor(red: 233/255, green: 236/255, blue: 242/255, alpha: 1)
+        dark: PlatformColor(red: 26/255, green: 28/255, blue: 36/255, alpha: 1),
+        light: PlatformColor(red: 233/255, green: 236/255, blue: 242/255, alpha: 1)
     )
     static let sidebar = adaptive(
-        dark: NSColor(red: 13/255, green: 14/255, blue: 18/255, alpha: 1),
-        light: NSColor(red: 236/255, green: 238/255, blue: 243/255, alpha: 1)
+        dark: PlatformColor(red: 13/255, green: 14/255, blue: 18/255, alpha: 1),
+        light: PlatformColor(red: 236/255, green: 238/255, blue: 243/255, alpha: 1)
     )
     static let sidebarDivider = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.065),
-        light: NSColor.black.withAlphaComponent(0.08)
+        dark: PlatformColor.white.withAlphaComponent(0.065),
+        light: PlatformColor.black.withAlphaComponent(0.08)
     )
     static let text = adaptive(
-        dark: NSColor(red: 246/255, green: 247/255, blue: 249/255, alpha: 1),
-        light: NSColor(red: 17/255, green: 19/255, blue: 24/255, alpha: 1)
+        dark: PlatformColor(red: 246/255, green: 247/255, blue: 249/255, alpha: 1),
+        light: PlatformColor(red: 17/255, green: 19/255, blue: 24/255, alpha: 1)
     )
     static let secondary = adaptive(
-        dark: NSColor(red: 160/255, green: 165/255, blue: 177/255, alpha: 1),
-        light: NSColor(red: 88/255, green: 94/255, blue: 109/255, alpha: 1)
+        dark: PlatformColor(red: 160/255, green: 165/255, blue: 177/255, alpha: 1),
+        light: PlatformColor(red: 88/255, green: 94/255, blue: 109/255, alpha: 1)
     )
     static let muted = adaptive(
-        dark: NSColor(red: 104/255, green: 110/255, blue: 125/255, alpha: 1),
-        light: NSColor(red: 132/255, green: 139/255, blue: 155/255, alpha: 1)
+        dark: PlatformColor(red: 104/255, green: 110/255, blue: 125/255, alpha: 1),
+        light: PlatformColor(red: 132/255, green: 139/255, blue: 155/255, alpha: 1)
     )
     static let primaryFill = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.98),
-        light: NSColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 1)
+        dark: PlatformColor.white.withAlphaComponent(0.98),
+        light: PlatformColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 1)
     )
     static let primaryText = adaptive(
-        dark: NSColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1),
-        light: NSColor.white
+        dark: PlatformColor(red: 9/255, green: 10/255, blue: 13/255, alpha: 1),
+        light: PlatformColor.white
     )
     static let focusRing = adaptive(
-        dark: NSColor(red: 214/255, green: 228/255, blue: 255/255, alpha: 1),
-        light: NSColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 0.55)
+        dark: PlatformColor(red: 214/255, green: 228/255, blue: 255/255, alpha: 1),
+        light: PlatformColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 0.55)
     )
     static let accent = adaptive(
-        dark: NSColor(red: 214/255, green: 228/255, blue: 255/255, alpha: 1),
-        light: NSColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 1)
+        dark: PlatformColor(red: 214/255, green: 228/255, blue: 255/255, alpha: 1),
+        light: PlatformColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 1)
     )
     static let online = adaptive(
-        dark: NSColor(red: 52/255, green: 211/255, blue: 153/255, alpha: 1),
-        light: NSColor(red: 4/255, green: 120/255, blue: 87/255, alpha: 1)
+        dark: PlatformColor(red: 52/255, green: 211/255, blue: 153/255, alpha: 1),
+        light: PlatformColor(red: 4/255, green: 120/255, blue: 87/255, alpha: 1)
     )
     static let amber = adaptive(
-        dark: NSColor(red: 251/255, green: 196/255, blue: 109/255, alpha: 1),
-        light: NSColor(red: 180/255, green: 83/255, blue: 9/255, alpha: 1)
+        dark: PlatformColor(red: 251/255, green: 196/255, blue: 109/255, alpha: 1),
+        light: PlatformColor(red: 180/255, green: 83/255, blue: 9/255, alpha: 1)
     )
 
     // Standard translucent glass surface tokens
     static let toolbarFrosted = adaptive(
-        dark: NSColor(red: 13/255, green: 15/255, blue: 20/255, alpha: 0.78),
-        light: NSColor(red: 245/255, green: 246/255, blue: 248/255, alpha: 0.82)
+        dark: PlatformColor(red: 13/255, green: 15/255, blue: 20/255, alpha: 0.78),
+        light: PlatformColor(red: 245/255, green: 246/255, blue: 248/255, alpha: 0.82)
     )
     static let hud = Color(red: 12/255, green: 14/255, blue: 18/255).opacity(0.84)       // Always dark cinema HUD
     static let capsule = adaptive(
-        dark: NSColor(red: 16/255, green: 18/255, blue: 24/255, alpha: 0.82),
-        light: NSColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 0.86)
+        dark: PlatformColor(red: 16/255, green: 18/255, blue: 24/255, alpha: 0.82),
+        light: PlatformColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 0.86)
     )
     static let popover = adaptive(
-        dark: NSColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 0.95),
-        light: NSColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 0.96)
+        dark: PlatformColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 0.95),
+        light: PlatformColor(red: 255/255, green: 255/255, blue: 255/255, alpha: 0.96)
     )
 
     // Standard adaptive alpha tokens
     static let tonalFill = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.06),
-        light: NSColor.black.withAlphaComponent(0.05)
+        dark: PlatformColor.white.withAlphaComponent(0.06),
+        light: PlatformColor.black.withAlphaComponent(0.05)
     )
     static let tonalFillHover = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.11),
-        light: NSColor.black.withAlphaComponent(0.095)
+        dark: PlatformColor.white.withAlphaComponent(0.11),
+        light: PlatformColor.black.withAlphaComponent(0.095)
     )
     static let specularHighlight = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.075),
-        light: NSColor.black.withAlphaComponent(0.085)
+        dark: PlatformColor.white.withAlphaComponent(0.075),
+        light: PlatformColor.black.withAlphaComponent(0.085)
     )
 
     static let progressPlayed = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.95),
-        light: NSColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 0.90)
+        dark: PlatformColor.white.withAlphaComponent(0.95),
+        light: PlatformColor(red: 20/255, green: 22/255, blue: 29/255, alpha: 0.90)
     )
     static let progressBuffered = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.30),
-        light: NSColor.black.withAlphaComponent(0.22)
+        dark: PlatformColor.white.withAlphaComponent(0.30),
+        light: PlatformColor.black.withAlphaComponent(0.22)
     )
     static let progressTrack = adaptive(
-        dark: NSColor.white.withAlphaComponent(0.15),
-        light: NSColor.black.withAlphaComponent(0.10)
+        dark: PlatformColor.white.withAlphaComponent(0.15),
+        light: PlatformColor.black.withAlphaComponent(0.10)
     )
 
     // Standard border width tokens
@@ -258,6 +264,7 @@ struct BrowseScrollOffsetReader: View {
     }
 }
 
+#if os(macOS)
 /// Bridges an enclosing horizontal NSScrollView to completely suppress macOS legacy scrollbar troughs
 /// (even when an external mouse is attached or "Show scroll bars: Always" is enabled) and enable
 /// smooth animated page-stepping via Apple TV+ style ‹ › controls.
@@ -379,68 +386,17 @@ final class HorizontalShelfController: ObservableObject {
         }
     }
 }
+#elseif os(iOS)
+@MainActor
+final class HorizontalShelfController: ObservableObject {
+    @Published private(set) var canScrollLeft = false
+    @Published private(set) var canScrollRight = false
 
-struct HorizontalScrollBarHider: NSViewRepresentable {
-    var controller: HorizontalShelfController? = nil
-
-    func makeNSView(context: Context) -> HorizontalScrollProbeView {
-        let view = HorizontalScrollProbeView()
-        view.controller = controller
-        return view
-    }
-
-    func updateNSView(_ nsView: HorizontalScrollProbeView, context: Context) {
-        nsView.controller = controller
-        nsView.bindEnclosingScrollView()
-    }
+    func page(_ direction: CGFloat) {}
 }
-
-final class HorizontalScrollProbeView: NSView {
-    weak var controller: HorizontalShelfController?
-
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        scheduleBind()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        scheduleBind()
-    }
-
-    private func scheduleBind() {
-        bindEnclosingScrollView()
-        DispatchQueue.main.async { [weak self] in
-            self?.bindEnclosingScrollView()
-        }
-    }
-
-    func bindEnclosingScrollView() {
-        var current: NSView? = superview
-        while let view = current {
-            if let scrollView = view as? NSScrollView {
-                scrollView.hasHorizontalScroller = false
-                scrollView.autohidesScrollers = true
-                scrollView.scrollerStyle = .overlay
-                scrollView.horizontalScroller?.isHidden = true
-                scrollView.horizontalScroller?.alphaValue = 0
-                controller?.attach(to: scrollView)
-                return
-            }
-            current = view.superview
-        }
-    }
-}
+#endif
 
 extension View {
-    func hideHorizontalScrollBar(controller: HorizontalShelfController? = nil) -> some View {
-        background(
-            HorizontalScrollBarHider(controller: controller)
-                .frame(width: 1, height: 1)
-                .allowsHitTesting(false)
-        )
-    }
-
     /// Apple TV / Infuse style edge-centered floating Obsidian glass chevrons.
     /// Hidden at rest; fades in on shelf hover only for directions with overflow.
     func shelfEdgeControls(
@@ -618,6 +574,3 @@ private struct ShelfEdgeChevronButton: View {
         .onHover { hover.active = $0 }
     }
 }
-
-/// Configures the host NSWindow for a full-size transparent unified titlebar (52pt tall)
-/// and locks macOS traffic-light buttons onto the unified 26pt vertical axis across Browse & Player.

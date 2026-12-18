@@ -1,5 +1,10 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
+
+/// Configures the host NSWindow for a full-size transparent unified titlebar (52pt tall)
+/// and locks macOS traffic-light buttons onto the unified 26pt vertical axis across Browse & Player.
 struct WindowChromeConfigurator: NSViewRepresentable {
     var trafficLightLeading: CGFloat = 22
     var trafficLightCenterY: CGFloat = 26
@@ -250,4 +255,28 @@ private final class WindowDragView: NSView {
         }
     }
 }
+#elseif os(iOS)
+struct WindowChromeConfigurator: View {
+    var trafficLightLeading: CGFloat = 22
+    var trafficLightCenterY: CGFloat = 26
+    var syncTrigger: Bool = false
+    var hideTrafficLights: Bool = false
+    var appearanceMode: AppearanceMode = .dark
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+struct WindowDragArea: View {
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+#endif
 

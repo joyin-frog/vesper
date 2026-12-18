@@ -1,5 +1,10 @@
-import CoreAudio
 import Foundation
+
+#if os(macOS)
+import CoreAudio
+#elseif os(iOS)
+import AVFoundation
+#endif
 
 enum TrackSelector {
     struct AudioCandidate: Equatable {
@@ -371,6 +376,7 @@ enum TrackSelector {
     }
 }
 
+#if os(macOS)
 final class AudioOutputMonitor: @unchecked Sendable {
     private static let queueKey = DispatchSpecificKey<UUID>()
     private let queueID = UUID()
@@ -471,3 +477,17 @@ final class AudioOutputMonitor: @unchecked Sendable {
         return status == noErr ? deviceID : kAudioObjectUnknown
     }
 }
+#elseif os(iOS)
+final class AudioOutputMonitor: @unchecked Sendable {
+    func start(onDeviceChanged: @escaping @Sendable () -> Void) {}
+    func stop() {}
+
+    static func currentOutputName() -> String {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        if let name = outputs.first?.portName, !name.isEmpty {
+            return name
+        }
+        return "系统默认输出"
+    }
+}
+#endif
