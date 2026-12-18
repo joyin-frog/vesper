@@ -157,33 +157,92 @@ extension PlayerView {
 
     @ViewBuilder
     var subtitleFooterActions: some View {
-        let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken) && player.current != nil
-        if canSearchOnline {
-            HStack(spacing: 6) {
-                PopoverFooterButton(symbol: "folder", title: "本地字幕") {
+        let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken || store.builtinPublicSubtitleEnabled) && player.current != nil
+        VStack(spacing: 6) {
+            if player.canOfferAITranslation || player.aiTranslationState.isRunning {
+                aiTranslationFooterButton
+            }
+            if canSearchOnline {
+                HStack(spacing: 6) {
+                    PopoverFooterButton(symbol: "folder", title: "本地字幕") {
+                        overlay.activePopover = nil
+                        if let url = FilePicker.subtitle() {
+                            player.addSubtitle(url)
+                            overlay.reveal()
+                        }
+                    }
+                    PopoverFooterButton(symbol: "magnifyingglass", title: "在线搜索") {
+                        overlay.activePopover = nil
+                        overlay.diagnostics = false
+                        overlay.subtitleSearchOpen = true
+                        overlay.reveal()
+                    }
+                }
+                .padding(.horizontal, 2)
+            } else {
+                PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
                     overlay.activePopover = nil
                     if let url = FilePicker.subtitle() {
                         player.addSubtitle(url)
                         overlay.reveal()
                     }
                 }
-                PopoverFooterButton(symbol: "magnifyingglass", title: "在线搜索") {
-                    overlay.activePopover = nil
-                    overlay.diagnostics = false
-                    overlay.subtitleSearchOpen = true
-                    overlay.reveal()
-                }
-            }
-            .padding(.horizontal, 2)
-        } else {
-            PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
-                overlay.activePopover = nil
-                if let url = FilePicker.subtitle() {
-                    player.addSubtitle(url)
-                    overlay.reveal()
-                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var aiTranslationFooterButton: some View {
+        let running = player.aiTranslationState.isRunning
+        let highlighted = player.shouldHighlightAITranslation && !running
+        let title: String = {
+            if let label = player.aiTranslationState.shortLabel, running {
+                return "\(label)（点击取消）"
+            }
+            if player.aiTranslationState == .completed {
+                return "重新 AI 翻译字幕"
+            }
+            return store.canUseAITranslation ? "AI 翻译字幕" : "AI 翻译字幕（去配置）"
+        }()
+
+        Button {
+            overlay.activePopover = nil
+            if running {
+                player.cancelAITranslation()
+                player.showControlNotice("已取消 AI 字幕翻译")
+            } else if store.canUseAITranslation {
+                player.startAITranslationForCurrentSubtitle(
+                    settings: store.aiTranslationSettings,
+                    capabilities: store.capabilities
+                )
+            } else {
+                store.settingsTab = .servers
+                player.showControlNotice("请先在「设置 → 媒体」启用并配置 AI 翻译模型")
+            }
+            overlay.reveal()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: running ? "stop.circle" : "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: highlighted ? .semibold : .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(highlighted ? ObsidianPlayer.background : Color.white.opacity(0.90))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                highlighted ? Color.white : Color.white.opacity(0.10),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel(title)
+        .padding(.horizontal, 2)
     }
 
     static func displayTrackTitle(_ raw: String) -> String {

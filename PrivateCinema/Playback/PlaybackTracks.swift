@@ -38,6 +38,7 @@ extension PlaybackSession {
         position = clamped
         pendingSeekTarget = (clamped, Date().addingTimeInterval(2.5))
         surface.seek(to: clamped, durationHint: duration, intent: intent, revision: revision)
+        notifyAITranslationPlaybackPosition(clamped)
         syncSystemMedia(force: true)
     }
 
@@ -171,6 +172,7 @@ extension PlaybackSession {
             cachedSubtitleTask?.cancel()
             smartSubtitleTask?.cancel()
             smartSubtitleTask = nil
+            cancelAITranslation()
             resetSubtitleDelaySilently()
         }
         cancelSubtitleSelection()

@@ -98,6 +98,22 @@ final class VesperStore: ObservableObject {
         }
     }
     @Published var hasAssrtToken = false
+    @Published var builtinPublicSubtitleEnabled: Bool {
+        didSet {
+            defaults.set(builtinPublicSubtitleEnabled, forKey: "builtinPublicSubtitleEnabled")
+            syncSubtitleAggregatorConfiguration()
+            syncAutomationCoordinators()
+        }
+    }
+    @Published var subtitleProviderOrder: [SubtitleProviderKind] {
+        didSet { persistSubtitleProviderOrder(subtitleProviderOrder) }
+    }
+    @Published var aiTranslationSettings: AITranslationSettings {
+        didSet { aiTranslationSettings.save(to: defaults) }
+    }
+    @Published var hasAITranslationAPIKey = false
+    @Published var aiTranslationCacheBytes = 0
+    let capabilities: PlatformCapabilities
 
     func refreshOpenSubtitlesKeyStatus() async {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -141,7 +157,8 @@ final class VesperStore: ObservableObject {
             enabled: autoDownloadSubtitlesEnabled,
             preferredLanguage: defaults.string(forKey: "subtitleLanguage") ?? "chi",
             hasOpenSubtitlesKey: hasOpenSubtitlesAPIKey,
-            hasAssrtToken: hasAssrtToken
+            hasAssrtToken: hasAssrtToken,
+            builtinPublicEnabled: builtinPublicSubtitleEnabled
         )
     }
 
@@ -184,11 +201,17 @@ final class VesperStore: ObservableObject {
         tmdbAutoEnrichmentEnabled = defaults.bool(forKey: "tmdbAutoEnrichmentEnabled")
         externalRatingsEnabled = defaults.bool(forKey: "externalRatingsEnabled")
         autoDownloadSubtitlesEnabled = defaults.bool(forKey: "autoDownloadSubtitlesEnabled")
+        builtinPublicSubtitleEnabled = defaults.bool(forKey: "builtinPublicSubtitleEnabled")
+        subtitleProviderOrder = Self.loadSubtitleProviderOrder(from: defaults)
+        aiTranslationSettings = AITranslationSettings.load(from: defaults)
+        capabilities = Self.defaultPlatformCapabilities
+        syncSubtitleAggregatorConfiguration()
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             Task { @MainActor [weak self] in
                 await self?.refreshSubtitleProviderCredentials()
                 await self?.refreshTMDBCredentialStatus()
                 await self?.refreshMDBListCredentialStatus()
+                await self?.refreshAITranslationCredentialStatus()
             }
         }
         // Legacy global records have no reliable account owner. Do not assign them
@@ -548,7 +571,10 @@ final class VesperStore: ObservableObject {
         async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
         async let extractedSubtitleBytes = ExtractedSubtitleCache.shared.diskUsageBytes()
         async let enrichmentBytes = MetadataEnrichmentCache.shared.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + extractedSubtitleBytes + enrichmentBytes)
+        async let aiTranslationBytes = AITranslationCache.shared.totalBytes()
+        let aiBytes = await aiTranslationBytes
+        aiTranslationCacheBytes = aiBytes
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + extractedSubtitleBytes + enrichmentBytes) + aiBytes
     }
 
     func clearCaches() async {
@@ -563,6 +589,8 @@ final class VesperStore: ObservableObject {
         await searchIndex.clearAll()
         await SubtitleCache.shared.clear()
         await ExtractedSubtitleCache.shared.clear()
+        await AITranslationCache.shared.clearAll()
+        aiTranslationCacheBytes = 0
         indexedLibraryRecords = []
         libraryIndexUpdatedAt = nil
         cachedAt = nil
@@ -721,55 +749,6 @@ final class VesperStore: ObservableObject {
             }
         }
         return changed
-    }
-
-    func hideFromContinueWatching(_ item: JellyfinItem) {
-        let key = item.seriesId ?? item.id
-        hiddenContinueWatchingIDs.insert(key)
-        persistBrowsingPreference(Array(hiddenContinueWatchingIDs), name: "hiddenContinueWatchingIDs")
-        continueWatching.removeAll { ($0.seriesId ?? $0.id) == key }
-        if let client, !demo {
-            let itemID = item.id
-            Task { await client.hideFromResume(item: itemID, hide: true) }
-        }
-    }
-
-    func unhideFromContinueWatching(_ item: JellyfinItem) {
-        let key = item.seriesId ?? item.id
-        guard hiddenContinueWatchingIDs.contains(key) else { return }
-        hiddenContinueWatchingIDs.remove(key)
-        persistBrowsingPreference(Array(hiddenContinueWatchingIDs), name: "hiddenContinueWatchingIDs")
-        if let client, !demo {
-            let itemID = item.id
-            Task { await client.hideFromResume(item: itemID, hide: false) }
-        }
-    }
-
-    func restoreHiddenContinueWatching() async {
-        hiddenContinueWatchingIDs.removeAll()
-        persistBrowsingPreference([], name: "hiddenContinueWatchingIDs")
-        if connected {
-            await reload()
-        }
-    }
-
-    func recordSearchHistory(_ raw: String) {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        var updated = searchHistory.filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
-        updated.insert(trimmed, at: 0)
-        searchHistory = Array(updated.prefix(10))
-        persistBrowsingPreference(searchHistory, name: "searchHistory")
-    }
-
-    func removeSearchHistory(_ entry: String) {
-        searchHistory.removeAll { $0 == entry }
-        persistBrowsingPreference(searchHistory, name: "searchHistory")
-    }
-
-    func clearSearchHistory() {
-        searchHistory.removeAll()
-        persistBrowsingPreference([], name: "searchHistory")
     }
 
 }

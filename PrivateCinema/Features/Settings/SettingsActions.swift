@@ -176,7 +176,10 @@ extension VesperSettings {
                 onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled,
                 tmdbAutoEnrichmentEnabled: store.tmdbAutoEnrichmentEnabled,
                 externalRatingsEnabled: store.externalRatingsEnabled,
-                autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled
+                autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled,
+                builtinPublicSubtitleEnabled: store.builtinPublicSubtitleEnabled,
+                subtitleProviderOrder: store.subtitleProviderOrder,
+                aiTranslationSettings: store.aiTranslationSettings
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
         } catch { state.message = error.localizedDescription }
@@ -215,6 +218,9 @@ extension VesperSettings {
             store.tmdbAutoEnrichmentEnabled = configuration.tmdbAutoEnrichmentEnabled
             store.externalRatingsEnabled = configuration.externalRatingsEnabled
             store.autoDownloadSubtitlesEnabled = configuration.autoDownloadSubtitlesEnabled
+            store.builtinPublicSubtitleEnabled = configuration.builtinPublicSubtitleEnabled
+            store.subtitleProviderOrder = configuration.subtitleProviderOrder
+            store.aiTranslationSettings = configuration.aiTranslationSettings
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
     }

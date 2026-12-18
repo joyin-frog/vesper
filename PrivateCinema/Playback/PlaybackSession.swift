@@ -22,6 +22,10 @@ final class PlaybackSession {
     @ObservationIgnored var subtitleAutoAlignTask: Task<Void, Never>?
     @ObservationIgnored var smartSubtitleTask: Task<Void, Never>?
     @ObservationIgnored var smartSubtitleGeneration = UUID()
+    @ObservationIgnored var aiTranslationTask: Task<Void, Never>?
+    @ObservationIgnored var aiTranslationGeneration = UUID()
+    @ObservationIgnored let aiTranslationEngine = SubtitleTranslationEngine()
+    var aiTranslationState: AITranslationState = .idle
     @ObservationIgnored var referenceSubtitleSpansCache: [String: [SubtitleTimeSpan]] = [:]
     @ObservationIgnored var manualSubtitleSelection = false
     @ObservationIgnored var localSubtitleFiles: Set<URL> = []
@@ -187,6 +191,7 @@ final class PlaybackSession {
         case nativeBilingual
         case effectsPreserved
         case pgsFallback
+        case aiTranslated
         case manualOverride
 
         var badgeTitle: String? {
@@ -196,6 +201,7 @@ final class PlaybackSession {
             case .nativeBilingual: "原轨双语"
             case .effectsPreserved: "特效原排"
             case .pgsFallback: "原盘 PGS"
+            case .aiTranslated: "AI 双语"
             case .manualOverride: nil
             }
         }

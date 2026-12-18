@@ -35,17 +35,21 @@ final class AutoSubtitleQueue: ObservableObject {
     @Published private(set) var totalQueuedCount = 0
     @Published private(set) var downloadedCount = 0
     @Published private(set) var skippedCount = 0
+    @Published private(set) var stats = SubtitleScanStats()
     @Published private(set) var lastMessage: String?
     @Published private(set) var openSubtitlesCooldownUntil: Date?
     @Published private(set) var assrtCooldownUntil: Date?
+    @Published private(set) var builtinPublicCooldownUntil: Date?
 
     private let defaults: UserDefaults
     private let subtitleCache: SubtitleCache
     private let negativeStore: AutoSubtitleNegativeStore
+    private let aggregator: SubtitleAggregator
     private var enabled = false
     private var preferredLanguage = "chi"
     private var hasOpenSubtitlesKey = false
     private var hasAssrtToken = false
+    private var builtinPublicEnabled = false
     private var activeServerID: String?
     private var activeUserID: String?
     private var workerTask: Task<Void, Never>?
@@ -56,11 +60,13 @@ final class AutoSubtitleQueue: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         subtitleCache: SubtitleCache = .shared,
-        negativeDirectory: URL? = nil
+        negativeDirectory: URL? = nil,
+        aggregator: SubtitleAggregator = .shared
     ) {
         self.defaults = defaults
         self.subtitleCache = subtitleCache
         self.negativeStore = AutoSubtitleNegativeStore(directory: negativeDirectory)
+        self.aggregator = aggregator
         loadCooldowns()
     }
 
@@ -70,17 +76,20 @@ final class AutoSubtitleQueue: ObservableObject {
         enabled: Bool,
         preferredLanguage: String,
         hasOpenSubtitlesKey: Bool,
-        hasAssrtToken: Bool
+        hasAssrtToken: Bool,
+        builtinPublicEnabled: Bool = false
     ) {
         self.enabled = enabled
         self.preferredLanguage = preferredLanguage
         self.hasOpenSubtitlesKey = hasOpenSubtitlesKey
         self.hasAssrtToken = hasAssrtToken
+        self.builtinPublicEnabled = builtinPublicEnabled
 
+        let hasAnyProvider = hasOpenSubtitlesKey || hasAssrtToken || builtinPublicEnabled
         if !enabled {
             cancelAll()
             state = .idle
-        } else if !hasOpenSubtitlesKey && !hasAssrtToken {
+        } else if !hasAnyProvider {
             cancelAll()
             state = .missingCredentials
         } else if state == .missingCredentials {
@@ -97,8 +106,10 @@ final class AutoSubtitleQueue: ObservableObject {
         totalQueuedCount = 0
         downloadedCount = 0
         skippedCount = 0
+        stats.reset()
         lastMessage = nil
-        state = (enabled && !hasOpenSubtitlesKey && !hasAssrtToken) ? .missingCredentials : .idle
+        let hasAnyProvider = hasOpenSubtitlesKey || hasAssrtToken || builtinPublicEnabled
+        state = (enabled && !hasAnyProvider) ? .missingCredentials : .idle
     }
 
     func cancelAll() {
@@ -116,8 +127,13 @@ final class AutoSubtitleQueue: ObservableObject {
     func resetCooldownsAndNegativeCache() async {
         openSubtitlesCooldownUntil = nil
         assrtCooldownUntil = nil
+        builtinPublicCooldownUntil = nil
         defaults.removeObject(forKey: "autoSubCooldown.openSubtitles")
         defaults.removeObject(forKey: "autoSubCooldown.assrt")
+        defaults.removeObject(forKey: "autoSubCooldown.builtinPublic")
+        await aggregator.clearCooldowns()
+        await aggregator.resetStats()
+        stats.reset()
         if let serverID = activeServerID, let userID = activeUserID {
             await negativeStore.clear(serverID: serverID, userID: userID)
         }
@@ -176,11 +192,18 @@ final class AutoSubtitleQueue: ObservableObject {
         if hasAssrtToken && !isInCooldown(.assrt, now: now) && !list.contains(.assrt) {
             list.append(.assrt)
         }
+        if builtinPublicEnabled && !isInCooldown(.builtinPublic, now: now) {
+            list.append(.builtinPublic)
+        }
         return list
     }
 
     func isInCooldown(_ provider: SubtitleProviderKind, now: Date = Date()) -> Bool {
-        let until = provider == .openSubtitles ? openSubtitlesCooldownUntil : assrtCooldownUntil
+        let until: Date? = switch provider {
+        case .openSubtitles: openSubtitlesCooldownUntil
+        case .assrt: assrtCooldownUntil
+        case .builtinPublic: builtinPublicCooldownUntil
+        }
         guard let until else { return false }
         return until > now
     }
@@ -194,15 +217,34 @@ final class AutoSubtitleQueue: ObservableObject {
         case .assrt:
             assrtCooldownUntil = until
             defaults.set(until.timeIntervalSince1970, forKey: "autoSubCooldown.assrt")
+        case .builtinPublic:
+            builtinPublicCooldownUntil = until
+            defaults.set(until.timeIntervalSince1970, forKey: "autoSubCooldown.builtinPublic")
         }
     }
 
     private func earliestActiveCooldown(now: Date = Date()) -> Date? {
         let dates = [
             hasOpenSubtitlesKey ? openSubtitlesCooldownUntil : nil,
-            hasAssrtToken ? assrtCooldownUntil : nil
+            hasAssrtToken ? assrtCooldownUntil : nil,
+            builtinPublicEnabled ? builtinPublicCooldownUntil : nil
         ].compactMap { $0 }.filter { $0 > now }
         return dates.min()
+    }
+
+    private var configuredProviderKinds: Set<SubtitleProviderKind> {
+        var kinds: Set<SubtitleProviderKind> = []
+        if hasAssrtToken { kinds.insert(.assrt) }
+        if hasOpenSubtitlesKey { kinds.insert(.openSubtitles) }
+        if builtinPublicEnabled { kinds.insert(.builtinPublic) }
+        return kinds
+    }
+
+    private func syncCooldownsFromAggregator() async {
+        openSubtitlesCooldownUntil = await aggregator.cooldownUntil(for: .openSubtitles)
+        assrtCooldownUntil = await aggregator.cooldownUntil(for: .assrt)
+        builtinPublicCooldownUntil = await aggregator.cooldownUntil(for: .builtinPublic)
+        stats = await aggregator.currentStats()
     }
 
     // MARK: - Immediate Priority for Currently Playing Item
@@ -218,7 +260,7 @@ final class AutoSubtitleQueue: ObservableObject {
         onDownloaded: @escaping @MainActor (SubtitleCache.Cached) -> Void
     ) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        guard enabled, (hasOpenSubtitlesKey || hasAssrtToken) else { return }
+        guard enabled, (hasOpenSubtitlesKey || hasAssrtToken || builtinPublicEnabled) else { return }
         guard item.type == "Movie" || item.type == "Episode" else { return }
 
         if let source, SubtitleLanguageMatcher.hasPreferredSubtitle(mediaSources: [source], preferredLanguage: preferredLanguage) {
@@ -275,7 +317,7 @@ final class AutoSubtitleQueue: ObservableObject {
     ) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard enabled, let serverID = activeServerID, let userID = activeUserID else { return }
-        guard hasOpenSubtitlesKey || hasAssrtToken else {
+        guard hasOpenSubtitlesKey || hasAssrtToken || builtinPublicEnabled else {
             state = .missingCredentials
             return
         }
@@ -423,126 +465,52 @@ final class AutoSubtitleQueue: ObservableObject {
         preferredLanguage: String,
         requireStrongReleaseMatch: Bool = false
     ) async -> DownloadOutcome {
-        let providers = availableProviders()
-        guard !providers.isEmpty else { return .allQuotaExhausted }
-        if requireStrongReleaseMatch && (releaseHint?.hasAnyStrongSignal != true) {
-            // Remote PGS-only source without release edition/group signal: keep original PGS safely.
-            return .notFound
-        }
-
         var seriesItem: JellyfinItem? = nil
         if item.type == "Episode", let seriesID = item.seriesId {
             seriesItem = try? await client.item(id: seriesID)
         }
 
-        var sawNotFound = false
-        for provider in providers {
-            guard !Task.isCancelled else { return .transientError }
-            switch provider {
-            case .assrt:
-                let token = await AssrtCredentials.readToken() ?? ""
-                guard let assrt = try? AssrtClient(token: token) else { continue }
-                do {
-                    let query = SubtitleCandidateScorer.buildSearchQuery(for: item, series: seriesItem)
-                    let rawCandidates = try await assrt.search(query: query)
-                    let candidates: [AssrtSubtitle]
-                    if requireStrongReleaseMatch, let hint = releaseHint {
-                        candidates = rawCandidates.filter { hint.isStrongMatch(for: $0.displayTitle) }
-                    } else {
-                        candidates = rawCandidates
-                    }
-                    guard let best = SubtitleCandidateScorer.pickBestAssrt(
-                            from: candidates,
-                            preferredLanguage: preferredLanguage,
-                            releaseHint: releaseHint
-                          ),
-                          let detail = try await assrt.detail(id: best.id) else {
-                        sawNotFound = true
-                        continue
-                    }
-                    let downloaded = try await assrt.downloadBestSubtitle(from: detail, preferredLanguage: preferredLanguage)
-                    let profile = SubtitleContentClassifier.classify(data: downloaded.data, fileExtension: downloaded.ext)
-                    guard profile.cueCount >= 16,
-                          (!requireStrongReleaseMatch || profile.isValidChineseOrBilingual) else {
-                        sawNotFound = true
-                        continue
-                    }
-                    let saved = try await subtitleCache.save(
-                        downloaded.data,
-                        extension: downloaded.ext,
-                        title: "[伪射手] \(detail.displayTitle)",
-                        language: preferredLanguage,
-                        remoteID: -abs(detail.id),
-                        scope: scope
-                    )
-                    return .downloaded(saved, .assrt)
-                } catch AssrtError.quota {
-                    recordQuotaCooldown(for: .assrt)
-                    continue
-                } catch AssrtError.unsupportedArchive {
-                    sawNotFound = true
-                    continue
-                } catch {
-                    DiagnosticLog.log(.warning, .network, "Assrt auto-subtitle failed for \(item.id): \(error.localizedDescription)")
-                    continue
-                }
+        let request = SubtitleSearchRequest(
+            item: item,
+            series: seriesItem,
+            languages: SubtitleLanguageMatcher.openSubtitlesLanguages(for: preferredLanguage),
+            preferredLanguage: preferredLanguage,
+            releaseHint: releaseHint,
+            requireStrongReleaseMatch: requireStrongReleaseMatch,
+            englishCompanionOnly: false
+        )
 
-            case .openSubtitles:
-                let apiKey = await OpenSubtitlesCredentials.readAPIKey() ?? ""
-                guard !apiKey.isEmpty else { continue }
-                let osClient = OpenSubtitlesClient(apiKey: apiKey)
-                do {
-                    let query = OpenSubtitlesQuery.media(
-                        item: item,
-                        series: seriesItem,
-                        languages: SubtitleLanguageMatcher.openSubtitlesLanguages(for: preferredLanguage)
-                    )
-                    let rawResults = try await osClient.search(query)
-                    let results: [OpenSubtitle]
-                    if requireStrongReleaseMatch, let hint = releaseHint {
-                        results = rawResults.filter { hint.isStrongMatch(for: "\($0.title) \($0.filename)") }
-                    } else {
-                        results = rawResults
-                    }
-                    guard let best = SubtitleCandidateScorer.pickBestOpenSubtitle(
-                        from: results,
-                        preferredLanguage: preferredLanguage,
-                        releaseHint: releaseHint
-                    ) else {
-                        sawNotFound = true
-                        continue
-                    }
-                    let data = try await osClient.download(best)
-                    let ext = URL(fileURLWithPath: best.filename).pathExtension.lowercased()
-                    let profile = SubtitleContentClassifier.classify(data: data, fileExtension: ext)
-                    guard profile.cueCount >= 16,
-                          (!requireStrongReleaseMatch || profile.isValidChineseOrBilingual) else {
-                        sawNotFound = true
-                        continue
-                    }
-                    let saved = try await subtitleCache.save(
-                        data,
-                        extension: ext.isEmpty ? "srt" : ext,
-                        title: best.title,
-                        language: best.language,
-                        remoteID: best.id,
-                        scope: scope
-                    )
-                    return .downloaded(saved, .openSubtitles)
-                } catch OpenSubtitlesError.quota {
-                    recordQuotaCooldown(for: .openSubtitles)
-                    continue
-                } catch {
-                    DiagnosticLog.log(.warning, .network, "OpenSubtitles auto-subtitle failed for \(item.id): \(error.localizedDescription)")
-                    continue
-                }
+        let outcome = await aggregator.resolveBestAndDownload(
+            request: request,
+            configuredKinds: configuredProviderKinds,
+            recordStats: true
+        )
+        await syncCooldownsFromAggregator()
+
+        switch outcome {
+        case .downloaded(let payload):
+            do {
+                let saved = try await subtitleCache.save(
+                    payload.data,
+                    extension: payload.fileExtension,
+                    title: payload.title,
+                    language: payload.language,
+                    remoteID: payload.remoteID,
+                    scope: scope
+                )
+                return .downloaded(saved, payload.providerKind)
+            } catch {
+                DiagnosticLog.log(.warning, .network, "Failed caching subtitle for \(item.id): \(error.localizedDescription)")
+                return .transientError
             }
-        }
-
-        if availableProviders().isEmpty {
+        case .notFound:
+            return .notFound
+        case .allRateLimited:
             return .allQuotaExhausted
+        case .failed(let error):
+            DiagnosticLog.log(.warning, .network, "SubtitleAggregator failed for \(item.id): \(error.localizedDescription)")
+            return .transientError
         }
-        return sawNotFound ? .notFound : .transientError
     }
 
     private func enterCooldown(until: Date, resumeHandler: @escaping @MainActor () -> Void) {

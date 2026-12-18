@@ -1,15 +1,29 @@
 import Foundation
 
-enum SubtitleProviderKind: String, Codable, CaseIterable, Sendable {
-    case openSubtitles
+enum SubtitleProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case assrt
+    case openSubtitles
+    case builtinPublic
+
+    var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .openSubtitles: "OpenSubtitles"
         case .assrt: "伪射手（Assrt）"
+        case .openSubtitles: "OpenSubtitles"
+        case .builtinPublic: "内置公共源"
         }
     }
+
+    var shortBadge: String {
+        switch self {
+        case .assrt: "伪射手"
+        case .openSubtitles: "OS"
+        case .builtinPublic: "公共"
+        }
+    }
+
+    static let defaultPriorityOrder: [SubtitleProviderKind] = [.assrt, .openSubtitles, .builtinPublic]
 }
 
 /// Evaluates whether a Jellyfin item already has a subtitle stream matching the user's

@@ -102,6 +102,18 @@ for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
             if ".overlayVerticalScrollBar" not in block:
                 errors.append(f"{rel}:{i + 1}: vertical ScrollView must include .overlayVerticalScrollBar()")
 
+for pure_dir in ["PrivateCinema/Domain", "PrivateCinema/Providers"]:
+    pure_root = root.joinpath(pure_dir)
+    if not pure_root.exists():
+        continue
+    for path in sorted(pure_root.rglob("*.swift")):
+        rel = str(path.relative_to(root))
+        for i, line in enumerate(path.read_text().splitlines()):
+            if re.match(r"^\s*import\s+(?:AppKit|UIKit)\b", line):
+                errors.append(f"{rel}:{i + 1}: {pure_dir} must stay platform-agnostic (no AppKit/UIKit import)")
+            if re.match(r"^\s*#(?:if|elseif)\b.*\bos\s*\(", line):
+                errors.append(f"{rel}:{i + 1}: {pure_dir} must avoid #if os(...); inject PlatformCapabilities instead")
+
 for source_root in ["PrivateCinema", "PrivateCinemaTests"]:
     for path in root.joinpath(source_root).rglob("*.swift"):
         count = len(path.read_text().splitlines())
