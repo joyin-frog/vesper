@@ -19,12 +19,6 @@ enum ProviderSheetSection: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor
-final class IntegrationsOverviewState: ObservableObject {
-    @Published var presentingSheet = false
-    @Published var initialSection: ProviderSheetSection = .all
-}
-
 /// Layer 1 of the "媒体" settings tab: 4 ultra-clean capability status cards
 /// (`影片元数据` / `外部评分` / `在线与自动字幕` / `AI 字幕翻译`) plus a unified
 /// `管理来源 ›` sheet trigger for credentials, health lights, priority ordering, and AI presets.
@@ -33,7 +27,8 @@ struct IntegrationsOverviewView: View {
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
     @ObservedObject private var ratings = ExternalRatingsCoordinator.shared
     @ObservedObject private var subtitleQueue = AutoSubtitleQueue.shared
-    @StateObject private var sheetState = IntegrationsOverviewState()
+    @State private var presentingSheet = false
+    @State private var initialSection: ProviderSheetSection = .all
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -53,11 +48,11 @@ struct IntegrationsOverviewView: View {
             subtitlesCard
             aiTranslationCard
         }
-        .sheet(isPresented: $sheetState.presentingSheet) {
+        .sheet(isPresented: $presentingSheet) {
             ProviderManagementSheet(
                 store: store,
-                initialSection: sheetState.initialSection,
-                onDismiss: { sheetState.presentingSheet = false }
+                initialSection: initialSection,
+                onDismiss: { presentingSheet = false }
             )
         }
         .task {
@@ -383,8 +378,8 @@ struct IntegrationsOverviewView: View {
 
     private func manageSourcesButton(label: String, section: ProviderSheetSection) -> some View {
         Button {
-            sheetState.initialSection = section
-            sheetState.presentingSheet = true
+            initialSection = section
+            presentingSheet = true
         } label: {
             HStack(spacing: 3) {
                 Text(label)

@@ -1,25 +1,16 @@
 #if os(macOS)
 import SwiftUI
 
-@MainActor
-final class ProviderManagementSheetState: ObservableObject {
-    @Published var selectedSection: ProviderSheetSection
-    @Published var verifyingAI = false
-    @Published var aiVerifyMessage: String?
-    @Published var aiVerifySuccess: Bool?
-
-    init(initialSection: ProviderSheetSection) {
-        self.selectedSection = initialSection
-    }
-}
-
 /// Layer 2 management sheet: unified provider health lights, Keychain credential rows,
 /// subtitle source priority ordering, optional zero-key public fallback toggle, and AI model preset editor.
 struct ProviderManagementSheet: View {
     @ObservedObject var store: VesperStore
     let onDismiss: () -> Void
 
-    @StateObject private var sheetState: ProviderManagementSheetState
+    @State private var selectedSection: ProviderSheetSection
+    @State private var verifyingAI = false
+    @State private var aiVerifyMessage: String?
+    @State private var aiVerifySuccess: Bool?
     @ObservedObject private var subtitleQueue = AutoSubtitleQueue.shared
 
     @StateObject private var tmdbModel = ServiceCredentialModel(
@@ -59,7 +50,7 @@ struct ProviderManagementSheet: View {
     init(store: VesperStore, initialSection: ProviderSheetSection = .all, onDismiss: @escaping () -> Void) {
         self.store = store
         self.onDismiss = onDismiss
-        _sheetState = StateObject(wrappedValue: ProviderManagementSheetState(initialSection: initialSection))
+        _selectedSection = State(initialValue: initialSection)
     }
 
     var body: some View {
@@ -71,13 +62,13 @@ struct ProviderManagementSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if sheetState.selectedSection == .all || sheetState.selectedSection == .subtitles {
+                    if selectedSection == .all || selectedSection == .subtitles {
                         subtitleProvidersSection
                     }
-                    if sheetState.selectedSection == .all || sheetState.selectedSection == .aiTranslation {
+                    if selectedSection == .all || selectedSection == .aiTranslation {
                         aiTranslationSection
                     }
-                    if sheetState.selectedSection == .all || sheetState.selectedSection == .metadata {
+                    if selectedSection == .all || selectedSection == .metadata {
                         metadataAndRatingsSection
                     }
                 }
@@ -124,9 +115,9 @@ struct ProviderManagementSheet: View {
 
             HStack(spacing: 6) {
                 ForEach(ProviderSheetSection.allCases) { section in
-                    let active = sheetState.selectedSection == section
+                    let active = selectedSection == section
                     Button {
-                        sheetState.selectedSection = section
+                        selectedSection = section
                     } label: {
                         Text(section.title)
                             .font(.system(size: 11, weight: active ? .semibold : .medium))
@@ -270,8 +261,8 @@ struct ProviderManagementSheet: View {
                                 }
                                 updated.model = preset.defaultModel
                                 store.aiTranslationSettings = updated
-                                sheetState.aiVerifyMessage = nil
-                                sheetState.aiVerifySuccess = nil
+                                aiVerifyMessage = nil
+                                aiVerifySuccess = nil
                             } label: {
                                 Text(preset.displayName)
                                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
@@ -393,10 +384,10 @@ struct ProviderManagementSheet: View {
                 cardDivider
 
                 HStack(spacing: 10) {
-                    if let message = sheetState.aiVerifyMessage {
+                    if let message = aiVerifyMessage {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(sheetState.aiVerifySuccess == true ? Cinema.online : Color.red)
+                                .fill(aiVerifySuccess == true ? Cinema.online : Color.red)
                                 .frame(width: 6, height: 6)
                             Text(message)
                                 .font(.system(size: 11))
@@ -413,7 +404,7 @@ struct ProviderManagementSheet: View {
                     Button {
                         verifyAITranslator()
                     } label: {
-                        Text(sheetState.verifyingAI ? "测试中…" : "测试连通性")
+                        Text(verifyingAI ? "测试中…" : "测试连通性")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Cinema.text)
                             .padding(.horizontal, 12)
@@ -422,7 +413,7 @@ struct ProviderManagementSheet: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .disabled(sheetState.verifyingAI)
+                    .disabled(verifyingAI)
                     .accessibilityLabel("测试 AI 翻译连通性")
                 }
                 .padding(.horizontal, 14)
@@ -468,27 +459,27 @@ struct ProviderManagementSheet: View {
     // MARK: - Helpers
 
     private func verifyAITranslator() {
-        guard !sheetState.verifyingAI else { return }
-        sheetState.verifyingAI = true
-        sheetState.aiVerifyMessage = nil
+        guard !verifyingAI else { return }
+        verifyingAI = true
+        aiVerifyMessage = nil
         let settings = store.aiTranslationSettings
         Task {
-            defer { sheetState.verifyingAI = false }
+            defer { verifyingAI = false }
             let translator = OpenAICompatibleTranslator(settings: settings)
             let health = await translator.verify()
             switch health {
             case .ready:
-                sheetState.aiVerifySuccess = true
-                sheetState.aiVerifyMessage = "连通性正常（\(settings.summaryLabel)）"
+                aiVerifySuccess = true
+                aiVerifyMessage = "连通性正常（\(settings.summaryLabel)）"
             case .unconfigured:
-                sheetState.aiVerifySuccess = false
-                sheetState.aiVerifyMessage = "请先填写 API Key"
+                aiVerifySuccess = false
+                aiVerifyMessage = "请先填写 API Key"
             case .coolingDown:
-                sheetState.aiVerifySuccess = true
-                sheetState.aiVerifyMessage = "连接正常（当前受限）"
+                aiVerifySuccess = true
+                aiVerifyMessage = "连接正常（当前受限）"
             case .failing(let reason):
-                sheetState.aiVerifySuccess = false
-                sheetState.aiVerifyMessage = reason
+                aiVerifySuccess = false
+                aiVerifyMessage = reason
             }
         }
     }

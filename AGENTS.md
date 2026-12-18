@@ -2,16 +2,15 @@
 
 Vesper（暮影）是原生 macOS（14.0+）与 iOS/iPadOS（17.0+）SwiftUI Jellyfin 客户端，工程为 `PrivateCinema.xcodeproj`（scheme `PrivateCinema` / `PrivateCinemaIOS`），播放内核通过 SPM 锁定内置 `MPVKit 1.0.0`（不依赖 Homebrew `mpv`）。架构概览见 [docs/03-engineering/ARCHITECTURE.md](docs/03-engineering/ARCHITECTURE.md)。
 
-## 界面与工程红线
+## 工程原则与底线
 
-- **先读设计规范**：修改任何 UI、布局、样式或动效前，必须先阅读 [DESIGN.md](DESIGN.md)。
-- **自动守卫（`tools/check-repository.py`）**：
-  - 单文件 Swift `≤ 800` 行；`Features/` 内禁止硬编码 RGB、`@State` 宏、`.5pt` 字号与浅色视图 `.preferredColorScheme(.dark)`；
-  - `.plain` 按钮必须加 `.focusEffectDisabled()`；纵向 `ScrollView` 用 `.overlayVerticalScrollBar()`，横向用 `.hideHorizontalScrollBar` + `.fixedSize(horizontal: false, vertical: true)`；
-  - 所有 Markdown 相对链接必须有效，禁止写入私人会话链接、个人路径或真实服务器/凭证。
+- **先读设计规范**：修改 UI、布局、样式或动效前先读 [DESIGN.md](DESIGN.md)，优先使用 `Cinema.*` / `ObsidianPlayer.*` 语义 Token，保持亮暗双模式自适应与原生极简气质。
+- **高内聚与地道 SwiftUI**：按领域与职责自然拆分文件与模块，保持高内聚，不为行数阈值机械搬家；局部临时视图状态直接使用标准 `@State`，复杂或跨视图状态使用 `@Observable` / `@StateObject`。
+- **架构边界**：`PrivateCinema/Domain/` 与 `PrivateCinema/Providers/` 保持 100% 平台无关（禁止 `import AppKit` / `import UIKit` 及 `#if os(...)`，通过 `PlatformCapabilities` 注入差异）。
 - **版本与依赖**：版本号与构建号单一来源为 [Config/Version.xcconfig](Config/Version.xcconfig)（禁止在 `project.pbxproj` 覆写）；保持 `project.pbxproj` 的 `exactVersion` 与 [Package.resolved](PrivateCinema.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) 一致，变更依赖时同步更新 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- **安全与测试隔离**：Token/API Key 仅存 Keychain、密码不落盘；缓存/搜索历史/隐藏续看按服务器与账户隔离；测试必须使用独立 `UserDefaults` suite 与临时目录，并通过 `XCTestConfigurationFilePath` 跳过真实 Keychain 与网络请求（避免触发系统钥匙串弹窗）。
-- **轻重分层验收**：日常改动自查涉及路径的加载/空态/报错、键盘与 `Esc` 退路及 `960×620` 窄窗，状态机改动补单测；大改版或发正式版前再跑全量验证。
+- **安全与测试隔离**：Token / API Key 仅存系统 Keychain、密码不落盘、配置导出不包含任何密钥；缓存与历史按服务器和账户隔离；单元测试必须使用独立 `UserDefaults` suite 与临时目录，并通过 `XCTestConfigurationFilePath` 跳过真实 Keychain 与网络请求（避免触发系统钥匙串弹窗）。
+- **自动守卫（`tools/check-repository.py`）**：只锁定高价值硬底线（Markdown 相对链接、版本单一来源、依赖锁、`Domain`/`Providers` 平台纯净度、无硬编码 RGB / `.preferredColorScheme(.dark)` 泄漏、`.plain` 按钮 `.focusEffectDisabled()`）。
+- **轻重分层验收**：日常改动自查加载/空态/报错、键盘与 `Esc` 退路及 `960×620` 窄窗，核心状态机补单测；提 PR 或发版前跑全量验证。
 
 ## 本地验证
 
@@ -39,7 +38,7 @@ bash tools/ci/verify-ios.sh
 
 ## 分支、PR 与发版
 
-- `main` 受保护，**禁止直推或强推**；所有改动从最新 `main` 切短期分支（`feat/`、`fix/`、`docs/`、`ci/`、`chore/`），推送后提 PR（`gh pr create --fill`），待 `Repository checks` 与 `Xcode 27 tests and universal Release build` 绿灯后以 Squash 合并（`gh pr merge --auto --squash --delete-branch`）。
+- `main` 受保护，**禁止直推或强推**；所有改动从最新 `main` 切短期分支（`feat/`、`fix/`、`docs/`、`ci/`、`chore/`），推送后提 PR（`gh pr create --fill`），待 CI 绿灯后以 Squash 合并（`gh pr merge --auto --squash --delete-branch`）。
 - **发版**：切 `chore/release-<version>` 更新 [Config/Version.xcconfig](Config/Version.xcconfig) 与 [CHANGELOG.md](CHANGELOG.md)，通过全量验证并合入 `main` 后，在最新 `main` 打注解标签并推送（tag 需与 `MARKETING_VERSION` 一致，含 `-` 后缀自动标为 Pre-release，`v*` 标签推送后不可删改）：
 
 ```sh

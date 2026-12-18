@@ -13,14 +13,12 @@
 
 ---
 
-## 2. 工程与 UI 硬红线（`tools/check-repository.py` 自动拦截）
+## 2. 工程与 UI 规范
 
-- **色彩**：`PrivateCinema/Features/` 内禁止硬编码 `Color(red:)` / `NSColor(red:)`；浅色自适应视图内禁止 `.preferredColorScheme(.dark)` 与硬编码 `.white.opacity(...)`。
-- **状态与字号**：`Features/` 内禁止使用 `@State` 宏（统一用 `@StateObject` 或 `State<T>(wrappedValue:)`）；禁止 `.5pt` 半像素字号；单个 Swift 源文件 `≤ 800` 行。
-- **按钮焦点**：所有 `.buttonStyle(.plain)` 必须附加 `.focusEffectDisabled()` 与 `.accessibilityLabel(...)`。
-- **滚动条**：
-  - 纵向 `ScrollView { ... }` 必须挂载 `.overlayVerticalScrollBar()`（保留可拖拽浮动条，消除 `.legacy` 15pt 灰色滚动槽与背景）；
-  - 横向 `ScrollView(.horizontal, showsIndicators: false)` 必须挂载 `.scrollIndicators(.hidden)` + `.hideHorizontalScrollBar(...)` + `.fixedSize(horizontal: false, vertical: true)`。
+- **色彩（`check-repository.py` 自动守卫）**：`PrivateCinema/Features/` 内禁止硬编码 `Color(red:)` / `NSColor(red:)` / `UIColor(red:)` 与 `.preferredColorScheme(.dark)`；浅色自适应视图优先使用 `Cinema.ink` / `Cinema.cardBorder` / `Cinema.secondary` 等语义 Token。
+- **按钮焦点（`check-repository.py` 自动守卫）**：所有 `.buttonStyle(.plain)` 附加 `.focusEffectDisabled()` 与 `.accessibilityLabel(...)`。
+- **状态与代码组织**：按职责保持高内聚，不设机械单文件行数上限；局部临时状态直接使用原生 `@State`，跨视图或复杂异步状态使用 `@Observable` / `@StateObject`。
+- **字号与滚动条（推荐实践）**：优先使用整数阶梯字号；macOS 纵向 `ScrollView` 挂载 `.overlayVerticalScrollBar()`，横向 `ScrollView` 挂载 `.scrollIndicators(.hidden)` + `.hideHorizontalScrollBar(...)` + `.fixedSize(horizontal: false, vertical: true)`。
 - **减弱动态效果**：所有动效读取 `@Environment(\.accessibilityReduceMotion)`，开启时降级为 `.identity` / `nil`。
 
 ---

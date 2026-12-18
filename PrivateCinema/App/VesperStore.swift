@@ -751,4 +751,53 @@ final class VesperStore: ObservableObject {
         return changed
     }
 
+    func hideFromContinueWatching(_ item: JellyfinItem) {
+        let key = item.seriesId ?? item.id
+        hiddenContinueWatchingIDs.insert(key)
+        persistBrowsingPreference(Array(hiddenContinueWatchingIDs), name: "hiddenContinueWatchingIDs")
+        continueWatching.removeAll { ($0.seriesId ?? $0.id) == key }
+        if let client, !demo {
+            let itemID = item.id
+            Task { await client.hideFromResume(item: itemID, hide: true) }
+        }
+    }
+
+    func unhideFromContinueWatching(_ item: JellyfinItem) {
+        let key = item.seriesId ?? item.id
+        guard hiddenContinueWatchingIDs.contains(key) else { return }
+        hiddenContinueWatchingIDs.remove(key)
+        persistBrowsingPreference(Array(hiddenContinueWatchingIDs), name: "hiddenContinueWatchingIDs")
+        if let client, !demo {
+            let itemID = item.id
+            Task { await client.hideFromResume(item: itemID, hide: false) }
+        }
+    }
+
+    func restoreHiddenContinueWatching() async {
+        hiddenContinueWatchingIDs.removeAll()
+        persistBrowsingPreference([], name: "hiddenContinueWatchingIDs")
+        if connected {
+            await reload()
+        }
+    }
+
+    func recordSearchHistory(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var updated = searchHistory.filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
+        updated.insert(trimmed, at: 0)
+        searchHistory = Array(updated.prefix(10))
+        persistBrowsingPreference(searchHistory, name: "searchHistory")
+    }
+
+    func removeSearchHistory(_ entry: String) {
+        searchHistory.removeAll { $0 == entry }
+        persistBrowsingPreference(searchHistory, name: "searchHistory")
+    }
+
+    func clearSearchHistory() {
+        searchHistory.removeAll()
+        persistBrowsingPreference([], name: "searchHistory")
+    }
+
 }
