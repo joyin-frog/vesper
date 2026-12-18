@@ -75,12 +75,29 @@ extension MPVEngine {
 
     func readTracks() -> [MPVMetalSurface.TrackSnapshot] {
         let count = Int(getPropertyInt64("track-list/count") ?? 0)
+        let activeSID = getPropertyString("sid")
+        let activeSecondarySID = getPropertyString("secondary-sid")
         var tracks: [MPVMetalSurface.TrackSnapshot] = []
         tracks.reserveCapacity(count)
         for index in 0..<count {
             let base = "track-list/\(index)/"
             guard let type = getPropertyString(base + "type"), type == "audio" || type == "sub",
                   let id = getPropertyString(base + "id") else { continue }
+            let isSub = type == "sub"
+            let rawSelected = getPropertyFlag(base + "selected") == true
+            let primarySelected: Bool
+            let secondarySelected: Bool
+            if isSub {
+                if let activeSID, activeSID != "no", activeSID != "auto" {
+                    primarySelected = (id == activeSID)
+                } else {
+                    primarySelected = rawSelected && (id != activeSecondarySID)
+                }
+                secondarySelected = (activeSecondarySID != nil && activeSecondarySID != "no" && id == activeSecondarySID)
+            } else {
+                primarySelected = rawSelected
+                secondarySelected = false
+            }
             tracks.append(MPVMetalSurface.TrackSnapshot(
                 id: id,
                 type: type,
@@ -91,7 +108,8 @@ extension MPVEngine {
                 isDefault: getPropertyFlag(base + "default") == true,
                 isForced: getPropertyFlag(base + "forced") == true,
                 isSDH: getPropertyFlag(base + "hearing-impaired") == true,
-                selected: getPropertyFlag(base + "selected") == true,
+                selected: primarySelected,
+                secondarySelected: secondarySelected,
                 externalFilename: getPropertyString(base + "external-filename")
             ))
         }

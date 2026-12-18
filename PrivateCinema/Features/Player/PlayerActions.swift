@@ -32,7 +32,7 @@ extension PlayerView {
             overlay.diagnostics = false
             let delta = isForward ? PlaybackLogic.defaultSeekStep : -PlaybackLogic.defaultSeekStep
             player.skip(delta)
-            overlay.triggerSeekFeedback(direction)
+            overlay.triggerSeekFeedback(direction, delta: delta, revealControls: true)
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: (isPulsing || isPreparing) ? .semibold : .medium))
@@ -340,14 +340,14 @@ extension PlayerView {
                 overlay.activePopover = nil
                 let delta: Double = shift ? -PlaybackLogic.coarseSeekStep : -PlaybackLogic.defaultSeekStep
                 player.skip(delta)
-                overlay.triggerSeekFeedback(.backward)
+                overlay.triggerSeekFeedback(.backward, delta: delta)
                 return true
             case 124: // Right Arrow (short press: +15s; long press while playing: 2x speed boost)
                 overlay.activePopover = nil
                 if shift || player.paused || player.ended || player.failure != nil {
                     let delta: Double = shift ? PlaybackLogic.coarseSeekStep : PlaybackLogic.defaultSeekStep
                     player.skip(delta)
-                    overlay.triggerSeekFeedback(.forward)
+                    overlay.triggerSeekFeedback(.forward, delta: delta)
                     return true
                 }
                 return overlay.handleRightArrowKeyDown(isRepeat: event.isARepeat, player: player)
@@ -406,12 +406,12 @@ extension PlayerView {
             case "j":
                 overlay.activePopover = nil
                 player.skip(-PlaybackLogic.defaultSeekStep)
-                overlay.triggerSeekFeedback(.backward)
+                overlay.triggerSeekFeedback(.backward, delta: -PlaybackLogic.defaultSeekStep)
                 return true
             case "l":
                 overlay.activePopover = nil
                 player.skip(PlaybackLogic.defaultSeekStep)
-                overlay.triggerSeekFeedback(.forward)
+                overlay.triggerSeekFeedback(.forward, delta: PlaybackLogic.defaultSeekStep)
                 return true
             case "s":
                 player.takeScreenshot()

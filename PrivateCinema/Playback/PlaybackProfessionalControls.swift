@@ -13,8 +13,30 @@ extension PlaybackSession {
         guard value.isFinite else { return }
         let rounded = min(max((value * 10).rounded() / 10, -60), 60)
         controls.subtitleDelay = rounded == 0 ? 0 : rounded
-        surface.dispatchCommand(["set", "sub-delay", String(controls.subtitleDelay)])
+        applySubtitleDelayToEngine(controls.subtitleDelay)
         showControlNotice(String(format: "字幕延迟 %+.1f 秒", controls.subtitleDelay))
+    }
+
+    func applyAutomaticSubtitleDelay(_ seconds: Double, notice: String? = nil) {
+        guard seconds.isFinite else { return }
+        let rounded = min(max((seconds * 100).rounded() / 100, -60), 60)
+        controls.subtitleDelay = rounded == 0 ? 0 : rounded
+        applySubtitleDelayToEngine(controls.subtitleDelay)
+        if let notice {
+            showControlNotice(notice)
+        }
+    }
+
+    func resetSubtitleDelaySilently() {
+        guard controls.subtitleDelay != 0 else { return }
+        controls.subtitleDelay = 0
+        applySubtitleDelayToEngine(0)
+    }
+
+    private func applySubtitleDelayToEngine(_ delay: Double) {
+        let formatted = String(delay)
+        surface.dispatchCommand(["set", "sub-delay", formatted])
+        surface.dispatchCommand(["set", "secondary-sub-delay", formatted])
     }
 
     func setAudioDelay(_ value: Double) {
@@ -25,7 +47,7 @@ extension PlaybackSession {
     }
 
     func applyItemControls() {
-        surface.dispatchCommand(["set", "sub-delay", String(controls.subtitleDelay)])
+        applySubtitleDelayToEngine(controls.subtitleDelay)
         surface.dispatchCommand(["set", "audio-delay", String(controls.audioDelay)])
     }
 

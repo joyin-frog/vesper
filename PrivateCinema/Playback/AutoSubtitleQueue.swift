@@ -224,6 +224,11 @@ final class AutoSubtitleQueue: ObservableObject {
         if let source, SubtitleLanguageMatcher.hasPreferredSubtitle(mediaSources: [source], preferredLanguage: preferredLanguage) {
             return
         }
+        // Decision #3: When a remote Jellyfin source already has a frame-accurate embedded PGS/bitmap
+        // Chinese track, only auto-upgrade to an online text track when the release fingerprint strongly matches.
+        let hasBitmapChineseFallback = source.map {
+            SubtitleLanguageMatcher.hasPreferredSubtitle(mediaSources: [$0], preferredLanguage: preferredLanguage, requireText: false)
+        } ?? false
 
         playingTask?.cancel()
         let currentGen = generation
@@ -241,11 +246,13 @@ final class AutoSubtitleQueue: ObservableObject {
 
             let result = await self.resolveAndDownload(
                 item: item,
+                releaseHint: SubtitleCandidateScorer.ReleaseHint.detect(from: source),
                 client: client,
                 scope: scope,
                 serverID: serverID,
                 userID: userID,
-                preferredLanguage: lang
+                preferredLanguage: lang,
+                requireStrongReleaseMatch: hasBitmapChineseFallback
             )
             guard !Task.isCancelled, self.generation == currentGen else { return }
             if case .downloaded(let cached, let provider) = result {
@@ -356,6 +363,7 @@ final class AutoSubtitleQueue: ObservableObject {
 
                 let outcome = await self.resolveAndDownload(
                     item: detailed,
+                    releaseHint: SubtitleCandidateScorer.ReleaseHint.detect(from: playback?.mediaSources?.first),
                     client: client,
                     scope: scope,
                     serverID: serverID,
@@ -407,14 +415,20 @@ final class AutoSubtitleQueue: ObservableObject {
 
     private func resolveAndDownload(
         item: JellyfinItem,
+        releaseHint: SubtitleCandidateScorer.ReleaseHint?,
         client: JellyfinClient,
         scope: SubtitleCacheScope,
         serverID: String,
         userID: String,
-        preferredLanguage: String
+        preferredLanguage: String,
+        requireStrongReleaseMatch: Bool = false
     ) async -> DownloadOutcome {
         let providers = availableProviders()
         guard !providers.isEmpty else { return .allQuotaExhausted }
+        if requireStrongReleaseMatch && (releaseHint?.hasAnyStrongSignal != true) {
+            // Remote PGS-only source without release edition/group signal: keep original PGS safely.
+            return .notFound
+        }
 
         var seriesItem: JellyfinItem? = nil
         if item.type == "Episode", let seriesID = item.seriesId {
@@ -430,13 +444,29 @@ final class AutoSubtitleQueue: ObservableObject {
                 guard let assrt = try? AssrtClient(token: token) else { continue }
                 do {
                     let query = SubtitleCandidateScorer.buildSearchQuery(for: item, series: seriesItem)
-                    let candidates = try await assrt.search(query: query)
-                    guard let best = SubtitleCandidateScorer.pickBestAssrt(from: candidates, preferredLanguage: preferredLanguage),
+                    let rawCandidates = try await assrt.search(query: query)
+                    let candidates: [AssrtSubtitle]
+                    if requireStrongReleaseMatch, let hint = releaseHint {
+                        candidates = rawCandidates.filter { hint.isStrongMatch(for: $0.displayTitle) }
+                    } else {
+                        candidates = rawCandidates
+                    }
+                    guard let best = SubtitleCandidateScorer.pickBestAssrt(
+                            from: candidates,
+                            preferredLanguage: preferredLanguage,
+                            releaseHint: releaseHint
+                          ),
                           let detail = try await assrt.detail(id: best.id) else {
                         sawNotFound = true
                         continue
                     }
                     let downloaded = try await assrt.downloadBestSubtitle(from: detail, preferredLanguage: preferredLanguage)
+                    let profile = SubtitleContentClassifier.classify(data: downloaded.data, fileExtension: downloaded.ext)
+                    guard profile.cueCount >= 16,
+                          (!requireStrongReleaseMatch || profile.isValidChineseOrBilingual) else {
+                        sawNotFound = true
+                        continue
+                    }
                     let saved = try await subtitleCache.save(
                         downloaded.data,
                         extension: downloaded.ext,
@@ -467,13 +497,29 @@ final class AutoSubtitleQueue: ObservableObject {
                         series: seriesItem,
                         languages: SubtitleLanguageMatcher.openSubtitlesLanguages(for: preferredLanguage)
                     )
-                    let results = try await osClient.search(query)
-                    guard let best = SubtitleCandidateScorer.pickBestOpenSubtitle(from: results, preferredLanguage: preferredLanguage) else {
+                    let rawResults = try await osClient.search(query)
+                    let results: [OpenSubtitle]
+                    if requireStrongReleaseMatch, let hint = releaseHint {
+                        results = rawResults.filter { hint.isStrongMatch(for: "\($0.title) \($0.filename)") }
+                    } else {
+                        results = rawResults
+                    }
+                    guard let best = SubtitleCandidateScorer.pickBestOpenSubtitle(
+                        from: results,
+                        preferredLanguage: preferredLanguage,
+                        releaseHint: releaseHint
+                    ) else {
                         sawNotFound = true
                         continue
                     }
                     let data = try await osClient.download(best)
                     let ext = URL(fileURLWithPath: best.filename).pathExtension.lowercased()
+                    let profile = SubtitleContentClassifier.classify(data: data, fileExtension: ext)
+                    guard profile.cueCount >= 16,
+                          (!requireStrongReleaseMatch || profile.isValidChineseOrBilingual) else {
+                        sawNotFound = true
+                        continue
+                    }
                     let saved = try await subtitleCache.save(
                         data,
                         extension: ext.isEmpty ? "srt" : ext,

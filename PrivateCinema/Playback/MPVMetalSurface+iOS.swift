@@ -13,7 +13,14 @@ final class MPVMetalSurface: UIView {
     private var fixedLogicalSize: CGSize = CGSize(width: 1280, height: 720)
     private var fixedBackingScale: CGFloat = 2.0
     private var videoLayout: VideoLayout?
+    private var useMarginsPreference = false
+    private(set) var effectiveMarginBehavior = SubtitleRenderConfig.EffectiveMarginBehavior(
+        useMargins: false,
+        extraMarginY: 0,
+        maxSafePosition: SubtitleRenderConfig.maxPosition
+    )
     private var onVideoReady: (@MainActor () -> Void)?
+    private var onMarginBehaviorChanged: (@MainActor (SubtitleRenderConfig.EffectiveMarginBehavior) -> Void)?
     nonisolated(unsafe) private var lifecycleObservers: [NSObjectProtocol] = []
 
     var fillsViewport: Bool = false {
@@ -56,6 +63,10 @@ final class MPVMetalSurface: UIView {
 
     func setVideoReadyHandler(_ handler: @escaping @MainActor () -> Void) {
         onVideoReady = handler
+    }
+
+    func setMarginBehaviorHandler(_ handler: @escaping @MainActor (SubtitleRenderConfig.EffectiveMarginBehavior) -> Void) {
+        onMarginBehaviorChanged = handler
     }
 
     private func bindEngineCallbacks() {
@@ -217,6 +228,7 @@ final class MPVMetalSurface: UIView {
     func syncMetalLayerGeometry(explicitSize: CGSize? = nil) {
         let size = explicitSize ?? bounds.size
         guard size.width > 1, size.height > 1 else { return }
+        syncEffectiveMarginBehavior(containerSize: size)
         let placement = Self.computeLayerPlacement(
             containerSize: size,
             layerBoundsSize: fixedLogicalSize,
@@ -233,6 +245,21 @@ final class MPVMetalSurface: UIView {
         metalLayer.position = placement.position
         metalLayer.transform = transform
         CATransaction.commit()
+    }
+
+    private func syncEffectiveMarginBehavior(containerSize: CGSize) {
+        let next = SubtitleRenderConfig.resolveEffectiveMarginBehavior(
+            useMarginsPreference: useMarginsPreference,
+            containerSize: containerSize,
+            drawableSize: metalLayer.drawableSize,
+            layout: videoLayout,
+            fillsViewport: fillsViewport
+        )
+        if effectiveMarginBehavior != next {
+            effectiveMarginBehavior = next
+            engine.updateSafeMarginBehavior(next)
+            onMarginBehaviorChanged?(next)
+        }
     }
 
     // MARK: - Main-Thread Display Capabilities (Honest EDR Reporting)
@@ -274,6 +301,8 @@ final class MPVMetalSurface: UIView {
         muted: Bool,
         subtitleParams: SubtitleRenderConfig.Parameters
     ) {
+        useMarginsPreference = subtitleParams.useMarginsInLetterbox
+        syncEffectiveMarginBehavior(containerSize: bounds.size)
         engine.configureInitialPreferences(
             hdrPassthrough: hdrPassthrough,
             dolbyVisionMode: dolbyVisionMode,
@@ -294,7 +323,15 @@ final class MPVMetalSurface: UIView {
     }
 
     func updateSubtitleRenderParameters(_ params: SubtitleRenderConfig.Parameters) {
+        if useMarginsPreference != params.useMarginsInLetterbox {
+            useMarginsPreference = params.useMarginsInLetterbox
+            syncEffectiveMarginBehavior(containerSize: bounds.size)
+        }
         engine.updateSubtitleRenderParameters(params)
+    }
+
+    func updateSubtitlePositionOnly(_ params: SubtitleRenderConfig.Parameters) {
+        engine.updateSubtitlePositionOnly(params)
     }
 
     func setVideoLayerVisible(_ visible: Bool) {
@@ -358,6 +395,24 @@ final class MPVMetalSurface: UIView {
         completion: @escaping @Sendable (Bool) -> Void
     ) {
         engine.selectExternalSubtitle(path: path, title: title, language: language, select: select, completion: completion)
+    }
+
+    func selectSecondaryExternalSubtitle(
+        path: String,
+        title: String,
+        language: String?,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
+        engine.selectSecondaryExternalSubtitle(path: path, title: title, language: language, completion: completion)
+    }
+
+    func mountMergedBilingualSubtitle(
+        path: String,
+        replacing oldPath: String?,
+        title: String,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
+        engine.mountMergedBilingualSubtitle(path: path, replacing: oldPath, title: title, completion: completion)
     }
 
     func removeExternalSubtitle(path: String) {

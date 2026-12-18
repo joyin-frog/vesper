@@ -9,6 +9,10 @@ import UniformTypeIdentifiers
         case speed, audio, subtitles, episodes
     }
 
+    enum SubtitleSlot: Equatable {
+        case primary, secondary
+    }
+
     struct TransientHUD: Equatable {
         let icon: String
         let text: String
@@ -24,6 +28,7 @@ import UniformTypeIdentifiers
     @Published var hoveringControls = false
     @Published var hoveringTopBar = false
     @Published var activePopover: PopoverKind? = nil
+    @Published var subtitleSlot: SubtitleSlot = .primary
     @Published var volumePopoverVisible = false
     @Published var seeking = false
     @Published var position = 0.0
@@ -134,6 +139,7 @@ import UniformTypeIdentifiers
         hoveringControls = false
         hoveringTopBar = false
         activePopover = nil
+        subtitleSlot = .primary
         subtitleSearchOpen = false
         volumeButtonHovered = false
         volumeSliderHovered = false
@@ -166,21 +172,48 @@ import UniformTypeIdentifiers
     }
 
     func prepareSeek(_ direction: PlaybackLogic.SeekDirection) {
-        preparingSeekDirection = direction
-        reveal()
+        if visible {
+            preparingSeekDirection = direction
+            rescheduleAutoHide()
+        }
     }
 
-    func triggerSeekFeedback(_ direction: PlaybackLogic.SeekDirection) {
+    func triggerSeekFeedback(
+        _ direction: PlaybackLogic.SeekDirection,
+        delta: Double? = nil,
+        revealControls: Bool = false
+    ) {
         preparingSeekDirection = nil
-        activeSeekFeedback = direction
-        seekPulsePhase = (seekPulsePhase == 1) ? 2 : 1
-        reveal()
-        seekFeedbackTask?.cancel()
-        seekFeedbackTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(240))
-            guard !Task.isCancelled, let self else { return }
-            self.activeSeekFeedback = nil
-            self.seekPulsePhase = 0
+        if revealControls || visible {
+            activeSeekFeedback = direction
+            seekPulsePhase = (seekPulsePhase == 1) ? 2 : 1
+            if revealControls {
+                reveal()
+            } else {
+                rescheduleAutoHide()
+            }
+            seekFeedbackTask?.cancel()
+            seekFeedbackTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(240))
+                guard !Task.isCancelled, let self else { return }
+                self.activeSeekFeedback = nil
+                self.seekPulsePhase = 0
+            }
+            return
+        }
+
+        // When the playback bar is hidden, keep keyboard skips unobtrusive: show a compact
+        // transient HUD pill (+15s / -15s) without popping up the full bottom control bar.
+        let step = delta ?? (direction == .forward ? PlaybackLogic.defaultSeekStep : -PlaybackLogic.defaultSeekStep)
+        seekAccumulator.add(step)
+        let icon = direction == .forward ? "goforward.15" : "gobackward.15"
+        hudHideTask?.cancel()
+        hud = TransientHUD(icon: icon, text: seekAccumulator.formattedLabel, progress: nil, persistent: false)
+        hudHideTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(650))
+            guard !Task.isCancelled, let self, self.hud?.persistent == false else { return }
+            self.seekAccumulator.reset()
+            self.hud = nil
         }
     }
 
@@ -241,10 +274,9 @@ import UniformTypeIdentifiers
             if hud?.persistent == true {
                 hud = nil
             }
-            reveal()
         } else {
             player.skip(PlaybackLogic.defaultSeekStep)
-            triggerSeekFeedback(.forward)
+            triggerSeekFeedback(.forward, delta: PlaybackLogic.defaultSeekStep)
         }
         return true
     }
@@ -271,6 +303,9 @@ import UniformTypeIdentifiers
     func togglePopover(_ kind: PopoverKind) {
         let next: PopoverKind? = (activePopover == kind) ? nil : kind
         activePopover = next
+        if next != .subtitles {
+            subtitleSlot = .primary
+        }
         if next != nil {
             diagnostics = false
             volumeHideTask?.cancel()

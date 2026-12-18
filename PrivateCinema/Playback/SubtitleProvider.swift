@@ -43,10 +43,20 @@ enum SubtitleLanguageMatcher {
         return "zh-cn,zh-tw"
     }
 
-    static func hasPreferredSubtitle(mediaSources: [MediaSource]?, preferredLanguage: String) -> Bool {
+    /// Returns true if any media source already contains a matching subtitle stream.
+    /// By default (`requireText == true`), bitmap-only tracks (PGS / VobSub / DVB / XSUB) do NOT satisfy
+    /// the requirement so AutoSubtitleQueue automatically fetches a clean text SRT/ASS upgrade.
+    static func hasPreferredSubtitle(
+        mediaSources: [MediaSource]?,
+        preferredLanguage: String,
+        requireText: Bool = true
+    ) -> Bool {
         let tokens = preferredTokens(for: preferredLanguage)
         for source in mediaSources ?? [] {
             for stream in source.mediaStreams ?? [] where stream.type == "Subtitle" {
+                if requireText && TrackSelector.isBitmapCodec(stream.codec) {
+                    continue
+                }
                 if matches(language: stream.language, title: stream.displayTitle ?? stream.title, tokens: tokens) {
                     return true
                 }
@@ -81,15 +91,177 @@ enum SubtitleLanguageMatcher {
     }
 }
 
-/// Deterministic ranking for automatic subtitle selection across OpenSubtitles & Assrt.
+/// Deterministic ranking for automatic & manual subtitle selection across OpenSubtitles & Assrt.
 enum SubtitleCandidateScorer {
-    static func pickBestOpenSubtitle(from results: [OpenSubtitle], preferredLanguage: String) -> OpenSubtitle? {
-        results.max { lhs, rhs in
-            scoreOpenSubtitle(lhs, preferredLanguage: preferredLanguage) < scoreOpenSubtitle(rhs, preferredLanguage: preferredLanguage)
+    /// Release fingerprint extracted from a media filename / Jellyfin MediaSource name so downloaded
+    /// text subtitles align tightly with the video's exact Blu-ray / WEB-DL cut and timing.
+    struct ReleaseHint: Equatable, Sendable {
+        enum SourceEdition: Equatable, Sendable {
+            case bluray
+            case webDL
+            case webRip
+            case hdtv
+        }
+
+        let edition: SourceEdition?
+        let releaseGroup: String?
+        let cutTokens: Set<String>
+
+        static func detect(from source: MediaSource?, fallbackName: String? = nil) -> ReleaseHint? {
+            let raw = [source?.name, fallbackName]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            guard let raw else { return nil }
+            return parse(raw)
+        }
+
+        static func parse(_ rawName: String) -> ReleaseHint {
+            let lower = rawName.lowercased()
+            let edition = detectEdition(in: lower)
+            let cutTokens = detectCutTokens(in: lower)
+            let group = extractReleaseGroup(from: lower)
+            return ReleaseHint(edition: edition, releaseGroup: group, cutTokens: cutTokens)
+        }
+
+        var hasAnyStrongSignal: Bool {
+            edition != nil || releaseGroup != nil
+        }
+
+        /// Strict release fingerprint match gate used before replacing a remote PGS-only Blu-ray track
+        /// without extracting its remote timestamps: requires matching release group OR matching source
+        /// edition (`BluRay` == `BluRay`, `WEB-DL` == `WEB-DL`, etc.) with no edition mismatch penalty.
+        func isStrongMatch(for candidateText: String) -> Bool {
+            let lower = candidateText.lowercased()
+            if let group = releaseGroup, Self.containsWord(group, in: lower) {
+                return true
+            }
+            if let targetEdition = edition,
+               let candidateEdition = Self.detectEdition(in: lower),
+               candidateEdition == targetEdition {
+                return compatibilityScore(for: lower) >= 20
+            }
+            return false
+        }
+
+        func compatibilityScore(for candidateText: String) -> Int {
+            let lower = candidateText.lowercased()
+            var score = 0
+            if let group = releaseGroup, Self.containsWord(group, in: lower) {
+                score += 35
+            }
+            if let targetEdition = edition, let candidateEdition = Self.detectEdition(in: lower) {
+                if candidateEdition == targetEdition {
+                    score += 22
+                } else if (targetEdition == .bluray && (candidateEdition == .webDL || candidateEdition == .webRip || candidateEdition == .hdtv))
+                    || ((targetEdition == .webDL || targetEdition == .webRip) && candidateEdition == .bluray) {
+                    score -= 12
+                }
+            }
+            if !cutTokens.isEmpty {
+                let candidateCuts = Self.detectCutTokens(in: lower)
+                let shared = cutTokens.intersection(candidateCuts)
+                score += shared.count * 14
+            }
+            return score
+        }
+
+        private static func detectEdition(in lower: String) -> SourceEdition? {
+            if lower.contains("remux") || lower.contains("bluray") || lower.contains("blu-ray")
+                || lower.contains("bdrip") || lower.contains("bdremux") || lower.contains("brrip")
+                || containsWord("uhd", in: lower) {
+                return .bluray
+            }
+            if lower.contains("web-dl") || lower.contains("webdl") || lower.contains("web.dl") {
+                return .webDL
+            }
+            if lower.contains("webrip") || lower.contains("web-rip") || lower.contains("web.rip") {
+                return .webRip
+            }
+            if containsWord("hdtv", in: lower) {
+                return .hdtv
+            }
+            return nil
+        }
+
+        private static func detectCutTokens(in lower: String) -> Set<String> {
+            let candidates: [(String, [String])] = [
+                ("imax", ["imax"]),
+                ("extended", ["extended", "加长"]),
+                ("director", ["director", "directors", "导演剪辑"]),
+                ("unrated", ["unrated"]),
+                ("remastered", ["remastered"]),
+                ("criterion", ["criterion", "cc"]),
+                ("nf", ["nf", "netflix"]),
+                ("amzn", ["amzn", "amazon"]),
+                ("atvp", ["atvp", "appletv"]),
+                ("dsnp", ["dsnp", "disney"]),
+                ("hmax", ["hmax"])
+            ]
+            var matched: Set<String> = []
+            for (canonical, aliases) in candidates {
+                if aliases.contains(where: { alias in
+                    alias.allSatisfy(\.isASCII) ? containsWord(alias, in: lower) : lower.contains(alias)
+                }) {
+                    matched.insert(canonical)
+                }
+            }
+            return matched
+        }
+
+        private static func extractReleaseGroup(from lower: String) -> String? {
+            let stripped = lower.replacingOccurrences(of: #"\.(mkv|mp4|mov|m2ts|ts|avi|srt|ass|ssa|vtt)$"#, with: "", options: .regularExpression)
+            guard let dashIndex = stripped.lastIndex(of: "-") else { return nil }
+            let suffix = stripped[stripped.index(after: dashIndex)...]
+            let token = suffix.split { !$0.isLetter && !$0.isNumber }.first.map(String.init) ?? ""
+            let ignored: Set<String> = [
+                "dl", "rip", "ray", "hdr", "hdr10", "dv", "dovi", "atmos", "truehd", "dts", "ddp",
+                "ac3", "aac", "flac", "hevc", "x265", "x264", "h265", "h264", "av1", "10bit",
+                "2160p", "1080p", "720p", "4k", "chs", "cht", "eng", "zh", "cn", "tw", "en"
+            ]
+            guard token.count >= 2, token.count <= 16, !ignored.contains(token), token.contains(where: \.isLetter) else {
+                return nil
+            }
+            return token
+        }
+
+        private static func containsWord(_ word: String, in text: String) -> Bool {
+            let parts = text.split { !$0.isLetter && !$0.isNumber }
+            return parts.contains { $0 == word }
         }
     }
 
-    static func scoreOpenSubtitle(_ sub: OpenSubtitle, preferredLanguage: String) -> Int {
+    static func pickBestOpenSubtitle(
+        from results: [OpenSubtitle],
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> OpenSubtitle? {
+        results.max { lhs, rhs in
+            scoreOpenSubtitle(lhs, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                < scoreOpenSubtitle(rhs, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+        }
+    }
+
+    static func rankOpenSubtitles(
+        _ results: [OpenSubtitle],
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> [OpenSubtitle] {
+        guard releaseHint != nil else { return results }
+        return results.enumerated()
+            .sorted { lhs, rhs in
+                let ls = scoreOpenSubtitle(lhs.element, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                let rs = scoreOpenSubtitle(rhs.element, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                if ls != rs { return ls > rs }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    static func scoreOpenSubtitle(
+        _ sub: OpenSubtitle,
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> Int {
         var score = 0
         let lang = sub.language.lowercased()
         let wantsChinese = preferredLanguage.lowercased().contains("zh") || preferredLanguage.lowercased().contains("chi") || preferredLanguage.isEmpty
@@ -99,7 +271,9 @@ enum SubtitleCandidateScorer {
             else if lang == "zh-tw" || lang == "zh-hant" { score += 30 }
         }
         let lowerTitle = "\(sub.title) \(sub.filename)".lowercased()
-        if lowerTitle.contains("双语") || lowerTitle.contains("chs") || lowerTitle.contains("简体") {
+        if lowerTitle.contains("双语") || lowerTitle.contains("中英") || lowerTitle.contains("chs&eng") || lowerTitle.contains("chs+eng") {
+            score += 22
+        } else if lowerTitle.contains("chs") || lowerTitle.contains("简体") {
             score += 18
         }
         if lowerTitle.hasSuffix(".ass") || lowerTitle.hasSuffix(".ssa") { score += 8 }
@@ -107,22 +281,86 @@ enum SubtitleCandidateScorer {
         if lowerTitle.contains("hi") || lowerTitle.contains("sdh") || lowerTitle.contains("forced") {
             score -= 10
         }
+        if let releaseHint {
+            score += releaseHint.compatibilityScore(for: lowerTitle)
+        }
         return score
     }
 
-    static func pickBestAssrt(from results: [AssrtSubtitle], preferredLanguage: String) -> AssrtSubtitle? {
+    static func pickBestAssrt(
+        from results: [AssrtSubtitle],
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> AssrtSubtitle? {
         results.max { lhs, rhs in
-            scoreAssrt(lhs, preferredLanguage: preferredLanguage) < scoreAssrt(rhs, preferredLanguage: preferredLanguage)
+            scoreAssrt(lhs, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                < scoreAssrt(rhs, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
         }
     }
 
-    static func scoreAssrt(_ sub: AssrtSubtitle, preferredLanguage: String) -> Int {
+    static func rankAssrt(
+        _ results: [AssrtSubtitle],
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> [AssrtSubtitle] {
+        results.enumerated()
+            .sorted { lhs, rhs in
+                let ls = scoreAssrt(lhs.element, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                let rs = scoreAssrt(rhs.element, preferredLanguage: preferredLanguage, releaseHint: releaseHint)
+                if ls != rs { return ls > rs }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    /// Picks the cleanest non-SDH, non-forced English text subtitle from OpenSubtitles for automatic
+    /// bilingual pairing, prioritizing exact release edition & group compatibility.
+    static func pickBestEnglishOpenSubtitle(
+        from results: [OpenSubtitle],
+        releaseHint: ReleaseHint? = nil
+    ) -> OpenSubtitle? {
+        let englishCandidates = results.filter { sub in
+            let lang = sub.language.lowercased()
+            return lang == "en" || lang == "eng" || lang.hasPrefix("en-") || lang.hasPrefix("en_")
+        }
+        guard !englishCandidates.isEmpty else { return nil }
+        return englishCandidates.max { lhs, rhs in
+            scoreEnglishCompanion(lhs, releaseHint: releaseHint) < scoreEnglishCompanion(rhs, releaseHint: releaseHint)
+        }
+    }
+
+    private static func scoreEnglishCompanion(_ sub: OpenSubtitle, releaseHint: ReleaseHint?) -> Int {
+        let lower = "\(sub.title) \(sub.filename)".lowercased()
+        var score = 0
+        if lower.hasSuffix(".srt") { score += 12 }
+        else if lower.hasSuffix(".vtt") { score += 8 }
+        else if lower.hasSuffix(".ass") || lower.hasSuffix(".ssa") { score += 6 }
+        if lower.contains("sdh") || lower.contains("hearing") || lower.contains(".hi.") || lower.contains("cc") {
+            score -= 18
+        }
+        if lower.contains("forced") || lower.contains("commentary") {
+            score -= 40
+        }
+        if let releaseHint {
+            score += releaseHint.compatibilityScore(for: lower)
+        }
+        return score
+    }
+
+    static func scoreAssrt(
+        _ sub: AssrtSubtitle,
+        preferredLanguage: String,
+        releaseHint: ReleaseHint? = nil
+    ) -> Int {
         var score = AssrtClient.fileScore(sub.displayTitle, preferredLanguage: preferredLanguage)
         let joinedLangs = sub.languages.joined(separator: " ").lowercased()
         if joinedLangs.contains("简") || joinedLangs.contains("chs") { score += 35 }
-        if joinedLangs.contains("双语") || joinedLangs.contains("英") { score += 15 }
+        if joinedLangs.contains("双语") || joinedLangs.contains("英") { score += 20 }
         if joinedLangs.contains("繁") || joinedLangs.contains("cht") { score += 12 }
         score += min(max(sub.voteScore, 0), 30)
+        if let releaseHint {
+            score += releaseHint.compatibilityScore(for: sub.displayTitle)
+        }
         return score
     }
 

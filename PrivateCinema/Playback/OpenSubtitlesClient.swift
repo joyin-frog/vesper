@@ -5,6 +5,7 @@ struct OpenSubtitle: Identifiable, Equatable, Sendable {
     let title: String
     let language: String
     let filename: String
+    var provider: SubtitleProviderKind = .openSubtitles
 }
 
 enum OpenSubtitlesError: LocalizedError, Equatable {

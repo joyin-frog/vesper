@@ -3,6 +3,7 @@ import SwiftUI
 extension PlaybackSession {
 
     func applyTracks(_ tracks: [MPVMetalSurface.TrackSnapshot], current: Request) {
+        rawMPVTracks = tracks
         var audio: [Track] = []
         var audioCandidates: [TrackSelector.AudioCandidate] = []
         var rawSubs: [PlaybackLogic.RawSubtitleTrack] = []
@@ -26,11 +27,16 @@ extension PlaybackSession {
                     isDefault: track.isDefault
                 ))
             } else {
+                if BilingualSubtitleMerger.isMergedTrackFilename(track.externalFilename) {
+                    continue
+                }
                 rawSubs.append(PlaybackLogic.RawSubtitleTrack(
                     id: track.id,
                     title: track.title,
                     language: track.language,
                     selected: track.selected,
+                    secondarySelected: track.secondarySelected,
+                    codec: track.codec,
                     externalFilename: track.externalFilename
                 ))
                 subtitleCandidates.append(TrackSelector.SubtitleCandidate(
@@ -62,7 +68,7 @@ extension PlaybackSession {
                 let subtitleURL = client.subtitleURL(item: item.id, source: source.id, index: stream.index, codec: stream.codec).absoluteString
                 let display = stream.displayTitle ?? stream.title ?? stream.displayLanguage ?? "外挂字幕"
                 externalSources.append(PlaybackLogic.ExternalSubtitleSource(
-                    index: stream.index, title: display, url: subtitleURL
+                    index: stream.index, title: display, url: subtitleURL, codec: stream.codec
                 ))
                 if loadedExternalSubtitles[stream.index].map(loadedPaths.contains) != true {
                     subtitleCandidates.append(TrackSelector.SubtitleCandidate(
@@ -78,19 +84,63 @@ extension PlaybackSession {
                 }
             }
         }
+        let hasBilingualOverride = activeMergedBilingualPath != nil || secondarySubtitleID != nil
+        let effectivePrimaryID: String?
+        if hasBilingualOverride {
+            effectivePrimaryID = resolveCanonicalTrackID(primarySubtitleID, in: rawSubs) ?? primarySubtitleID
+        } else {
+            effectivePrimaryID = nil
+            primarySubtitleID = selectedSubID
+        }
+        let effectiveSecondaryID = hasBilingualOverride
+            ? (resolveCanonicalTrackID(secondarySubtitleID, in: rawSubs) ?? secondarySubtitleID)
+            : nil
+        let wasPendingExternalPrimary = primarySubtitleID?.hasPrefix("external:") == true
+        if let resolvedPrimary = effectivePrimaryID {
+            primarySubtitleID = resolvedPrimary
+        }
+        if let resolvedSecondary = effectiveSecondaryID {
+            secondarySubtitleID = resolvedSecondary
+        }
+        if wasPendingExternalPrimary,
+           let resolvedPrimary = effectivePrimaryID,
+           !resolvedPrimary.hasPrefix("external:") {
+            if secondarySubtitleID != nil {
+                syncBilingualPipeline()
+            } else if !manualSubtitleSelection && autoBilingualSubtitles {
+                runSmartSubtitleEngineIfNeeded(primaryID: resolvedPrimary)
+            }
+        }
+
         let subs = PlaybackLogic.mergeSubtitles(
             mpvTracks: rawSubs,
             externalSources: externalSources,
-            loadedExternalURLs: loadedExternalSubtitles
+            loadedExternalURLs: loadedExternalSubtitles,
+            overriddenPrimaryID: effectivePrimaryID,
+            overriddenSecondaryID: effectiveSecondaryID
         )
-        if let activeSub = subs.first(where: \.selected), activeSubtitleDesc == "已关闭" {
-            activeSubtitleDesc = activeSub.title
+        if let activePrimary = subs.first(where: \.selected) {
+            if let activeSecondary = subs.first(where: \.secondarySelected) {
+                let modeLabel = activeMergedBilingualPath != nil ? "底部双行" : bilingualSubtitleLayout.title
+                activeSubtitleDesc = "\(activePrimary.title) + \(activeSecondary.title)（\(modeLabel)）"
+            } else if activeSubtitleDesc == "已关闭" {
+                activeSubtitleDesc = activePrimary.title
+            }
         }
         if audioTracks != audio { audioTracks = audio }
         if subtitles != subs { subtitles = subs }
+        let capabilityCodec: String?
+        if activeMergedBilingualPath != nil {
+            capabilityCodec = "ass"
+        } else if let primary = subs.first(where: \.selected),
+                  let candidate = subtitleCandidates.first(where: { $0.id == primary.id }) {
+            capabilityCodec = candidate.codec
+        } else {
+            capabilityCodec = selectedSubCodec
+        }
         let nextSubCapability = Self.subtitleCapability(
             hasSelectedSubtitle: subs.contains(where: \.selected),
-            codec: selectedSubCodec
+            codec: capabilityCodec
         )
         if subtitleSizeCapability != nextSubCapability {
             subtitleSizeCapability = nextSubCapability
@@ -107,7 +157,7 @@ extension PlaybackSession {
         if !appliedAutoTrackSelection && (!audioCandidates.isEmpty || !subtitleCandidates.isEmpty) {
             appliedAutoTrackSelection = true
             applyDefaultTracksIfNeeded(
-                seriesID: current.item?.seriesId,
+                request: current,
                 audioCandidates: audioCandidates,
                 selectedAudioID: selectedAudioID,
                 subtitleCandidates: subtitleCandidates,
@@ -117,32 +167,79 @@ extension PlaybackSession {
     }
 
     func applyDefaultTracksIfNeeded(
-        seriesID: String?,
+        request: Request,
         audioCandidates: [TrackSelector.AudioCandidate],
         selectedAudioID: String?,
         subtitleCandidates: [TrackSelector.SubtitleCandidate],
         selectedSubID: String?
     ) {
-        let preference = seriesID.flatMap { seriesTrackPreferences()[$0] }
+        let scope = trackPreferenceScope(for: request)
+        let preference = savedTrackPreference(for: request)
+        let matchExactID = scope?.isSameMediaFile == true
+        var activeAudioID = selectedAudioID
         if let preferredAudio = TrackSelector.selectPreferredAudio(from: audioCandidates, preference: preference),
            preferredAudio.id != selectedAudioID {
+            activeAudioID = preferredAudio.id
             selectAudioTrack(preferredAudio.id, rememberForSeries: false)
             DiagnosticLog.log(.info, .playback, "Selected audio track id=\(preferredAudio.id) lang=\(preferredAudio.language ?? "unknown") remembered=\(preference?.audioLanguage != nil)")
         }
         guard !manualSubtitleSelection else { return }
-        switch TrackSelector.selectPreferredSubtitle(from: subtitleCandidates, preference: preference) {
+        var resolvedPrimaryCandidate: TrackSelector.SubtitleCandidate?
+        switch TrackSelector.selectPreferredSubtitle(
+            from: subtitleCandidates,
+            preference: preference,
+            matchExactTrackID: matchExactID
+        ) {
         case .disable:
             if selectedSubID != nil {
                 selectSubtitleTrack("no", rememberForSeries: false)
-                DiagnosticLog.log(.info, .playback, "Disabled subtitle from series memory")
+                DiagnosticLog.log(.info, .playback, "Disabled subtitle from remembered preference")
             }
+            return
         case .track(let preferredSub):
+            resolvedPrimaryCandidate = preferredSub
             if preferredSub.id != selectedSubID {
                 selectSubtitleTrack(preferredSub.id, rememberForSeries: false)
                 DiagnosticLog.log(.info, .playback, "Selected subtitle track id=\(preferredSub.id) title=\(preferredSub.title ?? preferredSub.language ?? "unknown") remembered=\(preference != nil)")
+            } else {
+                primarySubtitleID = preferredSub.id
             }
         case .keepCurrent:
-            break
+            resolvedPrimaryCandidate = subtitleCandidates.first { $0.id == selectedSubID }
+            primarySubtitleID = selectedSubID
+        }
+
+        if let primary = resolvedPrimaryCandidate {
+            let userLockedSingleTrack = preference?.secondarySubtitleDisabled == true
+            let hasExplicitRememberedSecondary = preference?.secondarySubtitleTrackID != nil
+                || preference?.secondarySubtitleTitle != nil
+                || preference?.secondarySubtitleLanguage != nil
+            let spokenAudioLang = activeSpokenAudioLanguage(selectedAudioID: activeAudioID)
+            if TrackSelector.isBitmapCodec(primary.codec) {
+                smartSubtitleStatus = userLockedSingleTrack && autoBilingualSubtitles ? .manualOverride : .pgsFallback
+            } else if userLockedSingleTrack {
+                smartSubtitleStatus = autoBilingualSubtitles ? .manualOverride : .idle
+            } else if hasExplicitRememberedSecondary {
+                // Single owner: restore remembered secondary track directly without racing a second smart pass.
+                switch TrackSelector.selectPreferredSecondarySubtitle(
+                    from: subtitleCandidates,
+                    primary: primary,
+                    autoBilingual: false,
+                    preference: preference,
+                    matchExactTrackID: matchExactID,
+                    audioLanguage: spokenAudioLang
+                ) {
+                case .track(let rememberedSecondary):
+                    selectSecondarySubtitleTrack(rememberedSecondary.id, rememberForSeries: false)
+                    DiagnosticLog.log(.info, .playback, "Restored remembered secondary subtitle id=\(rememberedSecondary.id)")
+                case .disable, .keepCurrent:
+                    runSmartSubtitleEngineIfNeeded(primaryID: primary.id)
+                }
+            } else {
+                // Single owner: let PlaybackSmartSubtitle perform content classification, Forced gap-fill,
+                // and audio-language-aware bilingual pairing/fetching in one unified pass (zero duplicate loads).
+                runSmartSubtitleEngineIfNeeded(primaryID: primary.id)
+            }
         }
     }
 

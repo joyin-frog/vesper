@@ -125,6 +125,10 @@ extension PlaybackSession {
         selectSubtitleTrack(id, rememberForSeries: true)
     }
 
+    func secondarySubtitle(_ id: String) {
+        selectSecondarySubtitleTrack(id, rememberForSeries: true)
+    }
+
     func jumpToChapter(_ chapter: PlaybackLogic.Chapter) {
         seek(chapter.startTime, intent: .precise)
     }
@@ -146,87 +150,222 @@ extension PlaybackSession {
 
     func selectAudioTrack(_ id: String, rememberForSeries: Bool) {
         surface.dispatchCommand(["set", "aid", id])
-        if rememberForSeries, let seriesID = current?.item?.seriesId,
+        if rememberForSeries, let scope = trackPreferenceScope(for: current),
            let matched = lastAudioCandidates.first(where: { $0.id == id }) {
-            updateSeriesTrackPreference(for: seriesID) { pref in
+            updateTrackPreference(for: scope) { pref in
                 pref.audioLanguage = matched.language
                 pref.audioTitle = matched.title
             }
         }
+        // When switching audio language (e.g. Mandarin dub <-> English original) in smart bilingual mode,
+        // re-evaluate whether a secondary language subtitle should stay active.
+        if rememberForSeries, autoBilingualSubtitles, smartSubtitleStatus != .manualOverride,
+           let primaryID = primarySubtitleID {
+            runSmartSubtitleEngineIfNeeded(primaryID: primaryID)
+        }
     }
 
     func selectSubtitleTrack(_ id: String, rememberForSeries: Bool) {
-        if rememberForSeries { manualSubtitleSelection = true; cachedSubtitleTask?.cancel() }
+        if rememberForSeries {
+            manualSubtitleSelection = true
+            cachedSubtitleTask?.cancel()
+            smartSubtitleTask?.cancel()
+            smartSubtitleTask = nil
+            resetSubtitleDelaySilently()
+        }
         cancelSubtitleSelection()
-        if id.hasPrefix("server-"), let request = current, let client = request.client, let item = request.item,
+        if id == "no" {
+            teardownBilingualState(clearSecondaryID: true)
+            primarySubtitleID = nil
+            smartSubtitleStatus = (rememberForSeries && autoBilingualSubtitles) ? .manualOverride : .idle
+            surface.dispatchCommand(["set", "secondary-sid", "no"])
+            surface.dispatchCommand(["set", "sid", "no"])
+            if rememberForSeries {
+                rememberSubtitle(nil, disabled: true)
+                rememberSecondarySubtitle(nil, disabled: true)
+            }
+            refreshSubtitleTracksPresentation()
+            return
+        }
+        // In manual single-track selection (escape hatch), always leave any active bilingual merge cleanly
+        // so the user gets the exact pure single track they tapped (e.g. original Blu-ray PGS).
+        if rememberForSeries {
+            teardownBilingualState(clearSecondaryID: true)
+            surface.dispatchCommand(["set", "secondary-sid", "no"])
+            rememberSecondarySubtitle(nil, disabled: true)
+            smartSubtitleStatus = autoBilingualSubtitles ? .manualOverride : (isTrackBitmapPublic(id) ? .pgsFallback : .idle)
+        } else if secondarySubtitleID == id {
+            teardownBilingualState(clearSecondaryID: true)
+            surface.dispatchCommand(["set", "secondary-sid", "no"])
+        } else if activeMergedBilingualPath != nil {
+            removeMergedBilingualTrackFromMPV()
+        }
+        primarySubtitleID = id
+        if id.hasPrefix("server-"), let request = current, let item = request.item,
            let source = request.source, let index = Int(id.dropFirst(7)),
            let track = source.mediaStreams?.first(where: { $0.type == "Subtitle" && $0.index == index }) {
             let selection = subtitleSelectionID
             let candidate = lastSubtitleCandidates.first { $0.id == id }
             let display = candidate?.title ?? "字幕轨道 \(index)"
-            let route = request.route
             subtitleNotice = "正在加载\(display)…"
             subtitleLoadTask = Task { [weak self] in
+                guard let self else { return }
                 do {
-                    let cachedPath = self?.loadedExternalSubtitles[index]
-                    let file: URL
-                    if let cachedPath {
-                        file = URL(fileURLWithPath: cachedPath)
-                    } else {
-                        file = try await client.downloadSubtitle(item: item.id, source: source.id, track: track, route: route)
-                    }
-                    guard let self, self.subtitleSelectionID == selection, !Task.isCancelled else {
-                        if cachedPath == nil { try? FileManager.default.removeItem(at: file) }
+                    let (file, persisted) = try await self.fetchOrDownloadJellyfinSubtitle(request: request, stream: track)
+                    guard self.subtitleSelectionID == selection, !Task.isCancelled else {
+                        if !persisted && !self.extractedSubtitleCache.owns(path: file.path) {
+                            try? FileManager.default.removeItem(at: file)
+                        }
                         return
                     }
                     self.loadedExternalSubtitles[index] = file.path
                     self.surface.selectExternalSubtitle(path: file.path, title: display, language: track.language) { [weak self] success in
                         Task { @MainActor in
                             guard let self, self.subtitleSelectionID == selection else { return }
+                            self.subtitleLoadTask = nil
                             if success {
                                 self.subtitleNotice = nil
                                 if rememberForSeries { self.rememberSubtitle(candidate, disabled: false) }
+                                if self.secondarySubtitleID != nil {
+                                    self.syncBilingualPipeline()
+                                }
                             } else {
                                 self.loadedExternalSubtitles.removeValue(forKey: index)
-                                try? FileManager.default.removeItem(at: file)
+                                if self.extractedSubtitleCache.owns(path: file.path) {
+                                    await self.extractedSubtitleCache.remove(url: file)
+                                } else {
+                                    try? FileManager.default.removeItem(at: file)
+                                }
                                 self.subtitleNotice = "播放器无法读取这条字幕。可以重试或选择其他轨道。"
                             }
                         }
                     }
                 } catch {
-                    guard let self, self.subtitleSelectionID == selection, !Task.isCancelled else { return }
+                    guard self.subtitleSelectionID == selection, !Task.isCancelled else { return }
                     let status = (error as? URLError)?.code == .timedOut ? "（等待服务器提取超时）" : ""
                     self.subtitleNotice = "字幕加载失败\(status)。可以重试或选择其他轨道。"
-                    DiagnosticLog.log(.warning, .playback, "Subtitle load failed index=\(index) \(error.localizedDescription)")
+                    DiagnosticLog.log(.warning, .playback, "Subtitle load failed item=\(item.id) index=\(index) \(error.localizedDescription)")
                 }
             }
             return
         }
         surface.dispatchCommand(["set", "sid", id])
         if rememberForSeries {
-            rememberSubtitle(lastSubtitleCandidates.first { $0.id == id }, disabled: id == "no")
+            rememberSubtitle(subtitleCandidateForMemory(id: id), disabled: false)
+        }
+        if secondarySubtitleID != nil {
+            syncBilingualPipeline()
         }
     }
 
+    struct TrackPreferenceScope: Equatable {
+        let storageKey: String
+        let legacyKey: String?
+        let isSameMediaFile: Bool
+    }
+
+    func trackPreferenceScope(for request: Request?) -> TrackPreferenceScope? {
+        guard let request else { return nil }
+        if let item = request.item {
+            let serverPart = request.serverID ?? "default"
+            let userPart = request.client?.userID ?? "default"
+            if let seriesID = item.seriesId, !seriesID.isEmpty {
+                return TrackPreferenceScope(
+                    storageKey: "series:\(serverPart):\(userPart):\(seriesID)",
+                    legacyKey: seriesID,
+                    isSameMediaFile: false
+                )
+            }
+            return TrackPreferenceScope(
+                storageKey: "item:\(serverPart):\(userPart):\(item.id)",
+                legacyKey: nil,
+                isSameMediaFile: true
+            )
+        }
+        if request.url.isFileURL {
+            return TrackPreferenceScope(
+                storageKey: "local:\(request.url.standardizedFileURL.path)",
+                legacyKey: nil,
+                isSameMediaFile: true
+            )
+        }
+        return nil
+    }
+
+    func savedTrackPreference(for request: Request?) -> TrackSelector.SeriesTrackPreference? {
+        guard let scope = trackPreferenceScope(for: request) else { return nil }
+        let map = seriesTrackPreferences()
+        if let exact = map[scope.storageKey] {
+            return exact
+        }
+        if let legacyKey = scope.legacyKey, let legacy = map[legacyKey] {
+            return legacy
+        }
+        return nil
+    }
+
+    func subtitleCandidateForMemory(id: String) -> TrackSelector.SubtitleCandidate? {
+        if let matched = lastSubtitleCandidates.first(where: { $0.id == id }) {
+            return matched
+        }
+        if let listed = subtitles.first(where: { $0.id == id }) {
+            return TrackSelector.SubtitleCandidate(
+                id: listed.id,
+                title: listed.title,
+                language: nil,
+                codec: listed.isBitmap ? "hdmv_pgs_subtitle" : nil,
+                isDefault: false,
+                isForced: false,
+                isSDH: false,
+                isExternal: id.hasPrefix("server-")
+            )
+        }
+        return nil
+    }
+
     func rememberSubtitle(_ candidate: TrackSelector.SubtitleCandidate?, disabled: Bool) {
-        guard let seriesID = current?.item?.seriesId, disabled || candidate != nil else { return }
-        updateSeriesTrackPreference(for: seriesID) { pref in
+        guard let scope = trackPreferenceScope(for: current), disabled || candidate != nil else { return }
+        updateTrackPreference(for: scope) { pref in
             pref.subtitleDisabled = disabled
-            pref.subtitleLanguage = candidate?.language
-            pref.subtitleTitle = candidate?.title
+            pref.subtitleLanguage = disabled ? nil : candidate?.language
+            pref.subtitleTitle = disabled ? nil : candidate?.title
+            pref.subtitleTrackID = disabled ? nil : candidate?.id
+            pref.subtitleCodec = disabled ? nil : candidate?.codec
+        }
+    }
+
+    func rememberSecondarySubtitle(_ candidate: TrackSelector.SubtitleCandidate?, disabled: Bool) {
+        guard let scope = trackPreferenceScope(for: current), disabled || candidate != nil else { return }
+        updateTrackPreference(for: scope) { pref in
+            pref.secondarySubtitleDisabled = disabled
+            pref.secondarySubtitleLanguage = disabled ? nil : candidate?.language
+            pref.secondarySubtitleTitle = disabled ? nil : candidate?.title
+            pref.secondarySubtitleTrackID = disabled ? nil : candidate?.id
+            pref.secondarySubtitleCodec = disabled ? nil : candidate?.codec
         }
     }
 
     func cancelSubtitleSelection() {
         subtitleLoadTask?.cancel()
         subtitleLoadTask = nil
+        subtitleAutoAlignTask?.cancel()
+        subtitleAutoAlignTask = nil
         subtitleSelectionID = UUID()
         subtitleNotice = nil
     }
 
     func resetSubtitleDownloads() {
         cancelSubtitleSelection()
-        for path in loadedExternalSubtitles.values {
+        smartSubtitleTask?.cancel()
+        smartSubtitleTask = nil
+        smartSubtitleGeneration = UUID()
+        smartSubtitleStatus = .idle
+        teardownBilingualState(clearSecondaryID: true)
+        primarySubtitleID = nil
+        bilingualCueCache.removeAll()
+        referenceSubtitleSpansCache.removeAll()
+        rawMPVTracks = []
+        for path in loadedExternalSubtitles.values where !extractedSubtitleCache.owns(path: path) {
             try? FileManager.default.removeItem(atPath: path)
         }
         loadedExternalSubtitles.removeAll()
@@ -248,28 +387,42 @@ extension PlaybackSession {
         return (try? JSONDecoder().decode([String: TrackSelector.SeriesTrackPreference].self, from: data)) ?? [:]
     }
 
-    func updateSeriesTrackPreference(
-        for seriesID: String,
+    func updateTrackPreference(
+        for scope: TrackPreferenceScope,
         mutate: (inout TrackSelector.SeriesTrackPreference) -> Void
     ) {
         var map = seriesTrackPreferences()
-        var pref = map[seriesID] ?? TrackSelector.SeriesTrackPreference()
+        var pref = map[scope.storageKey]
+            ?? scope.legacyKey.flatMap { map[$0] }
+            ?? TrackSelector.SeriesTrackPreference()
         mutate(&pref)
         pref.updatedAt = Date()
-        map[seriesID] = pref
-        if map.count > 200 {
-            let keep = map.sorted { $0.value.updatedAt > $1.value.updatedAt }.prefix(200)
+        map[scope.storageKey] = pref
+        if map.count > 500 {
+            let keep = map.sorted { $0.value.updatedAt > $1.value.updatedAt }.prefix(500)
             map = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         if let encoded = try? JSONEncoder().encode(map) {
             defaults.set(encoded, forKey: "seriesTrackPrefs")
         }
     }
+
+    func updateSeriesTrackPreference(
+        for seriesID: String,
+        mutate: (inout TrackSelector.SeriesTrackPreference) -> Void
+    ) {
+        updateTrackPreference(
+            for: TrackPreferenceScope(storageKey: seriesID, legacyKey: nil, isSameMediaFile: false),
+            mutate: mutate
+        )
+    }
     func addSubtitle(_ url: URL) {
         cancelSubtitleSelection()
+        resetSubtitleDelaySilently()
         manualSubtitleSelection = true
         cachedSubtitleTask?.cancel()
         let selection = subtitleSelectionID
+        let displayTitle = url.deletingPathExtension().lastPathComponent
         subtitleNotice = "正在读取字幕…"
         subtitleLoadTask = Task { [weak self] in
             do {
@@ -279,10 +432,31 @@ extension PlaybackSession {
                     return
                 }
                 if file != url { self.localSubtitleFiles.insert(file) }
-                self.surface.selectExternalSubtitle(path: file.path, title: url.deletingPathExtension().lastPathComponent, language: nil) { [weak self] success in
+                self.surface.selectExternalSubtitle(path: file.path, title: displayTitle, language: nil) { [weak self] success in
                     Task { @MainActor in
                         guard let self, self.subtitleSelectionID == selection else { return }
+                        self.subtitleLoadTask = nil
                         self.subtitleNotice = success ? nil : "无法读取这个字幕文件。"
+                        if success {
+                            self.rememberSubtitle(
+                                TrackSelector.SubtitleCandidate(
+                                    id: "",
+                                    title: displayTitle,
+                                    language: nil,
+                                    codec: url.pathExtension.lowercased(),
+                                    isDefault: false,
+                                    isForced: false,
+                                    isSDH: false,
+                                    isExternal: true
+                                ),
+                                disabled: false
+                            )
+                            self.scheduleAutoAlignForExternalSubtitle(
+                                fileURL: file,
+                                title: displayTitle,
+                                language: nil
+                            )
+                        }
                     }
                 }
             } catch {
@@ -293,14 +467,13 @@ extension PlaybackSession {
     }
 
     func setSubtitleOSDShift(_ raised: Bool) {
-        let shouldRaise = raised && subtitleSizeCapability != .none
-        guard shouldRaise != subtitleOSDRaised else { return }
-        subtitleOSDRaised = shouldRaise
-        applySubtitlePosition()
+        // Cinema players (Infuse / IINA) keep subtitle vertical position anchored rather than
+        // jumping on discrete libmpv `sub-pos` steps whenever the hover OSD fades in or out.
+        subtitleOSDRaised = false
     }
 
     func applySubtitlePosition() {
-        surface.updateSubtitleRenderParameters(subtitleRenderParameters)
+        surface.updateSubtitlePositionOnly(subtitleRenderParameters)
     }
 
     func playPrevious(store: VesperStore) {

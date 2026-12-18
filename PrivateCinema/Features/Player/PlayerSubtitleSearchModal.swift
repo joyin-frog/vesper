@@ -272,6 +272,12 @@ struct PlayerSubtitleSearchModal: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         HStack(spacing: 6) {
+                            Text(subtitle.provider == .assrt ? "伪射手" : "OS")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.86))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(subtitle.provider == .assrt ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusXS))
                             Text(subtitle.language.uppercased())
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(Color.white.opacity(0.75))

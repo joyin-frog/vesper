@@ -21,6 +21,11 @@ struct VesperConfiguration: Codable, Equatable {
     let preserveSubtitleStyle: Bool
     let subtitleStylePreset: SubtitleStylePreset
     let subtitleHDRComfort: Bool
+    let subtitleUseMargins: Bool
+    let bitmapSubtitleSoften: Bool
+    let bitmapSubtitleGrayscale: Bool
+    let bilingualSubtitleLayout: BilingualSubtitleLayout
+    let autoBilingualSubtitles: Bool
     let appearanceMode: AppearanceMode
     let useVibrancy: Bool
     let backgroundCacheEnabled: Bool
@@ -46,6 +51,11 @@ struct VesperConfiguration: Codable, Equatable {
         preserveSubtitleStyle: Bool = true,
         subtitleStylePreset: SubtitleStylePreset = .cinema,
         subtitleHDRComfort: Bool = true,
+        subtitleUseMargins: Bool = false,
+        bitmapSubtitleSoften: Bool = true,
+        bitmapSubtitleGrayscale: Bool = false,
+        bilingualSubtitleLayout: BilingualSubtitleLayout = .bottomStacked,
+        autoBilingualSubtitles: Bool = false,
         appearanceMode: AppearanceMode = .dark,
         useVibrancy: Bool = true,
         backgroundCacheEnabled: Bool = true,
@@ -65,11 +75,16 @@ struct VesperConfiguration: Codable, Equatable {
         self.hdrPassthrough = hdrPassthrough
         self.dolbyVisionMode = dolbyVisionMode
         self.subtitleScale = min(max(subtitleScale, 0.6), 1.8)
-        self.subtitlePosition = subtitlePosition.isFinite ? min(max(subtitlePosition, 50), 100) : 100
+        self.subtitlePosition = SubtitleRenderConfig.clampPosition(subtitlePosition)
         self.subtitleFont = Self.supportedSubtitleFonts.contains(subtitleFont) ? subtitleFont : "PingFang SC"
         self.preserveSubtitleStyle = preserveSubtitleStyle
         self.subtitleStylePreset = subtitleStylePreset
         self.subtitleHDRComfort = subtitleHDRComfort
+        self.subtitleUseMargins = subtitleUseMargins
+        self.bitmapSubtitleSoften = bitmapSubtitleSoften
+        self.bitmapSubtitleGrayscale = bitmapSubtitleGrayscale
+        self.bilingualSubtitleLayout = bilingualSubtitleLayout
+        self.autoBilingualSubtitles = autoBilingualSubtitles
         self.appearanceMode = appearanceMode
         self.useVibrancy = useVibrancy
         self.backgroundCacheEnabled = backgroundCacheEnabled
@@ -94,13 +109,18 @@ struct VesperConfiguration: Codable, Equatable {
         dolbyVisionMode = try container.decodeIfPresent(ColorPipeline.DolbyVisionMode.self, forKey: .dolbyVisionMode) ?? .auto
         let decodedScale = try container.decodeIfPresent(Double.self, forKey: .subtitleScale) ?? 1.0
         subtitleScale = decodedScale.isFinite ? min(max(decodedScale, 0.6), 1.8) : 1.0
-        let decodedPosition = try container.decodeIfPresent(Double.self, forKey: .subtitlePosition) ?? 100
-        subtitlePosition = decodedPosition.isFinite ? min(max(decodedPosition, 50), 100) : 100
+        let decodedPosition = try container.decodeIfPresent(Double.self, forKey: .subtitlePosition) ?? SubtitleRenderConfig.defaultPosition
+        subtitlePosition = SubtitleRenderConfig.clampPosition(decodedPosition)
         let decodedFont = try container.decodeIfPresent(String.self, forKey: .subtitleFont) ?? "PingFang SC"
         subtitleFont = Self.supportedSubtitleFonts.contains(decodedFont) ? decodedFont : "PingFang SC"
         preserveSubtitleStyle = try container.decodeIfPresent(Bool.self, forKey: .preserveSubtitleStyle) ?? true
         subtitleStylePreset = try container.decodeIfPresent(SubtitleStylePreset.self, forKey: .subtitleStylePreset) ?? .cinema
         subtitleHDRComfort = try container.decodeIfPresent(Bool.self, forKey: .subtitleHDRComfort) ?? true
+        subtitleUseMargins = try container.decodeIfPresent(Bool.self, forKey: .subtitleUseMargins) ?? false
+        bitmapSubtitleSoften = try container.decodeIfPresent(Bool.self, forKey: .bitmapSubtitleSoften) ?? true
+        bitmapSubtitleGrayscale = try container.decodeIfPresent(Bool.self, forKey: .bitmapSubtitleGrayscale) ?? false
+        bilingualSubtitleLayout = try container.decodeIfPresent(BilingualSubtitleLayout.self, forKey: .bilingualSubtitleLayout) ?? .bottomStacked
+        autoBilingualSubtitles = try container.decodeIfPresent(Bool.self, forKey: .autoBilingualSubtitles) ?? false
         appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .dark
         useVibrancy = try container.decodeIfPresent(Bool.self, forKey: .useVibrancy) ?? true
         backgroundCacheEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundCacheEnabled) ?? true
