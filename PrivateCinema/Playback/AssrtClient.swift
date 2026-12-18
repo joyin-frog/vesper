@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 
 enum AssrtError: LocalizedError, Equatable, Sendable {
@@ -303,6 +304,7 @@ enum SubtitleArchiveExtractor {
     }
 
     static func extractBestSubtitle(fromZIP data: Data, preferredLanguage: String) throws -> (data: Data, ext: String, filename: String) {
+        #if os(macOS)
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("vesper-subzip-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -332,8 +334,14 @@ enum SubtitleArchiveExtractor {
         }
         let ext = URL(fileURLWithPath: bestEntry).pathExtension.lowercased()
         return (extracted, ext.isEmpty ? "srt" : ext, URL(fileURLWithPath: bestEntry).lastPathComponent)
+        #elseif os(iOS)
+        return try extractBestSubtitleInMemory(fromZIP: data, preferredLanguage: preferredLanguage)
+        #else
+        throw AssrtError.unsupportedArchive
+        #endif
     }
 
+    #if os(macOS)
     private static func runTar(arguments: [String], maxBytes: Int = 8 * 1024 * 1024) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
@@ -362,5 +370,152 @@ enum SubtitleArchiveExtractor {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw AssrtError.unsupportedArchive }
         return collected
+    }
+    #endif
+
+    private struct ZIPEntry {
+        let name: String
+        let method: UInt16
+        let compressedSize: Int
+        let uncompressedSize: Int
+        let localHeaderOffset: Int
+    }
+
+    static func extractBestSubtitleInMemory(
+        fromZIP data: Data,
+        preferredLanguage: String
+    ) throws -> (data: Data, ext: String, filename: String) {
+        let normalized = data.startIndex == 0 ? data : Data(data)
+        let entries = parseCentralDirectory(in: normalized).filter { entry in
+            !entry.name.hasPrefix("/")
+                && !entry.name.contains("..")
+                && !entry.name.contains("__MACOSX/")
+                && (entry.method == 0 || entry.method == 8)
+                && entry.uncompressedSize > 0
+                && entry.uncompressedSize <= SubtitleTranscoder.maximumBytes
+                && SubtitleTranscoder.textExtensions.contains(URL(fileURLWithPath: entry.name).pathExtension.lowercased())
+        }
+
+        guard let best = entries.max(by: {
+            AssrtClient.fileScore($0.name, preferredLanguage: preferredLanguage)
+                < AssrtClient.fileScore($1.name, preferredLanguage: preferredLanguage)
+        }) else {
+            throw AssrtError.unsupportedArchive
+        }
+
+        let extracted = try decompress(entry: best, in: normalized)
+        guard !extracted.isEmpty, extracted.count <= SubtitleTranscoder.maximumBytes else {
+            throw AssrtError.invalidResponse
+        }
+        let ext = URL(fileURLWithPath: best.name).pathExtension.lowercased()
+        return (extracted, ext.isEmpty ? "srt" : ext, URL(fileURLWithPath: best.name).lastPathComponent)
+    }
+
+    private static func parseCentralDirectory(in data: Data) -> [ZIPEntry] {
+        guard data.count >= 22 else { return [] }
+        let searchStart = max(0, data.count - 65_557)
+        var eocdOffset: Int?
+        for offset in stride(from: data.count - 22, through: searchStart, by: -1) {
+            if readUInt32LE(data, at: offset) == 0x0605_4b50 {
+                eocdOffset = offset
+                break
+            }
+        }
+        guard let eocd = eocdOffset,
+              let entryCount = readUInt16LE(data, at: eocd + 10).map(Int.init),
+              let cdOffset = readUInt32LE(data, at: eocd + 16).map(Int.init),
+              cdOffset >= 0, cdOffset < data.count else {
+            return []
+        }
+
+        let baseIndex = data.startIndex
+        var cursor = cdOffset
+        var results: [ZIPEntry] = []
+        results.reserveCapacity(min(entryCount, 256))
+        for _ in 0..<entryCount {
+            guard cursor + 46 <= data.count,
+                  readUInt32LE(data, at: cursor) == 0x0201_4b50,
+                  let method = readUInt16LE(data, at: cursor + 10),
+                  let compressed = readUInt32LE(data, at: cursor + 20).map(Int.init),
+                  let uncompressed = readUInt32LE(data, at: cursor + 24).map(Int.init),
+                  let nameLen = readUInt16LE(data, at: cursor + 28).map(Int.init),
+                  let extraLen = readUInt16LE(data, at: cursor + 30).map(Int.init),
+                  let commentLen = readUInt16LE(data, at: cursor + 32).map(Int.init),
+                  let localOffset = readUInt32LE(data, at: cursor + 42).map(Int.init) else {
+                break
+            }
+            let nameStart = cursor + 46
+            let nameEnd = nameStart + nameLen
+            guard nameEnd <= data.count else { break }
+            let nameData = data.subdata(in: (baseIndex + nameStart)..<(baseIndex + nameEnd))
+            let name = String(data: nameData, encoding: .utf8)
+                ?? String(data: nameData, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))))
+                ?? String(decoding: nameData, as: UTF8.self)
+            results.append(ZIPEntry(
+                name: name,
+                method: method,
+                compressedSize: compressed,
+                uncompressedSize: uncompressed,
+                localHeaderOffset: localOffset
+            ))
+            cursor = nameEnd + extraLen + commentLen
+        }
+        return results
+    }
+
+    private static func decompress(entry: ZIPEntry, in data: Data) throws -> Data {
+        let base = entry.localHeaderOffset
+        guard base >= 0, base + 30 <= data.count,
+              readUInt32LE(data, at: base) == 0x0403_4b50,
+              let nameLen = readUInt16LE(data, at: base + 26).map(Int.init),
+              let extraLen = readUInt16LE(data, at: base + 28).map(Int.init) else {
+            throw AssrtError.unsupportedArchive
+        }
+        let payloadStart = base + 30 + nameLen + extraLen
+        let payloadEnd = payloadStart + entry.compressedSize
+        guard payloadStart >= base, payloadEnd <= data.count else {
+            throw AssrtError.unsupportedArchive
+        }
+        let baseIndex = data.startIndex
+        let payload = data.subdata(in: (baseIndex + payloadStart)..<(baseIndex + payloadEnd))
+        if entry.method == 0 {
+            return payload
+        }
+        let capacity = min(entry.uncompressedSize + 1, SubtitleTranscoder.maximumBytes + 1)
+        var output = Data(count: capacity)
+        let decodedCount = output.withUnsafeMutableBytes { dstBuf -> Int in
+            guard let dstPtr = dstBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return payload.withUnsafeBytes { srcBuf -> Int in
+                guard let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(
+                    dstPtr,
+                    capacity,
+                    srcPtr,
+                    payload.count,
+                    nil,
+                    COMPRESSION_ZLIB
+                )
+            }
+        }
+        guard decodedCount > 0, decodedCount < capacity, decodedCount <= SubtitleTranscoder.maximumBytes else {
+            throw AssrtError.unsupportedArchive
+        }
+        output.count = decodedCount
+        return output
+    }
+
+    private static func readUInt16LE(_ data: Data, at offset: Int) -> UInt16? {
+        guard offset >= 0, offset + 2 <= data.count else { return nil }
+        let i = data.startIndex + offset
+        return UInt16(data[i]) | (UInt16(data[i + 1]) << 8)
+    }
+
+    private static func readUInt32LE(_ data: Data, at offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= data.count else { return nil }
+        let i = data.startIndex + offset
+        return UInt32(data[i])
+            | (UInt32(data[i + 1]) << 8)
+            | (UInt32(data[i + 2]) << 16)
+            | (UInt32(data[i + 3]) << 24)
     }
 }

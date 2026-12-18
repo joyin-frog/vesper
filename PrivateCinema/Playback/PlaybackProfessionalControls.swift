@@ -1,5 +1,8 @@
-import AppKit
 import Foundation
+
+#if os(macOS)
+import AppKit
+#endif
 
 extension PlaybackSession {
     func showControlNotice(_ text: String) {
@@ -49,6 +52,7 @@ extension PlaybackSession {
         }
     }
 
+    #if os(macOS)
     func takeScreenshot(directory: URL? = nil, pasteboard: NSPasteboard = .general) {
         guard videoReady, !loading, !ended, !screenshotInFlight else { return }
         do {
@@ -77,6 +81,50 @@ extension PlaybackSession {
             showControlNotice("无法保存截图，请检查桌面写入权限")
         }
     }
+    #elseif os(iOS)
+    func takeScreenshot(
+        directory: URL? = nil,
+        completion: (@MainActor (URL?, PlatformImage?) -> Void)? = nil
+    ) {
+        guard videoReady, !loading, !ended, !screenshotInFlight else {
+            completion?(nil, nil)
+            return
+        }
+        do {
+            let targetDir = directory ?? FileManager.default.temporaryDirectory
+                .appendingPathComponent("VesperScreenshots", isDirectory: true)
+            try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+            let file = try ScreenshotFile.reserve(title: title ?? "Vesper", position: position, directory: targetDir)
+            screenshotInFlight = true
+            let token = currentID
+            surface.screenshot(to: file) { [weak self] success in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.screenshotInFlight = false
+                    guard success,
+                          let png = try? Data(contentsOf: file),
+                          !png.isEmpty,
+                          let image = PlatformImage.vesperImage(data: png) else {
+                        try? FileManager.default.removeItem(at: file)
+                        self.showControlNotice("截图失败，请稍后重试")
+                        completion?(nil, nil)
+                        return
+                    }
+                    guard self.currentID == token else {
+                        completion?(nil, nil)
+                        return
+                    }
+                    PlatformClipboard.copyImage(image)
+                    self.showControlNotice("已生成纯净截图并复制到剪贴板")
+                    completion?(file, image)
+                }
+            }
+        } catch {
+            showControlNotice("无法保存截图，请检查存储空间")
+            completion?(nil, nil)
+        }
+    }
+    #endif
 }
 
 enum ScreenshotFile {

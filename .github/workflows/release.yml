@@ -29,7 +29,7 @@ jobs:
       - name: Run repository and script checks
         run: |
           python3 tools/check-repository.py
-          bash -n tools/ci/verify-macos.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
+          bash -n tools/ci/verify-macos.sh tools/ci/verify-ios.sh tools/ci/package-macos-release.sh tools/player-lab/verify-decode.sh
 
       - name: Resolve locked dependencies, run tests and build universal Release
         env:

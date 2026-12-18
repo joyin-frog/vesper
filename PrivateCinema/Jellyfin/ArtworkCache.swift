@@ -1,11 +1,10 @@
-import AppKit
 import CryptoKit
 import Foundation
 
 final class ArtworkCache: @unchecked Sendable {
     static let shared = ArtworkCache()
 
-    private let memory = NSCache<NSString, NSImage>()
+    private let memory = NSCache<NSString, PlatformImage>()
     private let disk: DiskStore
 
     init(directory: URL? = nil, maxDiskBytes: Int = 500 * 1024 * 1024, maxMemoryBytes: Int = 192 * 1024 * 1024) {
@@ -17,16 +16,16 @@ final class ArtworkCache: @unchecked Sendable {
         disk = DiskStore(directory: root, maxBytes: maxDiskBytes)
     }
 
-    func cachedImage(for url: URL) -> NSImage? {
+    func cachedImage(for url: URL) -> PlatformImage? {
         memory.object(forKey: url.absoluteString as NSString)
     }
 
     /// Reads an image from memory or disk cache without issuing any network request.
-    func cachedImageFromDiskOrMemory(for url: URL) async -> NSImage? {
+    func cachedImageFromDiskOrMemory(for url: URL) async -> PlatformImage? {
         if let hit = cachedImage(for: url) { return hit }
         let key = Self.key(for: url)
         guard let data = await disk.readCached(key: key),
-              let image = NSImage(data: data) else { return nil }
+              let image = PlatformImage.vesperImage(data: data) else { return nil }
         storeInMemory(image, for: url)
         return image
     }
@@ -48,16 +47,16 @@ final class ArtworkCache: @unchecked Sendable {
         await disk.diskUsageBytes()
     }
 
-    func image(for url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) async -> NSImage? {
+    func image(for url: URL, fetcher: @escaping @Sendable (URL) async throws -> Data) async -> PlatformImage? {
         if let hit = cachedImage(for: url) { return hit }
         let key = Self.key(for: url)
         guard let data = await disk.load(url: url, key: key, fetcher: fetcher),
-              let image = NSImage(data: data) else { return nil }
+              let image = PlatformImage.vesperImage(data: data) else { return nil }
         storeInMemory(image, for: url)
         return image
     }
 
-    func image(for url: URL, client: JellyfinClient) async -> NSImage? {
+    func image(for url: URL, client: JellyfinClient) async -> PlatformImage? {
         await image(for: url) { target in
             try await client.artwork(at: target)
         }
@@ -65,7 +64,7 @@ final class ArtworkCache: @unchecked Sendable {
 
     /// Loads an HTTPS external artwork URL (e.g. `image.tmdb.org`) through Vesper's unified
     /// memory + disk cache, allowing TMDB fallback posters/backdrops to work seamlessly offline.
-    func image(forExternalURL url: URL) async -> NSImage? {
+    func image(forExternalURL url: URL) async -> PlatformImage? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         return await image(for: url) { target in
             var request = URLRequest(url: target, timeoutInterval: 15)
@@ -104,11 +103,9 @@ final class ArtworkCache: @unchecked Sendable {
         await disk.clear()
     }
 
-    private func storeInMemory(_ image: NSImage, for url: URL) {
-        let rep = image.representations.first
-        let width = max(rep?.pixelsWide ?? Int(image.size.width), 1)
-        let height = max(rep?.pixelsHigh ?? Int(image.size.height), 1)
-        memory.setObject(image, forKey: url.absoluteString as NSString, cost: width * height * 4)
+    private func storeInMemory(_ image: PlatformImage, for url: URL) {
+        let pixels = image.vesperPixelSize
+        memory.setObject(image, forKey: url.absoluteString as NSString, cost: pixels.width * pixels.height * 4)
     }
 
     private static func key(for url: URL) -> String {

@@ -1,6 +1,6 @@
-import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import Observation
 
 struct TrickplaySpec: Equatable, Sendable {
@@ -101,7 +101,7 @@ struct TrickplaySpec: Equatable, Sendable {
 @Observable
 final class TrickplayLoader {
     private(set) var spec: TrickplaySpec?
-    private(set) var currentImage: NSImage?
+    private(set) var currentImage: PlatformImage?
 
     @ObservationIgnored private var client: JellyfinClient?
     @ObservationIgnored private var sessionToken = UUID()
@@ -169,8 +169,8 @@ final class TrickplayLoader {
         inFlightTiles[tileIndex] = Task { [weak self] in
             let image: CGImage? = await Task.detached(priority: .userInitiated) {
                 guard let data = try? await client.artwork(at: url),
-                      let nsImage = NSImage(data: data),
-                      let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
                     return nil
                 }
                 return cgImage
@@ -196,7 +196,10 @@ final class TrickplayLoader {
             return
         }
         currentThumbnailIndex = frame.thumbnailIndex
-        currentImage = NSImage(cgImage: cropped, size: NSSize(width: clamped.width, height: clamped.height))
+        currentImage = PlatformImage.vesperImage(
+            cgImage: cropped,
+            size: CGSize(width: clamped.width, height: clamped.height)
+        )
     }
 
     private func storeSheet(_ image: CGImage, for tileIndex: Int) {

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -150,3 +151,4 @@ struct ExternalRatingsSettings: View {
         .accessibilityValue(store.externalRatingsEnabled ? "已开启" : "已关闭")
     }
 }
+#endif

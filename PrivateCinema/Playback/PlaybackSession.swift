@@ -1,7 +1,12 @@
-import AppKit
 import Foundation
 import Observation
 import SwiftUI
+
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 @MainActor
 @Observable
@@ -230,6 +235,11 @@ final class PlaybackSession {
     let sleepPreventer = SleepPreventer()
     let audioMonitor = AudioOutputMonitor()
     let systemMedia = SystemMediaController()
+    #if os(iOS)
+    let iosAudioSession = IOSAudioSessionController()
+    @ObservationIgnored var wasPlayingBeforeInterruption = false
+    @ObservationIgnored nonisolated(unsafe) var appLifecycleObservers: [NSObjectProtocol] = []
+    #endif
     var current: Request?
     @ObservationIgnored var reportedStart = false
     @ObservationIgnored var appliedAutoTrackSelection = false
@@ -240,7 +250,9 @@ final class PlaybackSession {
     @ObservationIgnored var pendingSkipTask: Task<Void, Never>?
     @ObservationIgnored var lastScrubPreviewTime: ContinuousClock.Instant?
     @ObservationIgnored var didPrewarmEngine = false
+    #if os(macOS)
     @ObservationIgnored nonisolated(unsafe) var sleepObservers: [NSObjectProtocol] = []
+    #endif
     @ObservationIgnored var lastReport = Date.distantPast
     @ObservationIgnored var lastCheckpoint = Date.distantPast
     @ObservationIgnored var currentID = UUID()
@@ -356,6 +368,7 @@ final class PlaybackSession {
                 self.speed(formatted)
             }
         ))
+        #if os(macOS)
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         let sleepNames: [Notification.Name] = [
             NSWorkspace.willSleepNotification,
@@ -368,13 +381,68 @@ final class PlaybackSession {
                 }
             }
         }
+        #elseif os(iOS)
+        iosAudioSession.configure(handlers: IOSAudioSessionController.Handlers(
+            onInterruptionBegan: { [weak self] in
+                guard let self, self.current != nil, !self.ended, self.failure == nil else { return }
+                let wasPlaying = !self.paused
+                self.wasPlayingBeforeInterruption = wasPlaying
+                if wasPlaying {
+                    self.setPaused(true)
+                }
+                self.checkpoint()
+            },
+            onInterruptionEnded: { [weak self] shouldResume in
+                guard let self else { return }
+                let resume = shouldResume && self.wasPlayingBeforeInterruption
+                self.wasPlayingBeforeInterruption = false
+                guard resume, self.current != nil, self.paused, !self.ended, self.failure == nil else { return }
+                self.iosAudioSession.activateIfNeeded()
+                self.setPaused(false)
+            },
+            onRouteOldDeviceUnavailable: { [weak self] in
+                self?.handleAudioOutputChanged()
+            }
+        ))
+        let center = NotificationCenter.default
+        let resignObserver = center.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.checkpoint()
+            }
+        }
+        let backgroundObserver = center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.checkpoint()
+                if self.current != nil, !self.paused, !self.ended, self.failure == nil {
+                    self.setPaused(true)
+                }
+                self.iosAudioSession.setIdleTimerDisabled(false)
+            }
+        }
+        appLifecycleObservers = [resignObserver, backgroundObserver]
+        #endif
     }
 
     deinit {
+        #if os(macOS)
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         for observer in sleepObservers {
             workspaceCenter.removeObserver(observer)
         }
+        #elseif os(iOS)
+        for observer in appLifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        #endif
     }
 
     var progress: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }

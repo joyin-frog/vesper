@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum ObsidianPlayer {
     static let background = Cinema.darkCanvas
@@ -17,6 +15,10 @@ enum ObsidianPlayer {
     static let capsuleMaxWidth: CGFloat = 640
     static let popoverFill = Color.black.opacity(0.66)
 }
+
+#if os(macOS)
+import AppKit
+import UniformTypeIdentifiers
 
 struct PlayerView: View {
     let player: PlaybackSession
@@ -404,3 +406,4 @@ struct PlayerView: View {
     // MARK: - Top Title Bar & Diagnostics HUD
 
 }
+#endif

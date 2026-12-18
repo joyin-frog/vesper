@@ -1,5 +1,5 @@
-import AppKit
 import CoreGraphics
+import Foundation
 import SwiftUI
 
 struct AmbientTint: Equatable, Sendable {
@@ -152,13 +152,13 @@ final class AmbientStageModel: ObservableObject {
     private var activeKey: String?
     private var extractionTask: Task<Void, Never>?
 
-    func update(from image: NSImage, key: String) {
+    func update(from image: PlatformImage, key: String) {
         activeKey = key
         if let cached = AmbientColorExtractor.shared.cachedTint(for: key) {
             if tint != cached { tint = cached }
             return
         }
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard let cgImage = image.vesperCGImage else {
             return
         }
         extractionTask?.cancel()
@@ -183,7 +183,7 @@ final class AmbientStageModel: ObservableObject {
         }
         if item.id.hasPrefix("demo-") {
             let assetName = "art-\(item.id)\(wide ? "-wide" : "")"
-            if let image = NSImage(named: assetName) {
+            if let image = PlatformImage.vesperNamed(assetName) {
                 update(from: image, key: key)
             }
             return

@@ -1,11 +1,14 @@
-import AppKit
 import Foundation
 import Libmpv
 import QuartzCore
 
-/// Custom CAMetalLayer implementing battle-tested macOS MoltenVK fixes:
+#if os(macOS)
+import AppKit
+#endif
+
+/// Custom CAMetalLayer implementing battle-tested MoltenVK fixes on macOS & iOS:
 /// 1. Ignores MoltenVK's transient 1x1 drawableSize reset that causes flicker or stuck 1x1 output (mpv#13651).
-/// 2. Forces `wantsExtendedDynamicRangeContent` updates onto the main thread so macOS actually activates XDR/EDR mode.
+/// 2. Forces `wantsExtendedDynamicRangeContent` updates onto the main thread so Apple displays activate XDR/EDR mode.
 final class VesperMetalLayer: CAMetalLayer, @unchecked Sendable {
     var lockedDrawableSize: CGSize? {
         didSet {
@@ -73,6 +76,7 @@ final class VesperMetalLayer: CAMetalLayer, @unchecked Sendable {
         }
     }
 
+    #if os(macOS) || os(iOS)
     override var wantsExtendedDynamicRangeContent: Bool {
         get { super.wantsExtendedDynamicRangeContent }
         set {
@@ -91,12 +95,12 @@ final class VesperMetalLayer: CAMetalLayer, @unchecked Sendable {
     private func setSuperWantsEDR(_ enabled: Bool) {
         super.wantsExtendedDynamicRangeContent = enabled
     }
+    #endif
 }
 
-/// Native Metal/MoltenVK (`vo=gpu-next`, `gpu-context=moltenvk`, `libplacebo`, `libdovi`) video surface.
-/// All `libmpv` commands, property reads, and event loops execute on a dedicated background serial queue,
-/// keeping the macOS MainActor 100% unblocked even during high-bitrate network stalls or seeks.
-final class MPVMetalSurface: NSView {
+// MARK: - Shared Types & Pure Geometry Solver
+
+extension MPVMetalSurface {
     struct TrackSnapshot: Sendable, Equatable {
         let id: String
         let type: String
@@ -172,6 +176,109 @@ final class MPVMetalSurface: NSView {
         let scaleY: CGFloat
     }
 
+    /// Pure geometry solver computing `metalLayer.position` and `metalLayer.transform` scale
+    /// so the active movie picture (excluding mpv's internal letterbox/pillarbox margins) is always
+    /// strictly centered inside `containerSize` while `metalLayer.bounds` stays immutable.
+    nonisolated static func computeLayerPlacement(
+        containerSize: CGSize,
+        layerBoundsSize: CGSize,
+        drawableSize: CGSize,
+        layout: VideoLayout?,
+        fillsContainer: Bool = false,
+        yAxisFlipped: Bool = false
+    ) -> LayerPlacement {
+        let containerW = Double(containerSize.width)
+        let containerH = Double(containerSize.height)
+        let boundsW = Double(layerBoundsSize.width)
+        let boundsH = Double(layerBoundsSize.height)
+        guard containerW > 1, containerH > 1, boundsW > 1, boundsH > 1 else {
+            return LayerPlacement(
+                position: CGPoint(x: containerW * 0.5, y: containerH * 0.5),
+                scaleX: 1,
+                scaleY: 1
+            )
+        }
+
+        let dw = (layout?.drawableWidth ?? 0) > 1 ? layout!.drawableWidth : Double(drawableSize.width)
+        let dh = (layout?.drawableHeight ?? 0) > 1 ? layout!.drawableHeight : Double(drawableSize.height)
+        guard dw > 1, dh > 1 else {
+            return LayerPlacement(
+                position: CGPoint(x: containerW * 0.5, y: containerH * 0.5),
+                scaleX: 1,
+                scaleY: 1
+            )
+        }
+
+        var ml = max(layout?.marginLeft ?? 0, 0)
+        var mr = max(layout?.marginRight ?? 0, 0)
+        var mt = max(layout?.marginTop ?? 0, 0)
+        var mb = max(layout?.marginBottom ?? 0, 0)
+        var videoW = dw - ml - mr
+        var videoH = dh - mt - mb
+
+        if videoW <= 1 || videoH <= 1 || (ml == 0 && mr == 0 && mt == 0 && mb == 0) {
+            if let aspect = layout?.aspect, aspect.isFinite, aspect > 0.1 {
+                let drawableAspect = dw / dh
+                if abs(drawableAspect - aspect) > 0.005 {
+                    if drawableAspect > aspect {
+                        videoH = dh
+                        videoW = dh * aspect
+                    } else {
+                        videoW = dw
+                        videoH = dw / aspect
+                    }
+                    ml = (dw - videoW) * 0.5
+                    mr = ml
+                    mt = (dh - videoH) * 0.5
+                    mb = mt
+                } else {
+                    videoW = dw
+                    videoH = dh
+                }
+            } else {
+                videoW = dw
+                videoH = dh
+                ml = 0
+                mr = 0
+                mt = 0
+                mb = 0
+            }
+        }
+
+        let pixelToContainer = fillsContainer
+            ? max(containerW / videoW, containerH / videoH)
+            : min(containerW / videoW, containerH / videoH)
+        let visualW = dw * pixelToContainer
+        let visualH = dh * pixelToContainer
+        let scaleX = visualW / boundsW
+        let scaleY = visualH / boundsH
+
+        // Active video center offset from layer center (bottom-up AppKit vs top-down UIKit).
+        let dx = ((ml + videoW * 0.5) - dw * 0.5) * pixelToContainer
+        let verticalMargin = yAxisFlipped ? mt : mb
+        let dy = ((verticalMargin + videoH * 0.5) - dh * 0.5) * pixelToContainer
+        let position = CGPoint(x: containerW * 0.5 - dx, y: containerH * 0.5 - dy)
+        return LayerPlacement(position: position, scaleX: scaleX, scaleY: scaleY)
+    }
+
+    static var disabledLayerActions: [String: CAAction] {
+        [
+            "frame": NSNull(),
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "transform": NSNull(),
+            "sublayerTransform": NSNull(),
+            "contentsScale": NSNull(),
+            "hidden": NSNull()
+        ]
+    }
+}
+
+#if os(macOS)
+/// Native Metal/MoltenVK (`vo=gpu-next`, `gpu-context=moltenvk`, `libplacebo`, `libdovi`) video surface.
+/// All `libmpv` commands, property reads, and event loops execute on a dedicated background serial queue,
+/// keeping the macOS MainActor 100% unblocked even during high-bitrate network stalls or seeks.
+final class MPVMetalSurface: NSView {
     private let hostLayer = CALayer()
     private let metalLayer = VesperMetalLayer()
     private let engine: MPVEngine
@@ -267,15 +374,7 @@ final class MPVMetalSurface: NSView {
         fixedBackingScale = scale
         fixedLogicalSize = logicalSize
 
-        let noAnimations: [String: CAAction] = [
-            "frame": NSNull(),
-            "bounds": NSNull(),
-            "position": NSNull(),
-            "transform": NSNull(),
-            "sublayerTransform": NSNull(),
-            "contentsScale": NSNull(),
-            "hidden": NSNull()
-        ]
+        let noAnimations = Self.disabledLayerActions
 
         hostLayer.frame = CGRect(origin: .zero, size: rect.size)
         hostLayer.backgroundColor = NSColor.black.cgColor
@@ -331,86 +430,6 @@ final class MPVMetalSurface: NSView {
         width = max(round(width / step) * step, 2)
         height = max(round(height / step) * step, 2)
         return CGSize(width: width, height: height)
-    }
-
-    /// Pure geometry solver computing `metalLayer.position` and `metalLayer.transform` scale
-    /// so the active movie picture (excluding mpv's internal letterbox/pillarbox margins) is always
-    /// strictly centered inside `containerSize` while `metalLayer.bounds` stays immutable.
-    nonisolated static func computeLayerPlacement(
-        containerSize: CGSize,
-        layerBoundsSize: CGSize,
-        drawableSize: CGSize,
-        layout: VideoLayout?
-    ) -> LayerPlacement {
-        let containerW = Double(containerSize.width)
-        let containerH = Double(containerSize.height)
-        let boundsW = Double(layerBoundsSize.width)
-        let boundsH = Double(layerBoundsSize.height)
-        guard containerW > 1, containerH > 1, boundsW > 1, boundsH > 1 else {
-            return LayerPlacement(
-                position: CGPoint(x: containerW * 0.5, y: containerH * 0.5),
-                scaleX: 1,
-                scaleY: 1
-            )
-        }
-
-        let dw = (layout?.drawableWidth ?? 0) > 1 ? layout!.drawableWidth : Double(drawableSize.width)
-        let dh = (layout?.drawableHeight ?? 0) > 1 ? layout!.drawableHeight : Double(drawableSize.height)
-        guard dw > 1, dh > 1 else {
-            return LayerPlacement(
-                position: CGPoint(x: containerW * 0.5, y: containerH * 0.5),
-                scaleX: 1,
-                scaleY: 1
-            )
-        }
-
-        var ml = max(layout?.marginLeft ?? 0, 0)
-        var mr = max(layout?.marginRight ?? 0, 0)
-        var mt = max(layout?.marginTop ?? 0, 0)
-        var mb = max(layout?.marginBottom ?? 0, 0)
-        var videoW = dw - ml - mr
-        var videoH = dh - mt - mb
-
-        if videoW <= 1 || videoH <= 1 || (ml == 0 && mr == 0 && mt == 0 && mb == 0) {
-            if let aspect = layout?.aspect, aspect.isFinite, aspect > 0.1 {
-                let drawableAspect = dw / dh
-                if abs(drawableAspect - aspect) > 0.005 {
-                    if drawableAspect > aspect {
-                        videoH = dh
-                        videoW = dh * aspect
-                    } else {
-                        videoW = dw
-                        videoH = dw / aspect
-                    }
-                    ml = (dw - videoW) * 0.5
-                    mr = ml
-                    mt = (dh - videoH) * 0.5
-                    mb = mt
-                } else {
-                    videoW = dw
-                    videoH = dh
-                }
-            } else {
-                videoW = dw
-                videoH = dh
-                ml = 0
-                mr = 0
-                mt = 0
-                mb = 0
-            }
-        }
-
-        let pixelToContainer = min(containerW / videoW, containerH / videoH)
-        let visualW = dw * pixelToContainer
-        let visualH = dh * pixelToContainer
-        let scaleX = visualW / boundsW
-        let scaleY = visualH / boundsH
-
-        // Active video center offset from layer center in bottom-up AppKit coordinates.
-        let dx = ((ml + videoW * 0.5) - dw * 0.5) * pixelToContainer
-        let dy = ((mb + videoH * 0.5) - dh * 0.5) * pixelToContainer
-        let position = CGPoint(x: containerW * 0.5 - dx, y: containerH * 0.5 - dy)
-        return LayerPlacement(position: position, scaleX: scaleX, scaleY: scaleY)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -624,3 +643,4 @@ final class MPVMetalSurface: NSView {
         engine.shutdown()
     }
 }
+#endif

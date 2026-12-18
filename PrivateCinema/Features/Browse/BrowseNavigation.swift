@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 struct MiniPlayerProgress: View {
     let player: PlaybackSession

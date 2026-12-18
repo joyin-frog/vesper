@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -238,3 +239,4 @@ struct ConnectionView: View {
     @Published var loading = false
     var task: Task<Void, Never>?
 }
+#endif

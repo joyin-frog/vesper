@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import SwiftUI
 
@@ -760,3 +761,4 @@ struct DetailPage: View {
     // MARK: - Loading & Helpers
 
 }
+#endif

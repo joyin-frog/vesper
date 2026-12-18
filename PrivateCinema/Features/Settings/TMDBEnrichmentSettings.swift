@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if os(macOS)
 /// Reusable Keychain credential row with silent green / red / amber health indicator.
 /// Zero outbound URLs and zero noisy status banners.
 struct ServiceKeyRow: View {
@@ -156,6 +157,7 @@ struct ServiceKeyRow: View {
         }
     }
 }
+#endif
 
 @MainActor final class ServiceCredentialModel: ObservableObject {
     @Published var rawInput = ""
@@ -241,6 +243,7 @@ struct ServiceKeyRow: View {
     }
 }
 
+#if os(macOS)
 struct TMDBEnrichmentSettings: View {
     @ObservedObject var store: VesperStore
     @ObservedObject private var coordinator = EnrichmentCoordinator.shared
@@ -393,3 +396,4 @@ struct TMDBEnrichmentSettings: View {
         .accessibilityAddTraits(.isButton)
     }
 }
+#endif

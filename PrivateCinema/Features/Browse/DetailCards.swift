@@ -1,5 +1,6 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
 
 struct DetailMetadataLink: View {
     let label: String
@@ -418,6 +419,7 @@ struct SimilarPosterCard: View {
         item.productionYear.map(String.init)
     }
 }
+#endif
 
 @MainActor final class DetailModel: ObservableObject {
     @Published var item: JellyfinItem?

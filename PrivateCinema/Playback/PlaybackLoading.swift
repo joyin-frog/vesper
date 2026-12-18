@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import SwiftUI
 extension PlaybackSession {
@@ -242,6 +241,10 @@ extension PlaybackSession {
             position: request.start,
             sourceColorHint: sourceColorHint
         )
+        #if os(iOS)
+        wasPlayingBeforeInterruption = false
+        iosAudioSession.activateIfNeeded()
+        #endif
         applyItemControls()
         restoreCachedSubtitle(request)
         updateSleepAssertion()

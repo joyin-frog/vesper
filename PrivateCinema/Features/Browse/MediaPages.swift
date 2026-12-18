@@ -1,5 +1,6 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
 
 struct HomePage: View {
     @ObservedObject var store: VesperStore
@@ -617,6 +618,7 @@ struct StageFilmstripCard: View {
         }
     }
 }
+#endif
 
 enum StageTimeFormatter {
     static func stageDurationText(for item: JellyfinItem) -> String? {

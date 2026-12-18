@@ -1,3 +1,24 @@
+import Foundation
+
+enum PlayerTrackFormatter {
+    static func displayTrackTitle(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "zh", "zho", "chi": return "中文"
+        case "zh-cn", "zh-hans", "chs": return "简体中文"
+        case "zh-tw", "zh-hant", "cht": return "繁体中文"
+        case "en", "eng": return "English"
+        case "ja", "jpn": return "日本語"
+        case "ko", "kor": return "한국어"
+        case "fr", "fre", "fra": return "Français"
+        case "es", "spa": return "Español"
+        case "de", "ger", "deu": return "Deutsch"
+        default: return trimmed
+        }
+    }
+}
+
+#if os(macOS)
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -160,19 +181,7 @@ extension PlayerView {
     }
 
     static func displayTrackTitle(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch trimmed.lowercased() {
-        case "zh", "zho", "chi": return "中文"
-        case "zh-cn", "zh-hans", "chs": return "简体中文"
-        case "zh-tw", "zh-hant", "cht": return "繁体中文"
-        case "en", "eng": return "English"
-        case "ja", "jpn": return "日本語"
-        case "ko", "kor": return "한국어"
-        case "fr", "fre", "fra": return "Français"
-        case "es", "spa": return "Español"
-        case "de", "ger", "deu": return "Deutsch"
-        default: return trimmed
-        }
+        PlayerTrackFormatter.displayTrackTitle(raw)
     }
 
     @ViewBuilder
@@ -430,3 +439,4 @@ private struct PopoverFooterButton: View {
         .onHover { hover.active = $0 }
     }
 }
+#endif

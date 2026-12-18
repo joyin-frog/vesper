@@ -241,7 +241,7 @@ extension VesperStore {
                             async let nextUpTask = try? client.nextUp(series: fresh.id).first
                             seasons = await seasonsTask ?? []
                             nextUp = await nextUpTask
-                            if let preferredSeason = DetailPage.preferredSeasonID(seasons: seasons, nextUp: nextUp),
+                            if let preferredSeason = DetailLogic.preferredSeasonID(seasons: seasons, nextUp: nextUp),
                                let episodes = try? await client.episodes(series: fresh.id, season: preferredSeason) {
                                 await meta.saveEpisodes(
                                     MetadataCache.SeasonEpisodesEntry(episodes: episodes, cachedAt: Date()),
