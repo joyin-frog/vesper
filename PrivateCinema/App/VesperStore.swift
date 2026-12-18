@@ -98,6 +98,22 @@ final class VesperStore: ObservableObject {
         }
     }
     @Published var hasAssrtToken = false
+    @Published var builtinPublicSubtitleEnabled: Bool {
+        didSet {
+            defaults.set(builtinPublicSubtitleEnabled, forKey: "builtinPublicSubtitleEnabled")
+            syncSubtitleAggregatorConfiguration()
+            syncAutomationCoordinators()
+        }
+    }
+    @Published var subtitleProviderOrder: [SubtitleProviderKind] {
+        didSet { persistSubtitleProviderOrder(subtitleProviderOrder) }
+    }
+    @Published var aiTranslationSettings: AITranslationSettings {
+        didSet { aiTranslationSettings.save(to: defaults) }
+    }
+    @Published var hasAITranslationAPIKey = false
+    @Published var aiTranslationCacheBytes = 0
+    let capabilities: PlatformCapabilities
 
     func refreshOpenSubtitlesKeyStatus() async {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -141,7 +157,8 @@ final class VesperStore: ObservableObject {
             enabled: autoDownloadSubtitlesEnabled,
             preferredLanguage: defaults.string(forKey: "subtitleLanguage") ?? "chi",
             hasOpenSubtitlesKey: hasOpenSubtitlesAPIKey,
-            hasAssrtToken: hasAssrtToken
+            hasAssrtToken: hasAssrtToken,
+            builtinPublicEnabled: builtinPublicSubtitleEnabled
         )
     }
 
@@ -184,11 +201,17 @@ final class VesperStore: ObservableObject {
         tmdbAutoEnrichmentEnabled = defaults.bool(forKey: "tmdbAutoEnrichmentEnabled")
         externalRatingsEnabled = defaults.bool(forKey: "externalRatingsEnabled")
         autoDownloadSubtitlesEnabled = defaults.bool(forKey: "autoDownloadSubtitlesEnabled")
+        builtinPublicSubtitleEnabled = defaults.bool(forKey: "builtinPublicSubtitleEnabled")
+        subtitleProviderOrder = Self.loadSubtitleProviderOrder(from: defaults)
+        aiTranslationSettings = AITranslationSettings.load(from: defaults)
+        capabilities = Self.defaultPlatformCapabilities
+        syncSubtitleAggregatorConfiguration()
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             Task { @MainActor [weak self] in
                 await self?.refreshSubtitleProviderCredentials()
                 await self?.refreshTMDBCredentialStatus()
                 await self?.refreshMDBListCredentialStatus()
+                await self?.refreshAITranslationCredentialStatus()
             }
         }
         // Legacy global records have no reliable account owner. Do not assign them
@@ -548,7 +571,10 @@ final class VesperStore: ObservableObject {
         async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
         async let extractedSubtitleBytes = ExtractedSubtitleCache.shared.diskUsageBytes()
         async let enrichmentBytes = MetadataEnrichmentCache.shared.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + extractedSubtitleBytes + enrichmentBytes)
+        async let aiTranslationBytes = AITranslationCache.shared.totalBytes()
+        let aiBytes = await aiTranslationBytes
+        aiTranslationCacheBytes = aiBytes
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + extractedSubtitleBytes + enrichmentBytes) + aiBytes
     }
 
     func clearCaches() async {
@@ -563,6 +589,8 @@ final class VesperStore: ObservableObject {
         await searchIndex.clearAll()
         await SubtitleCache.shared.clear()
         await ExtractedSubtitleCache.shared.clear()
+        await AITranslationCache.shared.clearAll()
+        aiTranslationCacheBytes = 0
         indexedLibraryRecords = []
         libraryIndexUpdatedAt = nil
         cachedAt = nil

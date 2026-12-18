@@ -2,19 +2,15 @@
 import SwiftUI
 import UIKit
 
-@MainActor
-private final class IOSSubtitleSheetState: ObservableObject {
-    enum Slot { case primary, secondary }
-    @Published var slot: Slot = .primary
-}
-
 // MARK: - 2. Subtitles Sheet (Primary, Secondary Bilingual, Style, Position & Bitmap Tuning)
 
 struct IOSSubtitlesSheet: View {
+    private enum Slot { case primary, secondary }
+
     let player: PlaybackSession
     @ObservedObject var store: VesperStore
     @ObservedObject var overlay: IOSPlayerOverlayState
-    @StateObject private var sheetState = IOSSubtitleSheetState()
+    @State private var slot: Slot = .primary
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,7 +33,7 @@ struct IOSSubtitlesSheet: View {
                             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
                     }
 
-                    if sheetState.slot == .primary || player.subtitles.count < 2 {
+                    if slot == .primary || player.subtitles.count < 2 {
                         primaryTrackList
                     } else {
                         secondaryTrackList
@@ -95,11 +91,11 @@ struct IOSSubtitlesSheet: View {
 
     private var slotSwitcherBar: some View {
         HStack(spacing: 4) {
-            slotTabButton(title: "主字幕", active: sheetState.slot == .primary, hasDot: false) {
-                sheetState.slot = .primary
+            slotTabButton(title: "主字幕", active: slot == .primary, hasDot: false) {
+                slot = .primary
             }
-            slotTabButton(title: "副字幕（双语）", active: sheetState.slot == .secondary, hasDot: player.isBilingualActive) {
-                sheetState.slot = .secondary
+            slotTabButton(title: "副字幕（双语）", active: slot == .secondary, hasDot: player.isBilingualActive) {
+                slot = .secondary
             }
         }
         .padding(3)

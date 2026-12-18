@@ -145,7 +145,25 @@ extension PlaybackSession {
                     self.mountGapFilledSingleTrack(primaryID: primaryID, cues: enrichedPrimaryCues, token: token, generation: generation)
                 }
 
-            case .englishText, .otherText, .emptyOrInvalid:
+            case .englishText, .otherText:
+                if wantsBilingual,
+                   ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+                   !self.hasChineseTextSubtitleTrack,
+                   let store = self.activeStore,
+                   store.canUseAITranslation,
+                   store.aiTranslationSettings.autoFallbackWhenMissingChinese {
+                    self.startAITranslationForCurrentSubtitle(
+                        settings: store.aiTranslationSettings,
+                        capabilities: store.capabilities
+                    )
+                    return
+                }
+                self.smartSubtitleStatus = .idle
+                if didGapFill {
+                    self.mountGapFilledSingleTrack(primaryID: primaryID, cues: enrichedPrimaryCues, token: token, generation: generation)
+                }
+
+            case .emptyOrInvalid:
                 self.smartSubtitleStatus = .idle
                 if didGapFill {
                     self.mountGapFilledSingleTrack(primaryID: primaryID, cues: enrichedPrimaryCues, token: token, generation: generation)
@@ -384,9 +402,14 @@ extension PlaybackSession {
             }
         }
 
-        // 2. Fetch clean English SRT from OpenSubtitles using ReleaseHint & moviehash.
-        let apiKey = (await OpenSubtitlesCredentials.readAPIKey() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !apiKey.isEmpty else { return }
+        // 2. Fetch clean English SRT through SubtitleAggregator (OpenSubtitles first, optional builtin fallback).
+        async let apiKeyTask = OpenSubtitlesCredentials.readAPIKey()
+        async let builtinEnabledTask = SubtitleAggregator.shared.isProviderEnabled(.builtinPublic)
+        let apiKey = (await apiKeyTask ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var configuredKinds: Set<SubtitleProviderKind> = []
+        if !apiKey.isEmpty { configuredKinds.insert(.openSubtitles) }
+        if await builtinEnabledTask { configuredKinds.insert(.builtinPublic) }
+        guard !configuredKinds.isEmpty else { return }
 
         var seriesItem: JellyfinItem? = nil
         if request.item?.type == "Episode", let seriesID = request.item?.seriesId, let client = request.client {
@@ -396,27 +419,30 @@ extension PlaybackSession {
             from: request.source,
             fallbackName: request.url.deletingPathExtension().lastPathComponent
         )
-        let osClient = OpenSubtitlesClient(apiKey: apiKey)
-        let query = OpenSubtitlesQuery.media(
+        let searchRequest = SubtitleSearchRequest(
             item: request.item,
             series: seriesItem,
             filename: request.url.deletingPathExtension().lastPathComponent,
             movieHash: movieHash,
-            languages: "en"
+            languages: "en",
+            preferredLanguage: "en",
+            releaseHint: releaseHint,
+            requireStrongReleaseMatch: false,
+            englishCompanionOnly: true
         )
-        guard let results = try? await osClient.search(query),
-              let best = SubtitleCandidateScorer.pickBestEnglishOpenSubtitle(from: results, releaseHint: releaseHint),
-              let data = try? await osClient.download(best),
+        let resolution = await SubtitleAggregator.shared.resolveBestAndDownload(
+            request: searchRequest,
+            configuredKinds: configuredKinds,
+            recordStats: false
+        )
+        guard case .downloaded(let payload) = resolution,
               !Task.isCancelled, currentID == token, smartSubtitleGeneration == generation else {
             return
         }
 
-        let ext = URL(fileURLWithPath: best.filename).pathExtension.lowercased()
-        let safeExt = ext.isEmpty ? "srt" : ext
+        let safeExt = payload.fileExtension.isEmpty ? "srt" : payload.fileExtension
         let verified: [BilingualSubtitleMerger.Cue]? = await Task.detached(priority: .utility) {
-            let profile = SubtitleContentClassifier.classify(data: data, fileExtension: safeExt)
-            guard profile.kind == .englishText, profile.cueCount >= 16 else { return nil }
-            let rawCues = BilingualSubtitleMerger.parse(data: data, fileExtension: safeExt)
+            let rawCues = BilingualSubtitleMerger.parse(data: payload.data, fileExtension: safeExt)
             let baseline = SubtitleAutoAligner.baselineOverlapScore(reference: refSpans, target: rawCues)
             if baseline >= 0.40 {
                 return rawCues
@@ -435,11 +461,11 @@ extension PlaybackSession {
         }
 
         let saved = try? await subtitleCache.save(
-            data,
+            payload.data,
             extension: safeExt,
-            title: "[自动英文] \(best.title)",
+            title: "[自动英文] \(payload.title)",
             language: "en",
-            remoteID: best.id,
+            remoteID: payload.remoteID,
             scope: scope,
             setAsActive: false
         )

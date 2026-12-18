@@ -121,34 +121,22 @@ struct ExternalRatingsSettings: View {
     }
 
     private var toggleButton: some View {
-        Button {
-            if reduceMotion {
-                store.externalRatingsEnabled.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    store.externalRatingsEnabled.toggle()
+        Toggle(
+            "外部多平台评分",
+            isOn: Binding(
+                get: { store.externalRatingsEnabled },
+                set: { newValue in
+                    store.externalRatingsEnabled = newValue
+                    if newValue && keyModel.maskedKey == nil {
+                        keyModel.beginAdding()
+                    }
                 }
-            }
-            if store.externalRatingsEnabled && keyModel.maskedKey == nil {
-                keyModel.beginAdding()
-            }
-        } label: {
-            Capsule()
-                .fill(store.externalRatingsEnabled ? Cinema.primaryFill : Cinema.ink(0.16))
-                .frame(width: 34, height: 20)
-                .overlay(alignment: store.externalRatingsEnabled ? .trailing : .leading) {
-                    Circle()
-                        .fill(store.externalRatingsEnabled ? Cinema.primaryText : Cinema.surface)
-                        .frame(width: 14, height: 14)
-                        .padding(3)
-                        .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+            )
+        )
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.small)
         .accessibilityLabel("外部多平台评分")
-        .accessibilityValue(store.externalRatingsEnabled ? "已开启" : "已关闭")
     }
 }
 #endif

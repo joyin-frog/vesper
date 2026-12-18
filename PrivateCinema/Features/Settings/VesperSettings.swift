@@ -228,14 +228,12 @@ struct VesperSettings: View {
         return ByteCountFormatter.string(fromByteCount: Int64(store.cacheSizeBytes), countStyle: .file)
     }
 
-    // MARK: - Tab 2: Media (Jellyfin + TMDB + Subtitle Sources)
+    // MARK: - Tab 2: Media (Jellyfin + Two-Layer Integrations Overview)
 
     var mediaTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             jellyfinServerCard
-            TMDBEnrichmentSettings(store: store)
-            ExternalRatingsSettings(store: store)
-            AutoSubtitleSettings(store: store)
+            IntegrationsOverviewView(store: store)
         }
     }
 

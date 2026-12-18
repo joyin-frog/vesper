@@ -85,7 +85,6 @@ struct ConnectionView: View {
             HStack(spacing: 10) {
                 Button("取消") { dismiss() }
                     .buttonStyle(CinemaButtonStyle())
-                    .focusEffectDisabled()
                     .keyboardShortcut(.cancelAction)
 
                 Spacer()
@@ -97,13 +96,11 @@ struct ConnectionView: View {
 
                 Button("Quick Connect") { startQuickConnect() }
                     .buttonStyle(CinemaButtonStyle())
-                    .focusEffectDisabled()
                     .disabled(form.loading || form.address.isEmpty)
                     .opacity(form.loading || form.address.isEmpty ? 0.40 : 1)
 
                 Button("登录") { signIn() }
                     .buttonStyle(CinemaButtonStyle(primary: true))
-                    .focusEffectDisabled()
                     .keyboardShortcut(.defaultAction)
                     .disabled(form.loading || form.address.isEmpty || form.username.isEmpty)
                     .opacity(form.loading || form.address.isEmpty || form.username.isEmpty ? 0.40 : 1)

@@ -61,31 +61,11 @@ extension VesperSettings {
     }
 
     func obsidianToggle(label: String, isOn: Binding<Bool>) -> some View {
-        Button {
-            if reduceMotion {
-                isOn.wrappedValue.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    isOn.wrappedValue.toggle()
-                }
-            }
-        } label: {
-            Capsule()
-                .fill(isOn.wrappedValue ? Cinema.primaryFill : Cinema.ink(0.16))
-                .frame(width: 36, height: 20)
-                .overlay(alignment: isOn.wrappedValue ? .trailing : .leading) {
-                    Circle()
-                        .fill(isOn.wrappedValue ? Cinema.primaryText : Color.white)
-                        .frame(width: 16, height: 16)
-                        .padding(2)
-                        .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                }
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
-        .accessibilityAddTraits(.isButton)
+        Toggle(label, isOn: isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel(label)
     }
 
     // MARK: - Actions
@@ -176,7 +156,10 @@ extension VesperSettings {
                 onlineSubtitleSearchEnabled: store.onlineSubtitleSearchEnabled,
                 tmdbAutoEnrichmentEnabled: store.tmdbAutoEnrichmentEnabled,
                 externalRatingsEnabled: store.externalRatingsEnabled,
-                autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled
+                autoDownloadSubtitlesEnabled: store.autoDownloadSubtitlesEnabled,
+                builtinPublicSubtitleEnabled: store.builtinPublicSubtitleEnabled,
+                subtitleProviderOrder: store.subtitleProviderOrder,
+                aiTranslationSettings: store.aiTranslationSettings
             )).write(to: url, options: .atomic)
             state.message = "已导出配置。"
         } catch { state.message = error.localizedDescription }
@@ -215,6 +198,9 @@ extension VesperSettings {
             store.tmdbAutoEnrichmentEnabled = configuration.tmdbAutoEnrichmentEnabled
             store.externalRatingsEnabled = configuration.externalRatingsEnabled
             store.autoDownloadSubtitlesEnabled = configuration.autoDownloadSubtitlesEnabled
+            store.builtinPublicSubtitleEnabled = configuration.builtinPublicSubtitleEnabled
+            store.subtitleProviderOrder = configuration.subtitleProviderOrder
+            store.aiTranslationSettings = configuration.aiTranslationSettings
             state.message = "已导入配置。"
         } catch { state.message = "无法读取配置。\(error.localizedDescription)" }
     }

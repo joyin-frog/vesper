@@ -157,33 +157,92 @@ extension PlayerView {
 
     @ViewBuilder
     var subtitleFooterActions: some View {
-        let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken) && player.current != nil
-        if canSearchOnline {
-            HStack(spacing: 6) {
-                PopoverFooterButton(symbol: "folder", title: "本地字幕") {
+        let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken || store.builtinPublicSubtitleEnabled) && player.current != nil
+        VStack(spacing: 6) {
+            if player.canOfferAITranslation || player.aiTranslationState.isRunning {
+                aiTranslationFooterButton
+            }
+            if canSearchOnline {
+                HStack(spacing: 6) {
+                    PopoverFooterButton(symbol: "folder", title: "本地字幕") {
+                        overlay.activePopover = nil
+                        if let url = FilePicker.subtitle() {
+                            player.addSubtitle(url)
+                            overlay.reveal()
+                        }
+                    }
+                    PopoverFooterButton(symbol: "magnifyingglass", title: "在线搜索") {
+                        overlay.activePopover = nil
+                        overlay.diagnostics = false
+                        overlay.subtitleSearchOpen = true
+                        overlay.reveal()
+                    }
+                }
+                .padding(.horizontal, 2)
+            } else {
+                PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
                     overlay.activePopover = nil
                     if let url = FilePicker.subtitle() {
                         player.addSubtitle(url)
                         overlay.reveal()
                     }
                 }
-                PopoverFooterButton(symbol: "magnifyingglass", title: "在线搜索") {
-                    overlay.activePopover = nil
-                    overlay.diagnostics = false
-                    overlay.subtitleSearchOpen = true
-                    overlay.reveal()
-                }
-            }
-            .padding(.horizontal, 2)
-        } else {
-            PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
-                overlay.activePopover = nil
-                if let url = FilePicker.subtitle() {
-                    player.addSubtitle(url)
-                    overlay.reveal()
-                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var aiTranslationFooterButton: some View {
+        let running = player.aiTranslationState.isRunning
+        let highlighted = player.shouldHighlightAITranslation && !running
+        let title: String = {
+            if let label = player.aiTranslationState.shortLabel, running {
+                return "\(label)（点击取消）"
+            }
+            if player.aiTranslationState == .completed {
+                return "重新 AI 翻译字幕"
+            }
+            return store.canUseAITranslation ? "AI 翻译字幕" : "AI 翻译字幕（去配置）"
+        }()
+
+        Button {
+            overlay.activePopover = nil
+            if running {
+                player.cancelAITranslation()
+                player.showControlNotice("已取消 AI 字幕翻译")
+            } else if store.canUseAITranslation {
+                player.startAITranslationForCurrentSubtitle(
+                    settings: store.aiTranslationSettings,
+                    capabilities: store.capabilities
+                )
+            } else {
+                store.settingsTab = .servers
+                player.showControlNotice("请先在「设置 → 媒体」启用并配置 AI 翻译模型")
+            }
+            overlay.reveal()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: running ? "stop.circle" : "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12, weight: highlighted ? .semibold : .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(highlighted ? ObsidianPlayer.background : Color.white.opacity(0.90))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                highlighted ? Color.white : Color.white.opacity(0.10),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel(title)
+        .padding(.horizontal, 2)
     }
 
     static func displayTrackTitle(_ raw: String) -> String {
@@ -486,12 +545,193 @@ private struct PopoverOptionRow: View {
     }
 }
 
+extension PlayerView {
+    // MARK: - Subtitle & Audio Adjustments
+
+    var subtitleAdjustments: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if case .adjustable = player.subtitleSizeCapability {
+                HStack(spacing: 4) {
+                    ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.25)], id: \.0) { label, scale in
+                        let selected = abs(player.subtitleScale - scale) < 0.05
+                        Button {
+                            player.subtitleScale = scale
+                            overlay.reveal()
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? ObsidianPlayer.background : Color.white.opacity(0.78))
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(selected ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .accessibilityLabel("字幕字号 \(label)")
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        let all = SubtitleStylePreset.allCases
+                        if let idx = all.firstIndex(of: player.subtitleStylePreset) {
+                            player.subtitleStylePreset = all[(idx + 1) % all.count]
+                        }
+                        overlay.reveal()
+                    } label: {
+                        Text(player.subtitleStylePreset.shortTitle)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.84))
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityLabel("切换字幕样式")
+                    .help("切换字幕样式（当前：\(player.subtitleStylePreset.title)）")
+                }
+            }
+
+            CompactDelayRow(
+                title: "字幕延迟",
+                value: player.controls.subtitleDelay,
+                step: 0.1,
+                unit: "s",
+                hint: "快捷键 Z / X",
+                change: player.setSubtitleDelay
+            )
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+    }
+
+    var audioAdjustments: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
+                .padding(.vertical, 2)
+            CompactDelayRow(
+                title: "音频延迟",
+                value: player.controls.audioDelay * 1000,
+                step: 50,
+                unit: "ms",
+                hint: nil
+            ) {
+                player.setAudioDelay($0 / 1000)
+            }
+            HStack(spacing: 5) {
+                Image(systemName: "speaker.wave.2")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.38))
+                Text(AudioOutputMonitor.currentOutputName())
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.white.opacity(0.45))
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 2)
+    }
+}
+
+struct CompactDelayRow: View {
+    let title: String
+    let value: Double
+    let step: Double
+    let unit: String
+    let hint: String?
+    let change: (Double) -> Void
+
+    private var isZero: Bool { abs(value) < (step * 0.25) }
+
+    private var formattedValue: String {
+        if isZero {
+            return step < 1 ? "0.0\(unit)" : "0\(unit)"
+        }
+        return step < 1
+            ? String(format: "%+.1f%@", value, unit)
+            : String(format: "%+.0f%@", value, unit)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.55))
+                .lineLimit(1)
+
+            if !isZero {
+                Button {
+                    change(0)
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.62))
+                        .frame(width: 20, height: 20)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .help("归零\(hint.map { " · \($0)" } ?? "")")
+                .accessibilityLabel("\(title)归零")
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 0) {
+                stepperButton("chevron.left", label: "提前\(title)") {
+                    change(value - step)
+                }
+
+                Button {
+                    change(0)
+                } label: {
+                    Text(formattedValue)
+                        .font(.system(size: 11, weight: isZero ? .regular : .semibold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(isZero ? Color.white.opacity(0.58) : ObsidianPlayer.textPrimary)
+                        .lineLimit(1)
+                        .frame(minWidth: 50, minHeight: 22)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .disabled(isZero)
+                .help(isZero ? (hint ?? "\(title)正常") : "点击归零\(hint.map { " · \($0)" } ?? "")")
+                .accessibilityLabel("\(title)当前值 \(formattedValue)")
+
+                stepperButton("chevron.right", label: "延后\(title)") {
+                    change(value + step)
+                }
+            }
+            .padding(.horizontal, 2)
+            .frame(height: 24)
+            .background(Color.white.opacity(0.08), in: Capsule())
+        }
+    }
+
+    private func stepperButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.78))
+                .frame(width: 22, height: 22)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
 private struct PopoverFooterButton: View {
     let symbol: String
     let title: String
     var fullWidthLeftAligned: Bool = false
     let action: () -> Void
-    @StateObject private var hover = HoverState()
+    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
@@ -505,19 +745,19 @@ private struct PopoverFooterButton: View {
                     Spacer(minLength: 0)
                 }
             }
-            .foregroundStyle(Color.white.opacity(hover.active ? 0.96 : 0.76))
+            .foregroundStyle(Color.white.opacity(hovered ? 0.96 : 0.76))
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background(
-                Color.white.opacity(hover.active ? 0.12 : (fullWidthLeftAligned ? 0.0 : 0.05)),
+                Color.white.opacity(hovered ? 0.12 : (fullWidthLeftAligned ? 0.0 : 0.05)),
                 in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .onHover { hover.active = $0 }
+        .onHover { hovered = $0 }
     }
 }
 #endif
