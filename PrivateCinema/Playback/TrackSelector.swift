@@ -27,13 +27,20 @@ enum TrackSelector {
         let isExternal: Bool
     }
 
-    /// Semantic track preference remembered per TV series (never stores raw episode track IDs).
+    /// Semantic & exact track preference remembered per TV series, movie, or local file.
     struct SeriesTrackPreference: Codable, Equatable, Sendable {
         var audioLanguage: String?
         var audioTitle: String?
         var subtitleLanguage: String?
         var subtitleTitle: String?
+        var subtitleTrackID: String?
+        var subtitleCodec: String?
         var subtitleDisabled: Bool
+        var secondarySubtitleLanguage: String?
+        var secondarySubtitleTitle: String?
+        var secondarySubtitleTrackID: String?
+        var secondarySubtitleCodec: String?
+        var secondarySubtitleDisabled: Bool
         var updatedAt: Date
 
         init(
@@ -41,15 +48,46 @@ enum TrackSelector {
             audioTitle: String? = nil,
             subtitleLanguage: String? = nil,
             subtitleTitle: String? = nil,
+            subtitleTrackID: String? = nil,
+            subtitleCodec: String? = nil,
             subtitleDisabled: Bool = false,
+            secondarySubtitleLanguage: String? = nil,
+            secondarySubtitleTitle: String? = nil,
+            secondarySubtitleTrackID: String? = nil,
+            secondarySubtitleCodec: String? = nil,
+            secondarySubtitleDisabled: Bool = false,
             updatedAt: Date = Date()
         ) {
             self.audioLanguage = audioLanguage
             self.audioTitle = audioTitle
             self.subtitleLanguage = subtitleLanguage
             self.subtitleTitle = subtitleTitle
+            self.subtitleTrackID = subtitleTrackID
+            self.subtitleCodec = subtitleCodec
             self.subtitleDisabled = subtitleDisabled
+            self.secondarySubtitleLanguage = secondarySubtitleLanguage
+            self.secondarySubtitleTitle = secondarySubtitleTitle
+            self.secondarySubtitleTrackID = secondarySubtitleTrackID
+            self.secondarySubtitleCodec = secondarySubtitleCodec
+            self.secondarySubtitleDisabled = secondarySubtitleDisabled
             self.updatedAt = updatedAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            audioLanguage = try container.decodeIfPresent(String.self, forKey: .audioLanguage)
+            audioTitle = try container.decodeIfPresent(String.self, forKey: .audioTitle)
+            subtitleLanguage = try container.decodeIfPresent(String.self, forKey: .subtitleLanguage)
+            subtitleTitle = try container.decodeIfPresent(String.self, forKey: .subtitleTitle)
+            subtitleTrackID = try container.decodeIfPresent(String.self, forKey: .subtitleTrackID)
+            subtitleCodec = try container.decodeIfPresent(String.self, forKey: .subtitleCodec)
+            subtitleDisabled = try container.decodeIfPresent(Bool.self, forKey: .subtitleDisabled) ?? false
+            secondarySubtitleLanguage = try container.decodeIfPresent(String.self, forKey: .secondarySubtitleLanguage)
+            secondarySubtitleTitle = try container.decodeIfPresent(String.self, forKey: .secondarySubtitleTitle)
+            secondarySubtitleTrackID = try container.decodeIfPresent(String.self, forKey: .secondarySubtitleTrackID)
+            secondarySubtitleCodec = try container.decodeIfPresent(String.self, forKey: .secondarySubtitleCodec)
+            secondarySubtitleDisabled = try container.decodeIfPresent(Bool.self, forKey: .secondarySubtitleDisabled) ?? false
+            updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
         }
     }
 
@@ -80,25 +118,48 @@ enum TrackSelector {
         return selectDefaultAudio(from: tracks)
     }
 
-    /// Matches a remembered per-series subtitle preference semantically before falling back to smart default.
+    /// Matches a remembered per-series, per-movie, or per-file subtitle preference before falling back to smart default.
     static func selectPreferredSubtitle(
         from tracks: [SubtitleCandidate],
-        preference: SeriesTrackPreference?
+        preference: SeriesTrackPreference?,
+        matchExactTrackID: Bool = false
     ) -> SubtitleSelectionResult {
         if let pref = preference {
             if pref.subtitleDisabled {
                 return .disable
             }
-            if pref.subtitleLanguage != nil || pref.subtitleTitle != nil {
+            if pref.subtitleTrackID != nil || pref.subtitleLanguage != nil || pref.subtitleTitle != nil {
                 let prefLang = normalizeLanguage(pref.subtitleLanguage)
                 let prefTitle = normalizedHint(pref.subtitleTitle)
                 let prefTier = subtitlePreferenceTier(title: prefTitle ?? "", lang: prefLang ?? "")
+                let exactID = matchExactTrackID ? pref.subtitleTrackID : nil
                 if let matched = tracks.enumerated().max(by: { lhs, rhs in
-                    let ls = rememberedSubtitleScore(lhs.element, prefLang: prefLang, prefTitle: prefTitle, prefTier: prefTier)
-                    let rs = rememberedSubtitleScore(rhs.element, prefLang: prefLang, prefTitle: prefTitle, prefTier: prefTier)
+                    let ls = rememberedSubtitleScore(
+                        lhs.element,
+                        prefLang: prefLang,
+                        prefTitle: prefTitle,
+                        prefTier: prefTier,
+                        prefTrackID: exactID,
+                        prefCodec: pref.subtitleCodec
+                    )
+                    let rs = rememberedSubtitleScore(
+                        rhs.element,
+                        prefLang: prefLang,
+                        prefTitle: prefTitle,
+                        prefTier: prefTier,
+                        prefTrackID: exactID,
+                        prefCodec: pref.subtitleCodec
+                    )
                     if ls != rs { return ls < rs }
                     return lhs.offset > rhs.offset
-                }), rememberedSubtitleScore(matched.element, prefLang: prefLang, prefTitle: prefTitle, prefTier: prefTier) >= 1000 {
+                }), rememberedSubtitleScore(
+                    matched.element,
+                    prefLang: prefLang,
+                    prefTitle: prefTitle,
+                    prefTier: prefTier,
+                    prefTrackID: exactID,
+                    prefCodec: pref.subtitleCodec
+                ) >= 1000 {
                     return .track(matched.element)
                 }
             }
@@ -107,6 +168,204 @@ enum TrackSelector {
             return .track(fallback)
         }
         return .keepCurrent
+    }
+
+    static func isBitmapCodec(_ codec: String?) -> Bool {
+        let normalized = (codec ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized.contains("pgs") || normalized.contains("hdmv")
+            || normalized.contains("dvd") || normalized.contains("vobsub")
+            || normalized.contains("dvb") || normalized.contains("xsub")
+    }
+
+    /// Infers a canonical ISO-639-2 language code (`"zho"`, `"eng"`, `"jpn"`, `"kor"`, `"fra"`, `"deu"`, etc.)
+    /// from an audio track's language tag and/or title (catching Chinese/Cantonese tracks tagged `und`).
+    static func resolvedAudioLanguage(for track: AudioCandidate) -> String? {
+        if let normalized = normalizeLanguage(track.language) {
+            return normalized
+        }
+        guard let title = track.title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !title.isEmpty else { return nil }
+        if title.contains("国语") || title.contains("國語") || title.contains("粤语") || title.contains("粵語")
+            || title.contains("普通话") || title.contains("中文") || title.contains("华语")
+            || title.contains("mandarin") || title.contains("cantonese") || title.contains("chinese") {
+            return "zho"
+        }
+        if title.contains("英语") || title.contains("英文") || title.contains("english") { return "eng" }
+        if title.contains("日语") || title.contains("日文") || title.contains("japanese") { return "jpn" }
+        if title.contains("韩语") || title.contains("韩文") || title.contains("korean") { return "kor" }
+        if title.contains("法语") || title.contains("法文") || title.contains("french") { return "fra" }
+        if title.contains("德语") || title.contains("德文") || title.contains("german") { return "deu" }
+        if title.contains("西班牙") || title.contains("spanish") { return "spa" }
+        if title.contains("意大利") || title.contains("italian") { return "ita" }
+        if title.contains("俄语") || title.contains("russian") { return "rus" }
+        return nil
+    }
+
+    /// Resolves an optional secondary subtitle track for bilingual playback, honoring per-media/series
+    /// memory first and falling back to audio-language-aware pairing when `autoBilingual` is enabled:
+    /// - Chinese audio (`zho`): stays clean single-language Chinese (never stacks English).
+    /// - English audio (`eng`) or unknown (`nil`): pairs Chinese + English.
+    /// - Other foreign audio (`jpn`, `kor`, `fra`, `deu`, ...): pairs Chinese + matching original-language
+    ///   text track ONLY if present in source (never falls back to second-hand English).
+    /// Never pairs onto bitmap PGS tracks or single-track bilingual subs.
+    static func selectPreferredSecondarySubtitle(
+        from tracks: [SubtitleCandidate],
+        primary: SubtitleCandidate,
+        autoBilingual: Bool,
+        preference: SeriesTrackPreference?,
+        matchExactTrackID: Bool = false,
+        audioLanguage: String? = nil
+    ) -> SubtitleSelectionResult {
+        let primaryIsBitmap = isBitmapCodec(primary.codec)
+        let eligible = tracks.filter { candidate in
+            candidate.id != primary.id && !(primaryIsBitmap && isBitmapCodec(candidate.codec))
+        }
+        guard !eligible.isEmpty else { return .disable }
+
+        if let pref = preference {
+            if pref.secondarySubtitleDisabled {
+                return .disable
+            }
+            if pref.secondarySubtitleTrackID != nil || pref.secondarySubtitleLanguage != nil || pref.secondarySubtitleTitle != nil {
+                let prefLang = normalizeLanguage(pref.secondarySubtitleLanguage)
+                let prefTitle = normalizedHint(pref.secondarySubtitleTitle)
+                let prefTier = subtitlePreferenceTier(title: prefTitle ?? "", lang: prefLang ?? "")
+                let exactID = matchExactTrackID ? pref.secondarySubtitleTrackID : nil
+                if let matched = eligible.enumerated().max(by: { lhs, rhs in
+                    let ls = rememberedSubtitleScore(
+                        lhs.element,
+                        prefLang: prefLang,
+                        prefTitle: prefTitle,
+                        prefTier: prefTier,
+                        prefTrackID: exactID,
+                        prefCodec: pref.secondarySubtitleCodec
+                    )
+                    let rs = rememberedSubtitleScore(
+                        rhs.element,
+                        prefLang: prefLang,
+                        prefTitle: prefTitle,
+                        prefTier: prefTier,
+                        prefTrackID: exactID,
+                        prefCodec: pref.secondarySubtitleCodec
+                    )
+                    if ls != rs { return ls < rs }
+                    return lhs.offset > rhs.offset
+                }), rememberedSubtitleScore(
+                    matched.element,
+                    prefLang: prefLang,
+                    prefTitle: prefTitle,
+                    prefTier: prefTier,
+                    prefTrackID: exactID,
+                    prefCodec: pref.secondarySubtitleCodec
+                ) >= 1000 {
+                    return .track(matched.element)
+                }
+            }
+        }
+
+        guard autoBilingual else { return .disable }
+        // Never auto-stack a secondary track onto a bitmap/PGS primary track: Blu-ray PGS tracks
+        // frequently contain unlabeled 2-line Chinese+English bitmaps and collide with secondary text.
+        guard !primaryIsBitmap else { return .disable }
+        let primaryTitle = (primary.title ?? "").lowercased()
+        let primaryLang = (primary.language ?? "").lowercased()
+        if isBilingualZhEn(title: primaryTitle, lang: primaryLang) {
+            return .disable
+        }
+
+        let normalizedAudio = normalizeLanguage(audioLanguage)
+        // Chinese-language films/dubs never need an automatic secondary translation track.
+        if normalizedAudio == "zho" {
+            return .disable
+        }
+
+        let primaryIsChinese = isSimplifiedChinese(title: primaryTitle, lang: primaryLang)
+            || isTraditionalChinese(title: primaryTitle, lang: primaryLang)
+            || isGenericChinese(title: primaryTitle, lang: primaryLang)
+        let primaryIsEnglish = isEnglish(title: primaryTitle, lang: primaryLang)
+
+        let textEligible = eligible.filter { !isBitmapCodec($0.codec) && !$0.isForced }
+
+        // Non-English foreign films (Japanese/Korean/French/German/etc.): only pair with an existing
+        // original-language text subtitle from the source; never stack second-hand English translation.
+        if let foreignLang = normalizedAudio, foreignLang != "eng" {
+            guard primaryIsChinese else { return .disable }
+            let nativePool = textEligible.filter { candidate in
+                let t = (candidate.title ?? "").lowercased()
+                let l = (candidate.language ?? "").lowercased()
+                guard !isBilingualZhEn(title: t, lang: l) else { return false }
+                return matchesForeignLanguage(candidate, canonicalCode: foreignLang)
+            }
+            if let best = selectBestForeignCompanion(from: nativePool) {
+                return .track(best)
+            }
+            return .disable
+        }
+
+        let targetPool: [SubtitleCandidate]
+        if primaryIsChinese {
+            targetPool = textEligible.filter {
+                let t = ($0.title ?? "").lowercased()
+                let l = ($0.language ?? "").lowercased()
+                return !isBilingualZhEn(title: t, lang: l) && isEnglish(title: t, lang: l)
+            }
+        } else if primaryIsEnglish {
+            targetPool = textEligible.filter {
+                let t = ($0.title ?? "").lowercased()
+                let l = ($0.language ?? "").lowercased()
+                return !isBilingualZhEn(title: t, lang: l)
+                    && (isSimplifiedChinese(title: t, lang: l)
+                        || isTraditionalChinese(title: t, lang: l)
+                        || isGenericChinese(title: t, lang: l))
+            }
+        } else {
+            return .disable
+        }
+
+        if let best = selectDefaultSubtitle(from: targetPool) {
+            return .track(best)
+        }
+        return .disable
+    }
+
+    private static func matchesForeignLanguage(_ track: SubtitleCandidate, canonicalCode: String) -> Bool {
+        if normalizeLanguage(track.language) == canonicalCode { return true }
+        let title = (track.title ?? "").lowercased()
+        let titleHints: [String: [String]] = [
+            "jpn": ["japanese", "日本語", "日语", "日文", "jpn"],
+            "kor": ["korean", "한국어", "韩语", "韩文", "kor"],
+            "fra": ["french", "français", "francais", "法语", "法文"],
+            "deu": ["german", "deutsch", "德语", "德文"],
+            "spa": ["spanish", "español", "espanol", "西班牙语", "西语"],
+            "ita": ["italian", "italiano", "意大利语", "意语"],
+            "rus": ["russian", "русский", "俄语", "俄文"]
+        ]
+        if let hints = titleHints[canonicalCode], hints.contains(where: { title.contains($0) }) {
+            return true
+        }
+        return false
+    }
+
+    private static func selectBestForeignCompanion(from pool: [SubtitleCandidate]) -> SubtitleCandidate? {
+        guard !pool.isEmpty else { return nil }
+        return pool.enumerated().max { lhs, rhs in
+            let ls = foreignCompanionScore(lhs.element)
+            let rs = foreignCompanionScore(rhs.element)
+            if ls != rs { return ls < rs }
+            return lhs.offset > rhs.offset
+        }?.element
+    }
+
+    private static func foreignCompanionScore(_ track: SubtitleCandidate) -> Int {
+        let title = (track.title ?? "").lowercased()
+        var score = 0
+        let codec = (track.codec ?? "").lowercased()
+        if codec == "ass" || codec == "ssa" { score += 300 }
+        else if codec == "subrip" || codec == "srt" || codec == "webvtt" || codec == "vtt" { score += 200 }
+        if track.isSDH || title.contains("sdh") || title.contains("cc") || title.contains("hearing") { score -= 500 }
+        if title.contains("signs") || title.contains("songs") || title.contains("forced") { score -= 2_000 }
+        if track.isDefault { score += 50 }
+        return score
     }
 
     /// Selects the preferred audio track following PRD FR-07.02:
@@ -221,22 +480,34 @@ enum TrackSelector {
         let isForced = track.isForced || title.contains("forced") || title.contains("强制") || title.contains("特效字幕仅")
         let isSignsOnly = title.contains("signs") || title.contains("songs") || title.contains("屏幕字")
 
+        let isBitmap = isBitmapCodec(track.codec)
+        let isChineseTier: Bool
         let tier: Int
         if isBilingualZhEn(title: title, lang: lang) {
+            isChineseTier = true
             tier = 40_000 + (isTraditional(title: title, lang: lang) ? 0 : 1_000)
         } else if isSimplifiedChinese(title: title, lang: lang) {
+            isChineseTier = true
             tier = 30_000
         } else if isTraditionalChinese(title: title, lang: lang) {
+            isChineseTier = true
             tier = 20_000
         } else if isGenericChinese(title: title, lang: lang) {
+            isChineseTier = true
             tier = 28_000
         } else if isEnglish(title: title, lang: lang) {
+            isChineseTier = false
             tier = 10_000
         } else {
             return nil
         }
 
+        // Prioritize clean text subtitles (ASS/SRT/VTT) over bitmap PGS/VobSub within the same
+        // language family, while keeping Chinese PGS ahead of English text when no Chinese text exists.
         var score = tier
+        if !isBitmap {
+            score += isChineseTier ? 25_000 : 2_000
+        }
         if isForced || isSignsOnly { score -= 5_000 }
         if isSDH { score -= 1_500 }
         let codec = (track.codec ?? "").lowercased()
@@ -291,7 +562,7 @@ enum TrackSelector {
               !value.isEmpty, value != "und", value != "unknown" else { return nil }
         switch value {
         case "en", "eng", "english": return "eng"
-        case "zh", "chi", "zho", "cmn", "zh-cn", "zh-tw", "zh-hk", "zh-hans", "zh-hant", "chinese": return "zho"
+        case "zh", "chi", "zho", "cmn", "yue", "zh-cn", "zh-tw", "zh-hk", "zh-hans", "zh-hant", "chinese", "cantonese", "mandarin": return "zho"
         case "ja", "jpn", "japanese": return "jpn"
         case "ko", "kor", "korean": return "kor"
         case "fr", "fra", "fre", "french": return "fra"
@@ -348,9 +619,14 @@ enum TrackSelector {
         _ track: SubtitleCandidate,
         prefLang: String?,
         prefTitle: String?,
-        prefTier: String?
+        prefTier: String?,
+        prefTrackID: String? = nil,
+        prefCodec: String? = nil
     ) -> Int {
         var score = 0
+        if let prefTrackID, !prefTrackID.isEmpty, track.id == prefTrackID {
+            score += 3_000
+        }
         let trackLang = normalizeLanguage(track.language)
         let trackTitle = normalizedHint(track.title) ?? ""
         let trackTier = subtitlePreferenceTier(title: trackTitle, lang: track.language?.lowercased() ?? "")
@@ -368,6 +644,15 @@ enum TrackSelector {
             score += 1_200
         }
         if score > 0 {
+            if let prefCodec, !prefCodec.isEmpty {
+                let normPrefCodec = prefCodec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let normTrackCodec = (track.codec ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if normPrefCodec == normTrackCodec {
+                    score += 500
+                } else if isBitmapCodec(normPrefCodec) == isBitmapCodec(normTrackCodec) {
+                    score += 300
+                }
+            }
             if track.isForced { score -= 500 }
             if track.isSDH { score -= 200 }
             if track.isDefault { score += 40 }

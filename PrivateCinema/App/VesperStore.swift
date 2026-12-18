@@ -546,8 +546,9 @@ final class VesperStore: ObservableObject {
         async let metaBytes = metadataCache.diskUsageBytes()
         async let indexBytes = searchIndex.diskUsageBytes()
         async let subtitleBytes = SubtitleCache.shared.diskUsageBytes()
+        async let extractedSubtitleBytes = ExtractedSubtitleCache.shared.diskUsageBytes()
         async let enrichmentBytes = MetadataEnrichmentCache.shared.diskUsageBytes()
-        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + enrichmentBytes)
+        cacheSizeBytes = await (artBytes + catalogBytes + metaBytes + indexBytes + subtitleBytes + extractedSubtitleBytes + enrichmentBytes)
     }
 
     func clearCaches() async {
@@ -561,6 +562,7 @@ final class VesperStore: ObservableObject {
         await metadataCache.clearAll()
         await searchIndex.clearAll()
         await SubtitleCache.shared.clear()
+        await ExtractedSubtitleCache.shared.clear()
         indexedLibraryRecords = []
         libraryIndexUpdatedAt = nil
         cachedAt = nil

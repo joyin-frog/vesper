@@ -301,7 +301,38 @@ struct IOSSettingsView: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("字幕高度")
+                    Spacer()
+                    Text(SubtitleRenderConfig.formattedPositionOffset(player.subtitlePosition))
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(Cinema.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { SubtitleRenderConfig.defaultPosition - player.subtitlePosition },
+                        set: { player.subtitlePosition = SubtitleRenderConfig.clampPosition(SubtitleRenderConfig.defaultPosition - $0.rounded()) }
+                    ),
+                    in: 0...50
+                )
+                .accessibilityLabel("字幕高度")
+            }
+
+            Toggle("宽屏允许落入下黑边", isOn: $player.subtitleUseMargins)
+
             Toggle("保留 ASS 特效排版", isOn: $player.preserveSubtitleStyle)
+
+            Picker("双语布局", selection: $player.bilingualSubtitleLayout) {
+                ForEach(BilingualSubtitleLayout.allCases) { layout in
+                    Text(layout.title).tag(layout)
+                }
+            }
+
+            Toggle("优先自动开启双语字幕", isOn: $player.autoBilingualSubtitles)
+            Toggle("图片字幕柔化去锯齿", isOn: $player.bitmapSubtitleSoften)
+            Toggle("图片字幕灰度显示", isOn: $player.bitmapSubtitleGrayscale)
 
             Toggle("自动下载缺失字幕", isOn: $store.autoDownloadSubtitlesEnabled)
 

@@ -312,14 +312,12 @@ struct PlayerView: View {
             syncFullScreenState()
             overlay.reveal()
             installKeyMonitor()
-            player.setSubtitleOSDShift(showOSD && !player.ended)
         }
         .onDisappear {
             onOSDVisibilityChanged?(true)
             overlay.cancelRightKeyHold(player: player)
             overlay.resetTransientChrome()
             overlay.removeKeyMonitor()
-            player.setSubtitleOSDShift(false)
         }
         .onChange(of: player.isPresented) { _, presented in
             if presented {
@@ -360,20 +358,15 @@ struct PlayerView: View {
         }
         .onChange(of: showOSD, initial: true) { _, visible in
             onOSDVisibilityChanged?(visible)
-            player.setSubtitleOSDShift(visible && !player.ended)
             if !visible {
                 hideCursorIfAppropriate()
             }
-        }
-        .onChange(of: player.subtitleSizeCapability) { _, _ in
-            player.setSubtitleOSDShift(showOSD && !player.ended)
         }
         .onChange(of: player.controlNotice) { _, notice in
             if let notice { overlay.showTransientHUD(icon: "checkmark.circle", text: notice.text, durationMs: 2200) }
         }
         .onChange(of: player.loading) { _, loading in if !loading { overlay.reveal() } }
         .onChange(of: player.ended) { _, ended in
-            player.setSubtitleOSDShift(showOSD && !ended)
             if ended {
                 overlay.cancelRightKeyHold(player: player)
                 overlay.resetTransientChrome()

@@ -17,7 +17,12 @@ final class PlaybackSession {
     var autoSkipIntro: Bool { didSet { defaults.set(autoSkipIntro, forKey: "autoSkipIntro") } }
     var skipOutroToNext: Bool { didSet { defaults.set(skipOutroToNext, forKey: "skipOutroToNext") } }
     let subtitleCache: SubtitleCache
+    let extractedSubtitleCache: ExtractedSubtitleCache
     @ObservationIgnored var cachedSubtitleTask: Task<Void, Never>?
+    @ObservationIgnored var subtitleAutoAlignTask: Task<Void, Never>?
+    @ObservationIgnored var smartSubtitleTask: Task<Void, Never>?
+    @ObservationIgnored var smartSubtitleGeneration = UUID()
+    @ObservationIgnored var referenceSubtitleSpansCache: [String: [SubtitleTimeSpan]] = [:]
     @ObservationIgnored var manualSubtitleSelection = false
     @ObservationIgnored var localSubtitleFiles: Set<URL> = []
     var screenshotInFlight = false
@@ -106,7 +111,12 @@ final class PlaybackSession {
     }
     var subtitlePosition: Double {
         didSet {
-            defaults.set(subtitlePosition, forKey: "subtitlePosition")
+            let clamped = SubtitleRenderConfig.clampPosition(subtitlePosition)
+            if subtitlePosition != clamped {
+                subtitlePosition = clamped
+                return
+            }
+            defaults.set(clamped, forKey: "subtitlePosition")
             applySubtitlePosition()
         }
     }
@@ -114,6 +124,7 @@ final class PlaybackSession {
         didSet {
             defaults.set(subtitleFont, forKey: "subtitleFont")
             applySubtitleScaleSettings()
+            refreshMergedBilingualASSIfNeeded()
         }
     }
     var preserveSubtitleStyle: Bool {
@@ -126,6 +137,7 @@ final class PlaybackSession {
         didSet {
             defaults.set(subtitleStylePreset.rawValue, forKey: "subtitleStylePreset")
             applySubtitleScaleSettings()
+            refreshMergedBilingualASSIfNeeded()
         }
     }
     var subtitleHDRComfort: Bool {
@@ -133,6 +145,70 @@ final class PlaybackSession {
             defaults.set(subtitleHDRComfort, forKey: "subtitleHDRComfort")
             applySubtitleScaleSettings()
         }
+    }
+    var subtitleUseMargins: Bool {
+        didSet {
+            defaults.set(subtitleUseMargins, forKey: "subtitleUseMargins")
+            applySubtitleScaleSettings()
+            refreshMergedBilingualASSIfNeeded()
+        }
+    }
+    var bitmapSubtitleSoften: Bool {
+        didSet {
+            defaults.set(bitmapSubtitleSoften, forKey: "bitmapSubtitleSoften")
+            applySubtitleScaleSettings()
+        }
+    }
+    var bitmapSubtitleGrayscale: Bool {
+        didSet {
+            defaults.set(bitmapSubtitleGrayscale, forKey: "bitmapSubtitleGrayscale")
+            applySubtitleScaleSettings()
+        }
+    }
+    var bilingualSubtitleLayout: BilingualSubtitleLayout {
+        didSet {
+            defaults.set(bilingualSubtitleLayout.rawValue, forKey: "bilingualSubtitleLayout")
+            applySubtitleScaleSettings()
+            syncBilingualPipeline()
+        }
+    }
+    var autoBilingualSubtitles: Bool {
+        didSet {
+            defaults.set(autoBilingualSubtitles, forKey: "autoBilingualSubtitles")
+            if current != nil {
+                handleSmartBilingualPreferenceChanged()
+            }
+        }
+    }
+
+    enum SmartSubtitleStatus: Equatable {
+        case idle
+        case smartBilingual
+        case nativeBilingual
+        case effectsPreserved
+        case pgsFallback
+        case manualOverride
+
+        var badgeTitle: String? {
+            switch self {
+            case .idle: nil
+            case .smartBilingual: "智能双语"
+            case .nativeBilingual: "原轨双语"
+            case .effectsPreserved: "特效原排"
+            case .pgsFallback: "原盘 PGS"
+            case .manualOverride: nil
+            }
+        }
+    }
+
+    var primarySubtitleID: String?
+    var secondarySubtitleID: String?
+    var smartSubtitleStatus: SmartSubtitleStatus = .idle
+    var isBilingualActive: Bool {
+        primarySubtitleID != nil && secondarySubtitleID != nil
+    }
+    var secondarySubtitleTitle: String? {
+        subtitles.first(where: \.secondarySelected)?.title
     }
 
     static let subtitleFonts = [
@@ -145,23 +221,52 @@ final class PlaybackSession {
     ]
 
     var subtitleRenderParameters: SubtitleRenderConfig.Parameters {
-        SubtitleRenderConfig.Parameters(
+        let marginBehavior = surface.effectiveMarginBehavior
+        let nativeDualMode: (isSubordinateText: Bool, secondaryBelowPrimary: Bool) = {
+            guard activeMergedBilingualPath == nil,
+                  let primaryID = primarySubtitleID,
+                  let secondaryID = secondarySubtitleID else { return (false, false) }
+            let primaryIsBitmap = subtitles.first(where: { $0.id == primaryID })?.isBitmap
+                ?? TrackSelector.isBitmapCodec(lastSubtitleCandidates.first(where: { $0.id == primaryID })?.codec)
+            let secondaryIsBitmap = subtitles.first(where: { $0.id == secondaryID })?.isBitmap
+                ?? TrackSelector.isBitmapCodec(lastSubtitleCandidates.first(where: { $0.id == secondaryID })?.codec)
+            let subordinate = primaryIsBitmap && !secondaryIsBitmap
+            // Keep Primary above Secondary in every native dual combination:
+            // when secondary is PGS, mpv forces PGS into `sid` (bottom) and text primary into `secondary-sid` (top).
+            let below = !(secondaryIsBitmap && !primaryIsBitmap)
+            return (subordinate, below)
+        }()
+        return SubtitleRenderConfig.Parameters(
             font: subtitleFont,
             scale: subtitleScale,
-            position: subtitleOSDRaised ? min(subtitlePosition, 86) : subtitlePosition,
+            position: subtitlePosition,
             preserveASSStyle: preserveSubtitleStyle,
             preset: subtitleStylePreset,
-            hdrComfortWhite: subtitleHDRComfort
+            hdrComfortWhite: subtitleHDRComfort,
+            useMarginsInLetterbox: subtitleUseMargins,
+            effectiveUseMargins: marginBehavior.useMargins,
+            safeExtraMarginY: marginBehavior.extraMarginY,
+            maxSafePosition: marginBehavior.maxSafePosition,
+            bitmapSoften: bitmapSubtitleSoften,
+            bitmapGrayscale: bitmapSubtitleGrayscale,
+            bilingualLayout: bilingualSubtitleLayout,
+            usingMergedBilingualASS: activeMergedBilingualPath != nil,
+            nativeSecondaryIsSubordinateText: nativeDualMode.isSubordinateText,
+            nativeSecondaryBelowPrimary: nativeDualMode.secondaryBelowPrimary
         )
     }
 
     func resetSubtitleAppearance() {
         subtitleScale = 1
-        subtitlePosition = 100
+        subtitlePosition = SubtitleRenderConfig.defaultPosition
         subtitleFont = "PingFang SC"
         preserveSubtitleStyle = true
         subtitleStylePreset = .cinema
         subtitleHDRComfort = true
+        subtitleUseMargins = false
+        bitmapSubtitleSoften = true
+        bitmapSubtitleGrayscale = false
+        bilingualSubtitleLayout = .bottomStacked
     }
 
     func prewarmEngineIfNeeded() {
@@ -185,6 +290,8 @@ final class PlaybackSession {
         let id: String
         let title: String
         let selected: Bool
+        var secondarySelected: Bool = false
+        var isBitmap: Bool = false
     }
 
     struct CompatibleRetry {
@@ -265,6 +372,14 @@ final class PlaybackSession {
     }
     @ObservationIgnored var subtitleLoadTask: Task<Void, Never>?
     @ObservationIgnored var subtitleSelectionID = UUID()
+    @ObservationIgnored var secondarySubtitleLoadTask: Task<Void, Never>?
+    @ObservationIgnored var secondarySubtitleSelectionID = UUID()
+    @ObservationIgnored var bilingualMergeTask: Task<Void, Never>?
+    @ObservationIgnored var bilingualMergeGeneration = UUID()
+    @ObservationIgnored var activeMergedBilingualPath: String?
+    @ObservationIgnored var temporaryMergedBilingualFiles: Set<URL> = []
+    @ObservationIgnored var bilingualCueCache: [String: [BilingualSubtitleMerger.Cue]] = [:]
+    @ObservationIgnored var rawMPVTracks: [MPVMetalSurface.TrackSnapshot] = []
     @ObservationIgnored var mediaSegments: [MediaSegment] = []
     @ObservationIgnored var dismissedSkipSegments: Set<String> = []
     @ObservationIgnored var subtitleOSDRaised = false
@@ -280,8 +395,13 @@ final class PlaybackSession {
     @ObservationIgnored weak var activeStore: VesperStore?
     let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard, subtitleCache: SubtitleCache = .shared) {
+    init(
+        defaults: UserDefaults = .standard,
+        subtitleCache: SubtitleCache = .shared,
+        extractedSubtitleCache: ExtractedSubtitleCache = .shared
+    ) {
         self.subtitleCache = subtitleCache
+        self.extractedSubtitleCache = extractedSubtitleCache
         self.defaults = defaults
         self.autoSkipIntro = defaults.bool(forKey: "autoSkipIntro")
         self.skipOutroToNext = defaults.bool(forKey: "skipOutroToNext")
@@ -315,21 +435,29 @@ final class PlaybackSession {
         self.dolbyVisionMode = savedDVMode ?? .auto
         let savedSubScale = defaults.object(forKey: "subtitleScale") as? Double
         self.subtitleScale = savedSubScale.map { min(max($0, 0.6), 1.8) } ?? 1.0
-        let savedPosition = defaults.object(forKey: "subtitlePosition") as? Double ?? 100
-        self.subtitlePosition = savedPosition.isFinite ? min(max(savedPosition, 50), 100) : 100
+        let savedPosition = defaults.object(forKey: "subtitlePosition") as? Double ?? SubtitleRenderConfig.defaultPosition
+        self.subtitlePosition = SubtitleRenderConfig.clampPosition(savedPosition)
         let savedFont = defaults.string(forKey: "subtitleFont") ?? "PingFang SC"
         self.subtitleFont = Self.subtitleFonts.contains { $0.1 == savedFont } ? savedFont : "PingFang SC"
         self.preserveSubtitleStyle = defaults.object(forKey: "preserveSubtitleStyle") as? Bool ?? true
         let savedPreset = defaults.string(forKey: "subtitleStylePreset")
-            .flatMap(SubtitleStylePreset.init(rawValue:))
+            .flatMap(SubtitleStylePreset.fromPersistedValue)
         self.subtitleStylePreset = savedPreset ?? .cinema
         self.subtitleHDRComfort = defaults.object(forKey: "subtitleHDRComfort") as? Bool ?? true
+        self.subtitleUseMargins = defaults.object(forKey: "subtitleUseMargins") as? Bool ?? false
+        self.bitmapSubtitleSoften = true
+        self.bitmapSubtitleGrayscale = false
+        self.bilingualSubtitleLayout = .bottomStacked
+        self.autoBilingualSubtitles = defaults.object(forKey: "autoBilingualSubtitles") as? Bool ?? false
         surface.setVideoReadyHandler { [weak self] in
             guard let self, self.current != nil, !self.videoReady else { return }
             self.videoReady = true
             self.surface.syncMetalLayerGeometry()
             self.surface.setVideoLayerVisible(true)
             self.poll()
+        }
+        surface.setMarginBehaviorHandler { [weak self] _ in
+            self?.refreshMergedBilingualASSIfNeeded()
         }
         surface.configureInitialPreferences(
             hdrPassthrough: self.hdrPassthrough,

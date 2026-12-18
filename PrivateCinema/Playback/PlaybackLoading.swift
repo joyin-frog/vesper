@@ -89,7 +89,8 @@ extension PlaybackSession {
                 userID: session.userID
             ) { [weak self] cached in
                 guard let self, self.currentID == id else { return }
-                self.mountCachedSubtitle(cached)
+                guard !self.manualSubtitleSelection else { return }
+                self.mountCachedSubtitle(cached, rememberForMedia: false)
                 self.showControlNotice("已自动匹配并加载字幕")
             }
             if let resolvedSpec = TrickplaySpec.resolve(
@@ -205,6 +206,9 @@ extension PlaybackSession {
         loadingSeasonEpisodes = false
         audioTracks = []
         subtitles = []
+        primarySubtitleID = nil
+        secondarySubtitleID = nil
+        smartSubtitleStatus = .idle
         subtitleSizeCapability = .none
         chapters = []
         activeSkipSegment = nil

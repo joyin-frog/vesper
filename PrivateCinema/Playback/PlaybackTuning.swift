@@ -187,11 +187,11 @@ enum PlaybackTuning {
             ("stream-buffer-size", streamBufferSize),
             ("demuxer-lavf-probesize", demuxerProbeSize),
             ("demuxer-lavf-analyzeduration", demuxerAnalyzeDuration),
-            // Keep subtitle preroll off on remote HTTP streams so 80–90 Mbps PGS Remuxes don't download
-            // extra multi-second clusters before first frame or on every seek; enabled per-load for local files.
-            ("demuxer-mkv-subtitle-preroll", "no"),
+            // Keep 1-second MKV subtitle preroll and start-time probing enabled so seeks across keyframes
+            // never drop active cues and external/merged subtitles stay anchored on non-zero PTS remuxes.
+            ("demuxer-mkv-subtitle-preroll", "yes"),
             ("demuxer-mkv-subtitle-preroll-secs", "1"),
-            ("demuxer-mkv-probe-start-time", "no"),
+            ("demuxer-mkv-probe-start-time", "yes"),
             // Keep default `hr-seek=no` so initial `loadfile ... start=X` resume jumps land immediately on
             // the nearest keyframe; explicit `seek()` calls still pass `absolute+exact` when appropriate.
             ("hr-seek", "no"),

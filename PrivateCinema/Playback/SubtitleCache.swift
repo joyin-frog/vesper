@@ -53,7 +53,8 @@ actor SubtitleCache {
         title: String,
         language: String?,
         remoteID: Int? = nil,
-        scope: SubtitleCacheScope
+        scope: SubtitleCacheScope,
+        setAsActive: Bool = true
     ) throws -> Cached {
         try Task.checkCancellation()
         guard data.count <= SubtitleTranscoder.maximumBytes, !data.isEmpty else { throw CocoaError(.fileReadTooLarge) }
@@ -74,7 +75,9 @@ actor SubtitleCache {
 
         let entry = Selection(file: filename, title: title, language: language, remoteID: remoteID)
         manifest.entries.append(entry)
-        manifest.activeFile = filename
+        if setAsActive {
+            manifest.activeFile = filename
+        }
         try saveManifest(manifest, in: directory)
         return Cached(url: fileURL, file: filename, title: title, language: language, remoteID: remoteID)
     }
@@ -183,5 +186,134 @@ enum OpenSubtitlesHash {
             }
         }
         return String(format: "%016llx", hash)
+    }
+}
+
+/// Account- and server-isolated persistent disk cache for Jellyfin-extracted subtitle tracks
+/// (both embedded MKV tracks extracted via server `ffmpeg` and external server sidecar tracks),
+/// eliminating repeated NAS extraction wait times on track switches, bilingual merges, and replays.
+struct ExtractedSubtitleKey: Hashable, Sendable {
+    let serverID: String
+    let userID: String
+    let itemID: String
+    let sourceID: String
+    let streamIndex: Int
+
+    var digest: String {
+        let payload = (try? JSONEncoder().encode([serverID, userID, itemID, sourceID, String(streamIndex)])) ?? Data()
+        return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+actor ExtractedSubtitleCache {
+    static let shared = ExtractedSubtitleCache()
+    static let defaultMaxBytes = 64 * 1_024 * 1_024 // 64 MiB
+    static let maxSingleFileBytes = 32 * 1_024 * 1_024 // 32 MiB
+
+    let root: URL
+    private let maxTotalBytes: Int
+
+    init(directory: URL? = nil, maxTotalBytes: Int = defaultMaxBytes) {
+        self.root = (directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Vesper/ExtractedSubtitles", isDirectory: true))
+            .standardizedFileURL
+        self.maxTotalBytes = max(maxTotalBytes, 1_024 * 1_024)
+    }
+
+    nonisolated func owns(path: String) -> Bool {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        return standardized.hasPrefix(prefix)
+    }
+
+    func cachedFile(for key: ExtractedSubtitleKey, expectedExtension: String) -> URL? {
+        let fileURL = fileURL(for: key, fileExtension: expectedExtension)
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0 else {
+            return nil
+        }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: fileURL.path)
+        return fileURL
+    }
+
+    func store(from sourceURL: URL, for key: ExtractedSubtitleKey, fileExtension: String) throws -> URL {
+        try Task.checkCancellation()
+        let values = try sourceURL.resourceValues(forKeys: [.fileSizeKey])
+        let size = values.fileSize ?? 0
+        guard size > 0, size <= Self.maxSingleFileBytes else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let destination = fileURL(for: key, fileExtension: fileExtension)
+        let data = try Data(contentsOf: sourceURL)
+        guard !data.isEmpty else { throw URLError(.zeroByteResource) }
+        try data.write(to: destination, options: .atomic)
+        trimIfNeeded(preserving: destination)
+        return destination
+    }
+
+    func remove(for key: ExtractedSubtitleKey, fileExtension: String) {
+        let target = fileURL(for: key, fileExtension: fileExtension)
+        try? FileManager.default.removeItem(at: target)
+    }
+
+    func remove(url: URL) {
+        guard owns(path: url.path) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func diskUsageBytes() -> Int {
+        guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey]) else {
+            return 0
+        }
+        return files.compactMap { $0 as? URL }.reduce(0) {
+            $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    func clear() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func fileURL(for key: ExtractedSubtitleKey, fileExtension: String) -> URL {
+        let cleanExt = sanitizeExtension(fileExtension)
+        return root.appendingPathComponent("\(key.digest).\(cleanExt)")
+    }
+
+    private func sanitizeExtension(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let allowed = lower.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return allowed.isEmpty ? "srt" : String(allowed.prefix(8))
+    }
+
+    private func trimIfNeeded(preserving protectedURL: URL) {
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        struct Entry {
+            let url: URL
+            let size: Int
+            let modified: Date
+        }
+        var total = 0
+        var entries: [Entry] = []
+        for url in contents {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let size = values?.fileSize ?? 0
+            total += size
+            entries.append(Entry(url: url, size: size, modified: values?.contentModificationDate ?? .distantPast))
+        }
+        guard total > maxTotalBytes else { return }
+        let protectedPath = protectedURL.standardizedFileURL.path
+        for entry in entries.sorted(by: { $0.modified < $1.modified }) {
+            guard total > maxTotalBytes else { break }
+            if entry.url.standardizedFileURL.path == protectedPath { continue }
+            try? FileManager.default.removeItem(at: entry.url)
+            total -= entry.size
+        }
     }
 }

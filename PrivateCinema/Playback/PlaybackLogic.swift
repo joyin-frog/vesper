@@ -176,6 +176,8 @@ enum PlaybackLogic {
         let title: String?
         let language: String?
         let selected: Bool
+        var secondarySelected: Bool = false
+        var codec: String? = nil
         let externalFilename: String?
     }
 
@@ -183,6 +185,7 @@ enum PlaybackLogic {
         let index: Int
         let title: String
         let url: String
+        var codec: String? = nil
     }
 
     struct Chapter: Identifiable, Equatable, Sendable {
@@ -441,32 +444,72 @@ enum PlaybackLogic {
     static func mergeSubtitles(
         mpvTracks: [RawSubtitleTrack],
         externalSources: [ExternalSubtitleSource],
-        loadedExternalURLs: [Int: String]
+        loadedExternalURLs: [Int: String],
+        overriddenPrimaryID: String? = nil,
+        overriddenSecondaryID: String? = nil
     ) -> [PlaybackSession.Track] {
         let externalByURL = Dictionary(
             externalSources.map { ($0.url, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let loadedPathToServerID: [String: String] = Dictionary(
+            loadedExternalURLs.map { ($0.value, "server-\($0.key)") },
             uniquingKeysWith: { first, _ in first }
         )
         var loadedURLs = Set<String>()
         var result: [PlaybackSession.Track] = []
 
         for track in mpvTracks {
+            if BilingualSubtitleMerger.isMergedTrackFilename(track.externalFilename) {
+                continue
+            }
             var displayTitle = track.title ?? track.language ?? "轨道 \(track.id)"
+            var serverAlias: String?
             if let filename = track.externalFilename {
                 loadedURLs.insert(filename)
                 if let matched = externalByURL[filename] {
                     displayTitle = matched.title
                 }
+                serverAlias = loadedPathToServerID[filename]
             }
-            result.append(PlaybackSession.Track(id: track.id, title: displayTitle, selected: track.selected))
+            let isPrimary: Bool
+            if let overriddenPrimaryID {
+                isPrimary = track.id == overriddenPrimaryID || (serverAlias != nil && serverAlias == overriddenPrimaryID)
+            } else {
+                isPrimary = track.selected
+            }
+            let isSecondary: Bool
+            if let overriddenSecondaryID {
+                isSecondary = track.id == overriddenSecondaryID || (serverAlias != nil && serverAlias == overriddenSecondaryID)
+            } else {
+                isSecondary = track.secondarySelected
+            }
+            result.append(PlaybackSession.Track(
+                id: track.id,
+                title: displayTitle,
+                selected: isPrimary,
+                secondarySelected: isSecondary,
+                isBitmap: TrackSelector.isBitmapCodec(track.codec)
+            ))
         }
 
         for external in externalSources {
             if loadedURLs.contains(external.url) { continue }
             if let loaded = loadedExternalURLs[external.index], loadedURLs.contains(loaded) { continue }
-            result.append(PlaybackSession.Track(id: "server-\(external.index)", title: external.title, selected: false))
+            let extID = "server-\(external.index)"
+            result.append(PlaybackSession.Track(
+                id: extID,
+                title: external.title,
+                selected: overriddenPrimaryID == extID,
+                secondarySelected: overriddenSecondaryID == extID,
+                isBitmap: TrackSelector.isBitmapCodec(external.codec)
+            ))
         }
-        return result
+        // Keep text subtitles (SRT/ASS/VTT) cleanly above bitmap tracks (PGS/VobSub) so users find
+        // crisp stylable subtitles immediately while preserving relative order inside each group.
+        let textTracks = result.filter { !$0.isBitmap }
+        let bitmapTracks = result.filter(\.isBitmap)
+        return textTracks + bitmapTracks
     }
 
     static func parseJellyfinDate(_ value: String) -> Date? {

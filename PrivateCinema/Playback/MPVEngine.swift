@@ -37,6 +37,7 @@ final class MPVEngine: @unchecked Sendable {
     var desiredVolume = 100.0
     var desiredMuted = false
     var desiredSubtitleParams = SubtitleRenderConfig.Parameters()
+    private var appliedSubtitleProperties: [String: String] = [:]
     var transition = PlaybackLogic.LoadTransitionState()
     var seekCoalescer = PlaybackTuning.SeekCoalescer()
     var latestSeekRevision: UInt64 = 0
@@ -53,6 +54,11 @@ final class MPVEngine: @unchecked Sendable {
     var onVideoLayoutChanged: (@Sendable (MPVMetalSurface.VideoLayout?) -> Void)?
     var onVideoReadyChanged: (@Sendable () -> Void)?
     var lastReportedLayout: MPVMetalSurface.VideoLayout?
+    var latestMarginBehavior = SubtitleRenderConfig.EffectiveMarginBehavior(
+        useMargins: false,
+        extraMarginY: 0,
+        maxSafePosition: SubtitleRenderConfig.maxPosition
+    )
 
     init(
         metalLayerPointer: Int64,
@@ -138,9 +144,48 @@ final class MPVEngine: @unchecked Sendable {
     func updateSubtitleRenderParameters(_ params: SubtitleRenderConfig.Parameters) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.desiredSubtitleParams = params
+            var merged = params
+            merged.effectiveUseMargins = self.latestMarginBehavior.useMargins
+            merged.safeExtraMarginY = self.latestMarginBehavior.extraMarginY
+            merged.maxSafePosition = self.latestMarginBehavior.maxSafePosition
+            self.desiredSubtitleParams = merged
             if self.mpv != nil {
-                self.applySubtitleProperties(params)
+                self.applySubtitleProperties(merged)
+            }
+        }
+    }
+
+    func updateSubtitlePositionOnly(_ params: SubtitleRenderConfig.Parameters) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var merged = self.desiredSubtitleParams
+            merged.position = params.position
+            merged.bilingualLayout = params.bilingualLayout
+            merged.useMarginsInLetterbox = params.useMarginsInLetterbox
+            merged.effectiveUseMargins = self.latestMarginBehavior.useMargins
+            merged.safeExtraMarginY = self.latestMarginBehavior.extraMarginY
+            merged.maxSafePosition = self.latestMarginBehavior.maxSafePosition
+            self.desiredSubtitleParams = merged
+            guard self.mpv != nil else { return }
+            for (key, value) in SubtitleRenderConfig.positionOnlyUpdates(for: merged) {
+                if self.appliedSubtitleProperties[key] != value {
+                    self.setPropertyString(key, value)
+                    self.appliedSubtitleProperties[key] = value
+                }
+            }
+        }
+    }
+
+    func updateSafeMarginBehavior(_ behavior: SubtitleRenderConfig.EffectiveMarginBehavior) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard self.latestMarginBehavior != behavior else { return }
+            self.latestMarginBehavior = behavior
+            self.desiredSubtitleParams.effectiveUseMargins = behavior.useMargins
+            self.desiredSubtitleParams.safeExtraMarginY = behavior.extraMarginY
+            self.desiredSubtitleParams.maxSafePosition = behavior.maxSafePosition
+            if self.mpv != nil {
+                self.applySubtitleProperties(self.desiredSubtitleParams)
             }
         }
     }
@@ -187,7 +232,7 @@ final class MPVEngine: @unchecked Sendable {
                 sourceHint: sourceColorHint
             )
             self.setPropertyString("hwdec", preferredHWDec)
-            self.setPropertyString("demuxer-mkv-subtitle-preroll", url.isFileURL ? "yes" : "no")
+            self.setPropertyString("demuxer-mkv-subtitle-preroll", "yes")
             self.setHTTPHeaders(authorization)
             self.setPropertyString("http-proxy", proxyURL ?? "")
             self.setPropertyString("volume", String(self.desiredVolume))
@@ -336,6 +381,94 @@ final class MPVEngine: @unchecked Sendable {
         }
     }
 
+    func selectSecondaryExternalSubtitle(
+        path: String,
+        title: String,
+        language: String?,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
+        queue.async { [weak self] in
+            guard let self, self.mpv != nil else {
+                completion(false)
+                return
+            }
+            if let existingID = self.findExternalSubtitleID(path: path) {
+                let ok = self.runCommand(["set", "secondary-sid", existingID]) >= 0
+                self.cachedTracks = nil
+                completion(ok)
+                return
+            }
+            guard self.runCommand(["sub-add", path, "auto", title, language ?? ""]) >= 0,
+                  let addedID = self.findExternalSubtitleID(path: path) else {
+                completion(false)
+                return
+            }
+            let ok = self.runCommand(["set", "secondary-sid", addedID]) >= 0
+            self.cachedTracks = nil
+            completion(ok)
+        }
+    }
+
+    func mountMergedBilingualSubtitle(
+        path: String,
+        replacing oldPath: String?,
+        title: String,
+        completion: @escaping @Sendable (Bool) -> Void
+    ) {
+        queue.async { [weak self] in
+            guard let self, self.mpv != nil else {
+                completion(false)
+                return
+            }
+            // Add & select the replacement ASS track BEFORE removing previous synthetic tracks so
+            // libmpv never renders a blank frame AND never leaves two merged ASS tracks active at once.
+            let ok: Bool
+            if let existingID = self.findExternalSubtitleID(path: path) {
+                ok = self.runCommand(["set", "sid", existingID]) >= 0
+            } else {
+                ok = self.runCommand(["sub-add", path, "select", title, ""]) >= 0
+            }
+            _ = self.runCommand(["set", "secondary-sid", "no"])
+            if ok {
+                let staleIDs = self.findAllStaleMergedSubtitleIDs(keepingPath: path, extraOldPath: oldPath)
+                for staleID in staleIDs {
+                    _ = self.runCommand(["sub-remove", staleID])
+                }
+            }
+            self.cachedTracks = nil
+            completion(ok)
+        }
+    }
+
+    private func findAllStaleMergedSubtitleIDs(keepingPath: String, extraOldPath: String?) -> [String] {
+        let count = Int(getPropertyInt64("track-list/count") ?? 0)
+        var ids: [String] = []
+        for idx in 0..<count {
+            let base = "track-list/\(idx)/"
+            guard getPropertyString(base + "type") == "sub",
+                  let extPath = getPropertyString(base + "external-filename"),
+                  extPath != keepingPath,
+                  let sid = getPropertyString(base + "id") else { continue }
+            if BilingualSubtitleMerger.isMergedTrackFilename(extPath) || extPath == extraOldPath {
+                ids.append(sid)
+            }
+        }
+        return ids
+    }
+
+    private func findExternalSubtitleID(path: String) -> String? {
+        let count = Int(getPropertyInt64("track-list/count") ?? 0)
+        for idx in 0..<count {
+            let base = "track-list/\(idx)/"
+            if getPropertyString(base + "type") == "sub",
+               getPropertyString(base + "external-filename") == path,
+               let sid = getPropertyString(base + "id") {
+                return sid
+            }
+        }
+        return nil
+    }
+
     func removeExternalSubtitle(path: String) {
         queue.async { [weak self] in
             guard let self, self.mpv != nil else { return }
@@ -470,8 +603,10 @@ final class MPVEngine: @unchecked Sendable {
         for (option, value) in SubtitleRenderConfig.baseInitOptions {
             mpv_set_option_string(handle, option, value)
         }
+        appliedSubtitleProperties.removeAll(keepingCapacity: true)
         for (option, value) in SubtitleRenderConfig.propertyUpdates(for: desiredSubtitleParams) {
             mpv_set_option_string(handle, option, value)
+            appliedSubtitleProperties[option] = value
         }
 
         // Fast startup, persistent shader cache, warm RAM cache, persistent HTTP/TCP, and smooth seeking
@@ -507,7 +642,7 @@ final class MPVEngine: @unchecked Sendable {
             }
         }, rawCtx)
 
-        for property in ["track-list", "aid", "sid"] {
+        for property in ["track-list", "aid", "sid", "secondary-sid"] {
             mpv_observe_property(handle, ObservedProperty.tracks.rawValue, property, MPV_FORMAT_NONE)
         }
         mpv_observe_property(handle, ObservedProperty.layout.rawValue, "osd-dimensions", MPV_FORMAT_NONE)
@@ -532,6 +667,7 @@ final class MPVEngine: @unchecked Sendable {
         lastDiagnosticsRead = nil
         cachedChapters = []
         chaptersLoaded = false
+        appliedSubtitleProperties.removeAll(keepingCapacity: true)
         reportVideoLayout(nil)
     }
 
@@ -549,7 +685,9 @@ final class MPVEngine: @unchecked Sendable {
 
     func applySubtitleProperties(_ params: SubtitleRenderConfig.Parameters) {
         for (key, value) in SubtitleRenderConfig.propertyUpdates(for: params) {
+            guard appliedSubtitleProperties[key] != value else { continue }
             setPropertyString(key, value)
+            appliedSubtitleProperties[key] = value
         }
     }
 }

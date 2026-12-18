@@ -165,6 +165,11 @@ extension VesperSettings {
                 preserveSubtitleStyle: player.preserveSubtitleStyle,
                 subtitleStylePreset: player.subtitleStylePreset,
                 subtitleHDRComfort: player.subtitleHDRComfort,
+                subtitleUseMargins: player.subtitleUseMargins,
+                bitmapSubtitleSoften: player.bitmapSubtitleSoften,
+                bitmapSubtitleGrayscale: player.bitmapSubtitleGrayscale,
+                bilingualSubtitleLayout: player.bilingualSubtitleLayout,
+                autoBilingualSubtitles: player.autoBilingualSubtitles,
                 appearanceMode: store.appearanceMode,
                 useVibrancy: store.useVibrancy,
                 backgroundCacheEnabled: store.backgroundCacheEnabled,
@@ -198,6 +203,11 @@ extension VesperSettings {
             player.preserveSubtitleStyle = configuration.preserveSubtitleStyle
             player.subtitleStylePreset = configuration.subtitleStylePreset
             player.subtitleHDRComfort = configuration.subtitleHDRComfort
+            player.subtitleUseMargins = configuration.subtitleUseMargins
+            player.bitmapSubtitleSoften = configuration.bitmapSubtitleSoften
+            player.bitmapSubtitleGrayscale = configuration.bitmapSubtitleGrayscale
+            player.bilingualSubtitleLayout = configuration.bilingualSubtitleLayout
+            player.autoBilingualSubtitles = configuration.autoBilingualSubtitles
             store.appearanceMode = configuration.appearanceMode
             store.useVibrancy = configuration.useVibrancy
             store.backgroundCacheEnabled = configuration.backgroundCacheEnabled

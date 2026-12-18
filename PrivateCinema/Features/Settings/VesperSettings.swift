@@ -409,11 +409,12 @@ struct VesperSettings: View {
         }
     }
 
-    // MARK: - Tab 4: Subtitles (Pure Appearance)
+    // MARK: - Tab 4: Subtitles (Appearance, Position & Bilingual)
 
     var subtitlesTab: some View {
         let previewFontSize = CGFloat(14 * player.subtitleScale)
         let preset = player.subtitleStylePreset
+        let bottomOffset = max(6, 10 + (100 - player.subtitlePosition) * 0.65)
         return VStack(alignment: .leading, spacing: 14) {
             ZStack(alignment: .bottom) {
                 LinearGradient(
@@ -427,25 +428,20 @@ struct VesperSettings: View {
                     startRadius: 8,
                     endRadius: 210
                 )
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     Text("愿你的刀锋折断。")
                         .font(.custom(player.subtitleFont, size: previewFontSize).weight(.semibold))
                         .foregroundStyle(preset.previewTextColor) // cinema-dark-surface
-                        .shadow(color: .black.opacity(preset == .softShadow ? 0.92 : 0.78),
-                                radius: preset == .softShadow ? 6 : 3, y: preset == .softShadow ? 2 : 1)
+                        .shadow(color: .black.opacity(0.78), radius: 3, y: 1)
                     Text("May thy knife chip and shatter.")
-                        .font(.custom(player.subtitleFont, size: max(previewFontSize - 3, 10)).weight(.medium))
+                        .font(.custom(preset.mpvSpec.secondaryFontName, size: max(previewFontSize * preset.mpvSpec.secondaryScaleRatio, 10)).weight(.regular))
+                        .tracking(0.3)
                         .foregroundStyle(preset.previewSecondaryTextColor) // cinema-dark-surface
-                        .shadow(color: .black.opacity(preset == .softShadow ? 0.92 : 0.78),
-                                radius: preset == .softShadow ? 6 : 3, y: preset == .softShadow ? 2 : 1)
+                        .shadow(color: .black.opacity(0.78), radius: 3, y: 1)
                 }
-                .padding(.horizontal, preset.previewUsesBackdropBox ? 12 : 4)
-                .padding(.vertical, preset.previewUsesBackdropBox ? 6 : 2)
-                .background(
-                    preset.previewUsesBackdropBox ? Color.black.opacity(0.68) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous)
-                )
-                .padding(.bottom, 16 + (100 - player.subtitlePosition) * 0.8)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .padding(.bottom, bottomOffset)
                 .padding(.horizontal, 16)
             }
             .frame(height: 118)
@@ -473,6 +469,7 @@ struct VesperSettings: View {
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
+                            .accessibilityLabel(candidate.title)
                         }
                     }
                 }
@@ -495,6 +492,7 @@ struct VesperSettings: View {
                             }
                             .buttonStyle(.plain)
                             .focusEffectDisabled()
+                            .accessibilityLabel("字号 \(label)")
                         }
                     }
                 }
@@ -516,16 +514,29 @@ struct VesperSettings: View {
                 settingsRow(title: "高度") {
                     HStack(spacing: 8) {
                         Slider(value: Binding(
-                            get: { 100 - player.subtitlePosition },
-                            set: { player.subtitlePosition = 100 - $0.rounded() }
+                            get: { SubtitleRenderConfig.defaultPosition - player.subtitlePosition },
+                            set: { player.subtitlePosition = SubtitleRenderConfig.clampPosition(SubtitleRenderConfig.defaultPosition - $0.rounded()) }
                         ), in: 0...50)
                         .tint(Cinema.primaryFill)
                         .accessibilityLabel("字幕高度")
                         .frame(width: 130)
-                        Text("\(Int(100 - player.subtitlePosition))%")
+                        Text(SubtitleRenderConfig.formattedPositionOffset(player.subtitlePosition))
                             .font(.system(size: 11, design: .monospaced))
-                            .frame(width: 34, alignment: .trailing)
+                            .monospacedDigit()
+                            .frame(width: 40, alignment: .trailing)
                     }
+                }
+
+                cardDivider
+
+                settingsRow(title: "宽屏允许落入下黑边") {
+                    obsidianToggle(label: "宽屏允许落入下黑边", isOn: $player.subtitleUseMargins)
+                }
+
+                cardDivider
+
+                settingsRow(title: "智能双语字幕") {
+                    obsidianToggle(label: "智能双语字幕", isOn: $player.autoBilingualSubtitles)
                 }
 
                 cardDivider

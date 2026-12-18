@@ -65,7 +65,7 @@ extension PlayerView {
                 }
                 audioAdjustments
             case .subtitles:
-                popoverHeader("字幕")
+                subtitlePopoverHeader
                 if let message = player.subtitleNotice ?? (player.hasBurnedInSubtitles ? "字幕由服务器烧录，随视频显示"
                     : player.videoReady && player.subtitles.isEmpty ? "当前片源没有可用字幕" : nil) {
                     Text(message)
@@ -87,13 +87,19 @@ extension PlayerView {
                         }
                     }
                     ForEach(player.subtitles) { track in
+                        let badge: String? = track.secondarySelected
+                            ? "双语"
+                            : (track.isBitmap ? "PGS" : nil)
                         popoverOptionRow(
                             title: Self.displayTrackTitle(track.title),
                             tooltip: track.title,
+                            badge: badge,
                             selected: track.selected
                         ) {
                             player.subtitle(track.id)
-                            if !track.id.hasPrefix("server-") { overlay.activePopover = nil }
+                            if !track.id.hasPrefix("server-") {
+                                overlay.activePopover = nil
+                            }
                             overlay.reveal()
                         }
                     }
@@ -151,7 +157,7 @@ extension PlayerView {
 
     @ViewBuilder
     var subtitleFooterActions: some View {
-        let canSearchOnline = store.hasOpenSubtitlesAPIKey && player.current != nil
+        let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken) && player.current != nil
         if canSearchOnline {
             HStack(spacing: 6) {
                 PopoverFooterButton(symbol: "folder", title: "本地字幕") {
@@ -351,6 +357,51 @@ extension PlayerView {
         .focusEffectDisabled()
     }
 
+    @ViewBuilder
+    var subtitlePopoverHeader: some View {
+        HStack(spacing: 6) {
+            Text("字幕")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.45))
+            Spacer(minLength: 4)
+            if player.smartSubtitleStatus == .manualOverride && player.autoBilingualSubtitles {
+                Button {
+                    player.restoreSmartSubtitleMode()
+                    overlay.reveal()
+                } label: {
+                    Text("恢复智能")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(ObsidianPlayer.background)
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
+                        .background(Color.white.opacity(0.92), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel("恢复智能字幕")
+                .help("恢复自动智能匹配与双语字幕")
+            } else if let badge = player.smartSubtitleStatus.badgeTitle {
+                HStack(spacing: 4) {
+                    if player.smartSubtitleStatus == .smartBilingual {
+                        Circle()
+                            .fill(Color.white.opacity(0.88))
+                            .frame(width: 4, height: 4)
+                    }
+                    Text(badge)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 18)
+                .background(Color.white.opacity(0.08), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 1)
+        .padding(.bottom, 3)
+    }
+
     func popoverHeader(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
@@ -360,8 +411,22 @@ extension PlayerView {
             .padding(.bottom, 4)
     }
 
-    func popoverOptionRow(title: String, tooltip: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
-        PopoverOptionRow(title: title, tooltip: tooltip, selected: selected, action: action)
+    func popoverOptionRow(
+        title: String,
+        tooltip: String? = nil,
+        badge: String? = nil,
+        selected: Bool,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        PopoverOptionRow(
+            title: title,
+            tooltip: tooltip,
+            badge: badge,
+            selected: selected,
+            disabled: disabled,
+            action: action
+        )
     }
 
 }
@@ -369,7 +434,9 @@ extension PlayerView {
 private struct PopoverOptionRow: View {
     let title: String
     var tooltip: String? = nil
+    var badge: String? = nil
     let selected: Bool
+    var disabled: Bool = false
     let action: () -> Void
     @StateObject private var hover = HoverState()
 
@@ -378,10 +445,22 @@ private struct PopoverOptionRow: View {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? ObsidianPlayer.textPrimary : Color.white.opacity(hover.active ? 0.94 : 0.78))
+                    .foregroundStyle(
+                        disabled
+                            ? Color.white.opacity(0.32)
+                            : (selected ? ObsidianPlayer.textPrimary : Color.white.opacity(hover.active ? 0.94 : 0.78))
+                    )
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 6)
+                if let badge, !badge.isEmpty {
+                    Text(badge)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(disabled ? 0.35 : 0.70))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                }
                 if selected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
@@ -393,14 +472,16 @@ private struct PopoverOptionRow: View {
             .background(
                 selected
                     ? Color.white.opacity(0.14)
-                    : (hover.active ? Color.white.opacity(0.08) : Color.clear),
+                    : (hover.active && !disabled ? Color.white.opacity(0.08) : Color.clear),
                 in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
+        .disabled(disabled)
         .help(tooltip ?? title)
+        .accessibilityLabel(title)
         .onHover { hover.active = $0 }
     }
 }

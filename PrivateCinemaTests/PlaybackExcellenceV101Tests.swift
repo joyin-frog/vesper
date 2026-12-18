@@ -21,7 +21,8 @@ final class PlaybackExcellenceV101Tests: XCTestCase {
         XCTAssertEqual(options["gpu-shader-cache-dir"], dirs.shaderCachePath)
         XCTAssertEqual(options["cache-pause-initial"], "no")
         XCTAssertEqual(options["demuxer-donate-buffer"], "yes")
-        XCTAssertEqual(options["demuxer-mkv-subtitle-preroll"], "no")
+        XCTAssertEqual(options["demuxer-mkv-subtitle-preroll"], "yes")
+        XCTAssertEqual(options["demuxer-mkv-probe-start-time"], "yes")
         XCTAssertEqual(options["hr-seek"], "no")
         XCTAssertEqual(options["stream-buffer-size"], "256KiB")
 
@@ -272,7 +273,7 @@ final class PlaybackExcellenceV101Tests: XCTestCase {
             XCTAssertEqual(props["sub-hdr-peak"], "203")
             XCTAssertEqual(props["sub-ass-override"], "no")
             XCTAssertEqual(props["sub-font"], "PingFang SC")
-            XCTAssertEqual(props["sub-border-style"], preset == .translucentBox ? "background-box" : "outline-and-shadow")
+            XCTAssertEqual(props["sub-border-style"], "outline-and-shadow")
         }
 
         let forced = SubtitleRenderConfig.Parameters(
@@ -280,12 +281,13 @@ final class PlaybackExcellenceV101Tests: XCTestCase {
             scale: 1.25,
             position: 90,
             preserveASSStyle: false,
-            preset: .softShadow,
+            preset: .warmGold,
             hdrComfortWhite: false
         )
         let forcedProps = Dictionary(uniqueKeysWithValues: SubtitleRenderConfig.propertyUpdates(for: forced))
         XCTAssertEqual(forcedProps["sub-ass-override"], "force")
-        XCTAssertEqual(forcedProps["sub-hdr-peak"], "auto")
+        XCTAssertEqual(forcedProps["sub-hdr-peak"], "1000")
+        XCTAssertEqual(forcedProps["image-subs-hdr-peak"], "video")
     }
 
     @MainActor
@@ -300,12 +302,12 @@ final class PlaybackExcellenceV101Tests: XCTestCase {
         XCTAssertTrue(session.subtitleHDRComfort)
 
         session.dolbyVisionMode = .safeCopy
-        session.subtitleStylePreset = .translucentBox
+        session.subtitleStylePreset = .warmGold
         session.subtitleHDRComfort = false
 
         let restored = PlaybackSession(defaults: defaults)
         XCTAssertEqual(restored.dolbyVisionMode, .safeCopy)
-        XCTAssertEqual(restored.subtitleStylePreset, .translucentBox)
+        XCTAssertEqual(restored.subtitleStylePreset, .warmGold)
         XCTAssertFalse(restored.subtitleHDRComfort)
 
         restored.resetSubtitleAppearance()
@@ -316,7 +318,7 @@ final class PlaybackExcellenceV101Tests: XCTestCase {
             policy: .direct,
             dolbyVisionMode: .safeCopy,
             subtitleFont: "Hiragino Sans GB",
-            subtitleStylePreset: .classicAmber,
+            subtitleStylePreset: .warmGold,
             subtitleHDRComfort: false
         )
         let encoded = try JSONEncoder().encode(config)
