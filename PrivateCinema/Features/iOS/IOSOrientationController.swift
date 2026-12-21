@@ -220,12 +220,11 @@ struct IOSSheetHeader: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline.weight(.bold))
                     .foregroundStyle(ObsidianPlayer.textPrimary)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
-                        .monospacedDigit()
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(ObsidianPlayer.textSecondary)
                         .lineLimit(1)
                 }
@@ -233,18 +232,20 @@ struct IOSSheetHeader: View {
             Spacer(minLength: 8)
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(ObsidianPlayer.textSecondary)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 34, height: 34)
                     .background(Color.white.opacity(0.10), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel("关闭\(title)")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
     }
 }
 
@@ -257,16 +258,15 @@ struct IOSSheetOptionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? ObsidianPlayer.textPrimary : Color.white.opacity(0.84))
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? ObsidianPlayer.textPrimary : Color.white.opacity(0.88))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if let detail, !detail.isEmpty {
                         Text(detail)
-                            .font(.system(size: 11))
-                            .monospacedDigit()
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(ObsidianPlayer.textSecondary)
                             .lineLimit(1)
                     }
@@ -274,20 +274,20 @@ struct IOSSheetOptionRow: View {
                 Spacer(minLength: 8)
                 if selected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .frame(minHeight: 50)
             .background(
-                selected ? Color.white.opacity(0.14) : Color.white.opacity(0.05),
+                selected ? Color.white.opacity(0.15) : Color.white.opacity(0.06),
                 in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.985))
         .accessibilityLabel(selected ? "\(title)，已选中" : title)
     }
 }
@@ -301,14 +301,15 @@ struct IOSSheetPillChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? ObsidianPlayer.background : Color.white.opacity(0.82))
-                .padding(.horizontal, 13)
-                .frame(height: 32)
-                .background(selected ? Color.white : Color.white.opacity(0.09), in: Capsule())
+                .font(.footnote.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? ObsidianPlayer.background : Color.white.opacity(0.88))
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(selected ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
         .accessibilityLabel(accessibilityPrefix.isEmpty ? title : "\(accessibilityPrefix)\(title)")
     }
 }
@@ -324,45 +325,64 @@ struct IOSDelayControlCard: View {
 
     private var formattedValue: String {
         if isZero { return step < 1 ? "0.0\(unit)" : "0\(unit)" }
-        return step < 1 ? String(format: "%+.1f%@", value, unit) : String(format: "%+.0f%@", value, unit)
+        let absVal = abs(value)
+        let num = step < 1 ? String(format: "%.1f%@", absVal, unit) : String(format: "%.0f%@", absVal, unit)
+        return value > 0 ? "+\(num)" : "−\(num)"
     }
 
     var body: some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(ObsidianPlayer.textPrimary)
             Spacer(minLength: 8)
-            stepperCircle("minus", label: "减少\(title)") { onChange(value - step) }
-            Button { onChange(0) } label: {
-                Text(formattedValue)
-                    .font(.system(size: 13, weight: isZero ? .regular : .semibold, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(isZero ? ObsidianPlayer.textSecondary : ObsidianPlayer.textPrimary)
-                    .frame(minWidth: 74, minHeight: 34)
-                    .background(isZero ? Color.white.opacity(0.05) : Color.white.opacity(0.14), in: Capsule())
+            stepperCircle("minus", label: "减少\(title)") {
+                IOSHaptics.selection()
+                onChange(value - step)
+            }
+            Button {
+                IOSHaptics.light()
+                onChange(0)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(formattedValue)
+                        .font(.subheadline.weight(isZero ? .regular : .semibold).monospacedDigit())
+                    if !isZero {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.caption2.weight(.semibold))
+                            .opacity(0.75)
+                    }
+                }
+                .foregroundStyle(isZero ? ObsidianPlayer.textSecondary : ObsidianPlayer.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 80, minHeight: 38)
+                .background(isZero ? Color.white.opacity(0.06) : Color.white.opacity(0.15), in: Capsule())
+                .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel("\(title)归零")
             .disabled(isZero)
-            stepperCircle("plus", label: "增加\(title)") { onChange(value + step) }
+            stepperCircle("plus", label: "增加\(title)") {
+                IOSHaptics.selection()
+                onChange(value + step)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
     }
 
     private func stepperCircle(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(ObsidianPlayer.textPrimary)
-                .frame(width: 34, height: 34)
-                .background(Color.white.opacity(0.10), in: Circle())
+                .frame(width: 38, height: 38)
+                .background(Color.white.opacity(0.11), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.92))
         .accessibilityLabel(label)
     }
 }
@@ -381,17 +401,17 @@ struct IOSTouchTimeline: View {
         let bufferedFraction = min(max(max(player.bufferedProgress, playedFraction), 0), 1)
         let remaining = max(safeDuration - displayPos, 0)
 
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Text(PlayerTimeFormatter.formatTime(displayPos))
-                .foregroundStyle(Color.white.opacity(0.76))
+                .foregroundStyle(Color.white.opacity(0.86))
                 .fixedSize()
 
             GeometryReader { geo in
                 let width = max(geo.size.width, 1)
-                let barHeight: CGFloat = overlay.isTimelineScrubbing ? 6 : 4
+                let barHeight: CGFloat = overlay.isTimelineScrubbing ? 7 : 4.5
                 let playedW = width * playedFraction
                 let bufferedW = width * bufferedFraction
-                let thumbSize: CGFloat = overlay.isTimelineScrubbing ? 16 : 12
+                let thumbSize: CGFloat = overlay.isTimelineScrubbing ? 18 : 13
                 let thumbX = min(max(playedW, thumbSize / 2), width - thumbSize / 2)
 
                 ZStack(alignment: .leading) {
@@ -405,7 +425,7 @@ struct IOSTouchTimeline: View {
                     Circle()
                         .fill(Color.white)
                         .frame(width: thumbSize, height: thumbSize)
-                        .shadow(color: .black.opacity(0.55), radius: 5, y: 2)
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
                         .position(x: thumbX, y: geo.size.height / 2)
 
                     if overlay.isTimelineScrubbing && safeDuration > 0 {
@@ -444,9 +464,9 @@ struct IOSTouchTimeline: View {
                             overlay.revealControls(autoHide: true)
                         }
                 )
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: overlay.isTimelineScrubbing)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: overlay.isTimelineScrubbing)
             }
-            .frame(height: 28)
+            .frame(height: 40)
             .accessibilityElement()
             .accessibilityLabel("播放进度")
             .accessibilityValue(PlayerTimeFormatter.formatTime(displayPos))
@@ -459,20 +479,21 @@ struct IOSTouchTimeline: View {
             }
 
             Button {
+                IOSHaptics.selection()
                 overlay.toggleTimeDisplayMode()
             } label: {
                 Text(safeDuration > 0
                     ? (overlay.showRemainingTime ? PlayerTimeFormatter.formatRemaining(remaining) : PlayerTimeFormatter.formatTime(safeDuration))
                     : "0:00")
-                    .foregroundStyle(Color.white.opacity(0.60))
+                    .foregroundStyle(Color.white.opacity(0.72))
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel(overlay.showRemainingTime ? "切换为总时长" : "切换为剩余时间")
             .fixedSize()
         }
-        .font(.system(size: 11, weight: .semibold))
-        .monospacedDigit()
+        .font(.caption.weight(.semibold).monospacedDigit())
     }
 
     @ViewBuilder

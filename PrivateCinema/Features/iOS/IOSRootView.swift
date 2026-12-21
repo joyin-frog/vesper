@@ -16,36 +16,23 @@ private enum IOSSidebarSelection: Hashable {
     case settings
 }
 
-@MainActor
-private final class IOSRootModel: ObservableObject {
-    @Published var selectedTab: IOSTab = .home
-    @Published var sidebarSelection: IOSSidebarSelection = .home
-    @Published var homePath: [IOSDestination] = []
-    @Published var libraryPath: [IOSDestination] = []
-    @Published var searchPath: [IOSDestination] = []
-    @Published var settingsPath: [IOSDestination] = []
-    @Published var splitPath: [IOSDestination] = []
-    @Published var showingConnectSheet = false
-    @Published var showingFileImporter = false
-    @Published var refreshID = UUID()
-
-    let securityScopedAccess = IOSSecurityScopedAccess()
-
-    func resetNavigation() {
-        homePath.removeAll()
-        libraryPath.removeAll()
-        searchPath.removeAll()
-        settingsPath.removeAll()
-        splitPath.removeAll()
-        sidebarSelection = .home
-    }
-}
-
 struct IOSRootView: View {
     @ObservedObject var store: VesperStore
     let player: PlaybackSession
 
-    @StateObject private var model = IOSRootModel()
+    @State private var selectedTab: IOSTab = .home
+    @State private var sidebarSelection: IOSSidebarSelection? = .home
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    @State private var homePath: [IOSDestination] = []
+    @State private var libraryPath: [IOSDestination] = []
+    @State private var searchPath: [IOSDestination] = []
+    @State private var settingsPath: [IOSDestination] = []
+    @State private var splitPath: [IOSDestination] = []
+    @State private var showingConnectSheet = false
+    @State private var showingFileImporter = false
+    @State private var refreshID = UUID()
+    @State private var securityScopedAccess = IOSSecurityScopedAccess()
+
     @StateObject private var ambient = AmbientStageModel()
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,7 +59,8 @@ struct IOSRootView: View {
                 .ignoresSafeArea()
 
             if !player.isPresented && hasBrowseContent {
-                AmbientGlowLayer(tint: ambient.tint, intensity: 0.65)
+                AmbientGlowLayer(tint: ambient.tint, intensity: 0.72)
+                    .ignoresSafeArea()
             }
 
             Group {
@@ -88,38 +76,29 @@ struct IOSRootView: View {
                     onboardingView
                 }
             }
-            .overlay(alignment: .bottom) {
-                if showMiniPlayer {
-                    IOSMiniPlayerBar(player: player, onExpand: { player.present() })
-                        .padding(.horizontal, isRegular ? 24 : 12)
-                        .padding(.bottom, isRegular ? 16 : 58)
-                        .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showMiniPlayer)
 
-            // Full-screen player kept mounted behind browse while minimized so MPVMetalSurface stays intact.
+            // Full-screen player kept mounted while minimized so MPVMetalSurface stays intact.
             if player.title != nil {
                 IOSPlayerView(store: store, player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(player.isPresented ? 1 : 0)
+                    .offset(y: player.isPresented ? 0 : 28)
                     .allowsHitTesting(player.isPresented)
                     .zIndex(player.isPresented ? 40 : -1)
-                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: player.isPresented)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.90), value: player.isPresented)
         .tint(Cinema.text)
-        .sheet(isPresented: $model.showingConnectSheet) {
+        .sheet(isPresented: $showingConnectSheet) {
             IOSConnectionSheet(store: store)
         }
         .fileImporter(
-            isPresented: $model.showingFileImporter,
+            isPresented: $showingFileImporter,
             allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie, .avi, .video]
         ) { result in
             switch result {
             case .success(let url):
-                _ = model.securityScopedAccess.activate(url)
+                _ = securityScopedAccess.activate(url)
                 player.openLocal(url)
             case .failure(let error):
                 store.alert = error.localizedDescription
@@ -163,7 +142,7 @@ struct IOSRootView: View {
                    !player.isPresented,
                    player.title == nil || player.paused,
                    await store.syncIfStale(minInterval: 300) {
-                    model.refreshID = UUID()
+                    refreshID = UUID()
                 }
             }
         }
@@ -176,24 +155,24 @@ struct IOSRootView: View {
                   !store.demo else { return }
             Task {
                 if await store.syncIfStale(minInterval: 30) {
-                    model.refreshID = UUID()
+                    refreshID = UUID()
                 }
             }
         }
         .onChange(of: store.session) { oldSession, newSession in
             if oldSession?.serverID != newSession?.serverID || oldSession?.userID != newSession?.userID {
-                model.resetNavigation()
+                resetNavigation()
                 ambient.reset()
             }
         }
         .onChange(of: player.sessionFinishedToken) { _, _ in
-            if player.title == nil || player.current?.url != model.securityScopedAccess.currentURL {
-                model.securityScopedAccess.release()
+            if player.title == nil || player.current?.url != securityScopedAccess.currentURL {
+                securityScopedAccess.release()
             }
             if store.connected {
                 Task {
                     await store.reload()
-                    model.refreshID = UUID()
+                    refreshID = UUID()
                 }
             }
         }
@@ -202,8 +181,8 @@ struct IOSRootView: View {
         }
         .onChange(of: player.title) { _, newTitle in
             store.setBackgroundWarmingPaused(newTitle != nil && !player.paused)
-            if newTitle == nil || player.current?.url != model.securityScopedAccess.currentURL {
-                model.securityScopedAccess.release()
+            if newTitle == nil || player.current?.url != securityScopedAccess.currentURL {
+                securityScopedAccess.release()
             }
         }
     }
@@ -211,280 +190,214 @@ struct IOSRootView: View {
     // MARK: - Compact iPhone Tab Shell
 
     private var compactTabShell: some View {
-        TabView(selection: $model.selectedTab) {
-            NavigationStack(path: $model.homePath) {
+        TabView(selection: $selectedTab) {
+            NavigationStack(path: $homePath) {
                 IOSHomeView(
                     store: store,
                     isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
-                    showCompactShortcuts: true,
-                    onNavigate: { model.homePath.append($0) },
+                    onNavigate: { homePath.append($0) },
                     onPlay: { play($0) },
-                    onConnect: { model.showingConnectSheet = true },
+                    onConnect: { showingConnectSheet = true },
                     onAmbientImage: { img, key in ambient.update(from: img, key: key) },
                     onAmbientItem: { item in ambient.update(for: item, client: store.client, wide: true) }
                 )
                 .navigationDestination(for: IOSDestination.self) { dest in
-                    destinationView(dest, push: { model.homePath.append($0) })
+                    destinationView(dest, push: { homePath.append($0) })
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayerInset }
             .tabItem {
-                Label("首页", systemImage: model.selectedTab == .home ? "house.fill" : "house")
+                Label("首页", systemImage: selectedTab == .home ? "house.fill" : "house")
             }
             .tag(IOSTab.home)
 
-            NavigationStack(path: $model.libraryPath) {
+            NavigationStack(path: $libraryPath) {
                 IOSLibrariesHubView(
                     store: store,
-                    onNavigate: { model.libraryPath.append($0) },
-                    onOpenLocal: { model.showingFileImporter = true },
-                    onConnect: { model.showingConnectSheet = true }
+                    onNavigate: { libraryPath.append($0) },
+                    onOpenLocal: { showingFileImporter = true },
+                    onConnect: { showingConnectSheet = true }
                 )
                 .navigationDestination(for: IOSDestination.self) { dest in
-                    destinationView(dest, push: { model.libraryPath.append($0) })
+                    destinationView(dest, push: { libraryPath.append($0) })
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayerInset }
             .tabItem {
-                Label("片库", systemImage: model.selectedTab == .libraries ? "rectangle.stack.fill" : "rectangle.stack")
+                Label("片库", systemImage: selectedTab == .libraries ? "rectangle.stack.fill" : "rectangle.stack")
             }
             .tag(IOSTab.libraries)
 
-            NavigationStack(path: $model.searchPath) {
+            NavigationStack(path: $searchPath) {
                 IOSSearchView(
                     store: store,
-                    onNavigate: { model.searchPath.append($0) },
+                    onNavigate: { searchPath.append($0) },
                     onPlay: { play($0) }
                 )
                 .navigationDestination(for: IOSDestination.self) { dest in
-                    destinationView(dest, push: { model.searchPath.append($0) })
+                    destinationView(dest, push: { searchPath.append($0) })
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayerInset }
             .tabItem {
                 Label("搜索", systemImage: "magnifyingglass")
             }
             .tag(IOSTab.search)
 
-            NavigationStack(path: $model.settingsPath) {
+            NavigationStack(path: $settingsPath) {
                 IOSSettingsView(
                     store: store,
                     player: player,
-                    onOpenLocal: { model.showingFileImporter = true },
-                    onOpenYearReview: { model.settingsPath.append(.yearReview) }
+                    onOpenLocal: { showingFileImporter = true },
+                    onOpenYearReview: { settingsPath.append(.yearReview) }
                 )
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Circle()
-                            .fill(connectionStatusColor)
-                            .frame(width: 6, height: 6)
-                            .accessibilityLabel(store.connected ? "已连接" : "未连接")
-                    }
-                }
                 .navigationDestination(for: IOSDestination.self) { dest in
-                    destinationView(dest, push: { model.settingsPath.append($0) })
+                    destinationView(dest, push: { settingsPath.append($0) })
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayerInset }
             .tabItem {
-                Label("设置", systemImage: model.selectedTab == .settings ? "gearshape.fill" : "gearshape")
+                Label("设置", systemImage: selectedTab == .settings ? "gearshape.fill" : "gearshape")
             }
             .tag(IOSTab.settings)
         }
     }
 
-    // MARK: - Regular iPad Split Shell
+    // MARK: - Regular iPad Native Split Shell
 
     private var regularSplitShell: some View {
-        NavigationSplitView {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image("BrandMark")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 20, height: 20)
-                        .accessibilityHidden(true)
-                    Text("Vesper")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Cinema.text)
-                    Spacer()
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(selection: $sidebarSelection) {
+                Section {
+                    Label("首页", systemImage: "house")
+                        .tag(IOSSidebarSelection.home)
+                    Label("搜索", systemImage: "magnifyingglass")
+                        .tag(IOSSidebarSelection.search)
+                    Label("我的收藏", systemImage: "heart")
+                        .tag(IOSSidebarSelection.favorites)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            sidebarButton(.home, title: "首页", icon: "house", selectedIcon: "house.fill")
-                            sidebarButton(.favorites, title: "收藏", icon: "heart", selectedIcon: "heart.fill")
-                            sidebarButton(.search, title: "搜索", icon: "magnifyingglass")
+                if !store.libraries.isEmpty || !store.collections.isEmpty {
+                    Section("媒体库") {
+                        ForEach(store.libraries) { library in
+                            Label(library.name, systemImage: LibraryIconResolver.symbol(for: library))
+                                .tag(IOSSidebarSelection.library(id: library.id, name: library.name))
                         }
-
-                        if !store.libraries.isEmpty || !store.collections.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("媒体库")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(Cinema.muted)
-                                    .padding(.horizontal, 12)
-                                    .padding(.bottom, 2)
-
-                                ForEach(store.libraries) { library in
-                                    sidebarButton(
-                                        .library(id: library.id, name: library.name),
-                                        title: library.name,
-                                        icon: LibraryIconResolver.symbol(for: library)
-                                    )
-                                }
-                                if !store.collections.isEmpty {
-                                    sidebarButton(.collections, title: "合集", icon: "square.stack.3d.up")
-                                }
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            sidebarButton(.yearReview, title: "年度回顾", icon: "sparkles.rectangle.stack")
+                        if !store.collections.isEmpty {
+                            Label("合集", systemImage: "square.stack.3d.up")
+                                .tag(IOSSidebarSelection.collections)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .overlayVerticalScrollBar()
                 }
 
-                Divider().overlay(Cinema.sidebarDivider)
+                Section("更多") {
+                    Label("年度回顾", systemImage: "sparkles.rectangle.stack")
+                        .tag(IOSSidebarSelection.yearReview)
 
-                Button {
-                    model.splitPath.removeAll()
-                    model.sidebarSelection = .settings
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: model.sidebarSelection == .settings ? "gearshape.fill" : "gearshape")
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(model.sidebarSelection == .settings ? Cinema.text : Cinema.secondary)
-                            .frame(width: 20)
-                        Text("设置")
-                            .font(.system(size: 14, weight: model.sidebarSelection == .settings ? .semibold : .regular))
+                    Button {
+                        showingFileImporter = true
+                    } label: {
+                        Label("打开本地视频", systemImage: "folder")
                             .foregroundStyle(Cinema.text)
+                    }
+
+                    HStack {
+                        Label("设置", systemImage: "gearshape")
                         Spacer()
                         Circle()
                             .fill(connectionStatusColor)
-                            .frame(width: 6, height: 6)
+                            .frame(width: 7, height: 7)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(
-                        model.sidebarSelection == .settings ? Cinema.tonalFillHover : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
-                    )
-                    .contentShape(Rectangle())
+                    .tag(IOSSidebarSelection.settings)
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .accessibilityLabel("设置")
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
             }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             .background(Cinema.sidebar.ignoresSafeArea())
-            .navigationBarHidden(true)
+            .navigationTitle("Vesper")
+            .onChange(of: sidebarSelection) { _, _ in
+                splitPath.removeAll()
+            }
         } detail: {
-            NavigationStack(path: $model.splitPath) {
+            NavigationStack(path: $splitPath) {
                 splitRootContent
                     .navigationDestination(for: IOSDestination.self) { dest in
-                        destinationView(dest, push: { model.splitPath.append($0) })
+                        destinationView(dest, push: { splitPath.append($0) })
                     }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayerInset }
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
-    private func sidebarButton(
-        _ item: IOSSidebarSelection,
-        title: String,
-        icon: String,
-        selectedIcon: String? = nil
-    ) -> some View {
-        let active = model.sidebarSelection == item
-        return Button {
-            model.splitPath.removeAll()
-            model.sidebarSelection = item
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: active ? (selectedIcon ?? icon) : icon)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(active ? Cinema.text : Cinema.secondary)
-                    .frame(width: 20)
-                Text(title)
-                    .font(.system(size: 14, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? Cinema.text : Cinema.ink(0.76))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .background(
-                active ? Cinema.tonalFillHover : Color.clear,
-                in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
-            )
-            .contentShape(Rectangle())
+    @ViewBuilder
+    private var miniPlayerInset: some View {
+        if showMiniPlayer {
+            IOSMiniPlayerBar(player: player, onExpand: { player.present() })
+                .padding(.horizontal, isRegular ? 28 : 14)
+                .padding(.bottom, isRegular ? 16 : 8)
+                .padding(.top, 4)
+                .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(title)
     }
 
     @ViewBuilder
     private var splitRootContent: some View {
-        switch model.sidebarSelection {
+        switch sidebarSelection ?? .home {
         case .home:
             IOSHomeView(
                 store: store,
                 isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
-                showCompactShortcuts: false,
-                onNavigate: { model.splitPath.append($0) },
+                onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true },
+                onConnect: { showingConnectSheet = true },
                 onAmbientImage: { img, key in ambient.update(from: img, key: key) },
                 onAmbientItem: { item in ambient.update(for: item, client: store.client, wide: true) }
             )
         case .favorites:
             IOSFavoritesView(
                 store: store,
-                refreshID: model.refreshID,
-                onNavigate: { model.splitPath.append($0) },
+                refreshID: refreshID,
+                onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .library(let id, let name):
             IOSCatalogView(
                 store: store,
                 route: .library(id, name),
-                refreshID: model.refreshID,
-                onNavigate: { model.splitPath.append($0) },
+                refreshID: refreshID,
+                onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
             .id(id)
         case .collections:
             IOSCatalogView(
                 store: store,
                 route: .collections,
-                refreshID: model.refreshID,
-                onNavigate: { model.splitPath.append($0) },
+                refreshID: refreshID,
+                onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .search:
             IOSSearchView(
                 store: store,
-                onNavigate: { model.splitPath.append($0) },
+                onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) }
             )
         case .yearReview:
             IOSYearReviewView(
                 store: store,
-                onNavigate: { model.splitPath.append($0) }
+                onNavigate: { splitPath.append($0) }
             )
         case .settings:
             IOSSettingsView(
                 store: store,
                 player: player,
-                onOpenLocal: { model.showingFileImporter = true },
-                onOpenYearReview: { model.sidebarSelection = .yearReview }
+                onOpenLocal: { showingFileImporter = true },
+                onOpenYearReview: { sidebarSelection = .yearReview }
             )
         }
     }
@@ -498,7 +411,7 @@ struct IOSRootView: View {
             IOSDetailView(
                 store: store,
                 initial: item,
-                refreshToken: model.refreshID,
+                refreshToken: refreshID,
                 onPlay: { target, sourceID, restart in
                     play(target, sourceID: sourceID, restart: restart)
                 },
@@ -518,45 +431,45 @@ struct IOSRootView: View {
             IOSCatalogView(
                 store: store,
                 route: .library(id, name),
-                refreshID: model.refreshID,
+                refreshID: refreshID,
                 onNavigate: push,
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .favorites:
             IOSFavoritesView(
                 store: store,
-                refreshID: model.refreshID,
+                refreshID: refreshID,
                 onNavigate: push,
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .collections:
             IOSCatalogView(
                 store: store,
                 route: .collections,
-                refreshID: model.refreshID,
+                refreshID: refreshID,
                 onNavigate: push,
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .collection(let id, let name):
             IOSCatalogView(
                 store: store,
                 route: .collection(id, name),
-                refreshID: model.refreshID,
+                refreshID: refreshID,
                 onNavigate: push,
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .discover(let facet):
             IOSCatalogView(
                 store: store,
                 route: .discover(facet),
-                refreshID: model.refreshID,
+                refreshID: refreshID,
                 onNavigate: push,
                 onPlay: { play($0) },
-                onConnect: { model.showingConnectSheet = true }
+                onConnect: { showingConnectSheet = true }
             )
         case .yearReview:
             IOSYearReviewView(store: store, onNavigate: push)
@@ -566,60 +479,90 @@ struct IOSRootView: View {
     // MARK: - Onboarding & Pending Restore
 
     private var pendingRestoreView: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             ProgressView()
+                .controlSize(.large)
                 .tint(Cinema.text)
             Text("正在连接 \(store.session?.serverName ?? "Jellyfin")…")
-                .font(.system(size: 13))
+                .font(.subheadline)
                 .foregroundStyle(Cinema.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var onboardingView: some View {
-        VStack(spacing: 20) {
-            Image("BrandMark")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 72, height: 72)
-                .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            Spacer(minLength: 32)
 
-            Text("连接你的私人影院")
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(Cinema.text)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 18) {
+                Image("BrandMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 84, height: 84)
+                    .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+                    .accessibilityHidden(true)
 
-            VStack(spacing: 12) {
-                Button("连接 Jellyfin") {
-                    model.showingConnectSheet = true
-                }
-                .buttonStyle(CinemaButtonStyle(primary: true))
-
-                HStack(spacing: 10) {
-                    Button("体验预览片库") {
-                        store.setDemo(true)
-                    }
-                    .buttonStyle(CinemaButtonStyle())
-
-                    Button("打开本地视频") {
-                        model.showingFileImporter = true
-                    }
-                    .buttonStyle(CinemaButtonStyle())
+                VStack(spacing: 8) {
+                    Text("Vesper")
+                        .font(.largeTitle.weight(.bold))
+                        .foregroundStyle(Cinema.text)
+                    Text("连接你的 Jellyfin 私人影院")
+                        .font(.subheadline)
+                        .foregroundStyle(Cinema.secondary)
+                        .multilineTextAlignment(.center)
                 }
             }
-            .padding(.top, 6)
+
+            Spacer(minLength: 40)
+
+            VStack(spacing: 12) {
+                Button {
+                    IOSHaptics.medium()
+                    showingConnectSheet = true
+                } label: {
+                    Label("连接 Jellyfin 服务器", systemImage: "server.rack")
+                }
+                .buttonStyle(IOSPrimaryCTAStyle(fullWidth: true))
+
+                HStack(spacing: 12) {
+                    Button("体验预览片库") {
+                        IOSHaptics.light()
+                        store.setDemo(true)
+                    }
+                    .buttonStyle(IOSSecondaryCTAStyle(fullWidth: true))
+
+                    Button("打开本地视频") {
+                        IOSHaptics.light()
+                        showingFileImporter = true
+                    }
+                    .buttonStyle(IOSSecondaryCTAStyle(fullWidth: true))
+                }
+            }
+            .frame(maxWidth: 420)
+            .padding(.bottom, 28)
         }
-        .padding(24)
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             RadialGradient(
-                colors: [Cinema.raised.opacity(0.65), Cinema.background],
-                center: .center,
-                startRadius: 0,
-                endRadius: 420
+                colors: [Cinema.raised.opacity(0.70), Cinema.background],
+                center: .top,
+                startRadius: 20,
+                endRadius: 520
             )
             .ignoresSafeArea()
         )
+    }
+
+    // MARK: - Helpers
+
+    private func resetNavigation() {
+        homePath.removeAll()
+        libraryPath.removeAll()
+        searchPath.removeAll()
+        settingsPath.removeAll()
+        splitPath.removeAll()
+        sidebarSelection = .home
     }
 
     private func play(_ item: JellyfinItem, sourceID: String? = nil, restart: Bool = false) {

@@ -21,42 +21,38 @@ private enum IOSSearchScope: String, CaseIterable, Identifiable {
     }
 }
 
-@MainActor
-private final class IOSSearchModel: ObservableObject {
-    @Published var query = ""
-    @Published var scope: IOSSearchScope = .all
-    @Published var results: [JellyfinItem] = []
-    @Published var loading = false
-    @Published var error: String?
-    var requestID = UUID()
-
-    func suggestions(from store: VesperStore) -> [JellyfinItem] {
-        var seen: Set<String> = []
-        let pool = (store.continueWatching + store.shelves.flatMap(\.items))
-            .filter { seen.insert($0.id).inserted }
-        return Array(pool.prefix(12))
-    }
-}
-
 struct IOSSearchView: View {
     @ObservedObject var store: VesperStore
     let onNavigate: (IOSDestination) -> Void
     let onPlay: (JellyfinItem) -> Void
 
-    @StateObject private var model = IOSSearchModel()
+    @State private var query = ""
+    @State private var scope: IOSSearchScope = .all
+    @State private var results: [JellyfinItem] = []
+    @State private var loading = false
+    @State private var error: String?
+    @State private var requestID = UUID()
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
     private var sidePadding: CGFloat { IOSGridLayout.sidePadding(isRegular: isRegular) }
-    private var trimmedQuery: String { model.query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var filteredResults: [JellyfinItem] {
-        model.results.filter { model.scope.matches($0) }
+        results.filter { scope.matches($0) }
+    }
+
+    private var suggestions: [JellyfinItem] {
+        var seen: Set<String> = []
+        let pool = (store.continueWatching + store.shelves.flatMap(\.items))
+            .filter { seen.insert($0.id).inserted }
+        return Array(pool.prefix(12))
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 if trimmedQuery.isEmpty {
                     if !store.searchHistory.isEmpty {
                         recentHistorySection
@@ -65,7 +61,7 @@ struct IOSSearchView: View {
                 } else {
                     scopeFilterStrip
 
-                    if let error = model.error, filteredResults.isEmpty {
+                    if let error, filteredResults.isEmpty {
                         ContentUnavailableView {
                             Label("搜索失败", systemImage: "exclamationmark.circle")
                         } description: {
@@ -73,11 +69,11 @@ struct IOSSearchView: View {
                         }
                         .padding(.top, 48)
                     } else if filteredResults.isEmpty {
-                        if model.loading {
-                            HStack(spacing: 10) {
+                        if loading {
+                            HStack(spacing: 12) {
                                 ProgressView()
                                 Text("正在搜索「\(trimmedQuery)」…")
-                                    .font(.system(size: 13))
+                                    .font(.subheadline)
                                     .foregroundStyle(Cinema.secondary)
                             }
                             .frame(maxWidth: .infinity)
@@ -92,13 +88,13 @@ struct IOSSearchView: View {
                 }
             }
             .padding(.top, 8)
-            .padding(.bottom, 108)
-            .overlayVerticalScrollBar()
+            .padding(.bottom, 44)
         }
-        .background(Cinema.background.ignoresSafeArea())
+        .background(Color.clear)
         .navigationTitle("搜索")
+        .navigationBarTitleDisplayMode(.large)
         .searchable(
-            text: $model.query,
+            text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: "片名、拼音首字母、导演或类型"
         )
@@ -107,7 +103,7 @@ struct IOSSearchView: View {
                 store.recordSearchHistory(trimmedQuery)
             }
         }
-        .task(id: model.query) {
+        .task(id: query) {
             await performSearch()
         }
     }
@@ -118,81 +114,82 @@ struct IOSSearchView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("最近搜索")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.headline.weight(.bold))
                     .foregroundStyle(Cinema.text)
                 Spacer()
                 Button("清空") {
+                    IOSHaptics.light()
                     store.clearSearchHistory()
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .font(.system(size: 12, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Cinema.secondary)
+                .frame(minHeight: 44)
                 .accessibilityLabel("清空搜索历史")
             }
             .padding(.horizontal, sidePadding)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     ForEach(store.searchHistory, id: \.self) { entry in
                         HStack(spacing: 6) {
                             Button {
-                                model.query = entry
+                                IOSHaptics.selection()
+                                query = entry
                             } label: {
                                 Text(entry)
-                                    .font(.system(size: 13))
+                                    .font(.subheadline)
                                     .foregroundStyle(Cinema.text)
                                     .lineLimit(1)
                             }
                             .buttonStyle(.plain)
-                            .focusEffectDisabled()
                             .accessibilityLabel("搜索 \(entry)")
 
                             Button {
+                                IOSHaptics.light()
                                 store.removeSearchHistory(entry)
                             } label: {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.caption2.weight(.bold))
                                     .foregroundStyle(Cinema.muted)
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .focusEffectDisabled()
                             .accessibilityLabel("删除历史 \(entry)")
                         }
-                        .padding(.horizontal, 12)
-                        .frame(height: 32)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 8)
+                        .frame(height: 38)
                         .background(Cinema.surface, in: Capsule())
                         .overlay {
                             Capsule()
-                                .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
+                                .strokeBorder(Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
                                 .allowsHitTesting(false)
                         }
+                        .frame(minHeight: 44)
                     }
                 }
                 .padding(.horizontal, sidePadding)
-                .hideHorizontalScrollBar()
             }
-            .scrollIndicators(.hidden)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var suggestionsSection: some View {
-        let items = model.suggestions(from: store)
-        return Group {
-            if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("片库推荐")
-                        .font(.system(size: 15, weight: .semibold))
+        Group {
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("探索片库")
+                        .font(.title3.weight(.bold))
                         .foregroundStyle(Cinema.text)
                         .padding(.horizontal, sidePadding)
 
                     LazyVGrid(
                         columns: IOSGridLayout.posterColumns(isRegular: isRegular),
                         alignment: .leading,
-                        spacing: 16
+                        spacing: 20
                     ) {
-                        ForEach(items) { item in
+                        ForEach(suggestions) { item in
                             IOSPosterCard(
                                 item: item,
                                 client: store.client,
@@ -211,77 +208,82 @@ struct IOSSearchView: View {
         }
     }
 
-    // MARK: - Scopes & Grouped Results
+    // MARK: - Scopes & Clean Borderless Result Rows
 
     private var scopeFilterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(IOSSearchScope.allCases) { scope in
-                    let active = model.scope == scope
-                    let count = model.results.filter { scope.matches($0) }.count
+            HStack(spacing: 10) {
+                ForEach(IOSSearchScope.allCases) { item in
+                    let active = scope == item
+                    let count = results.filter { item.matches($0) }.count
                     Button {
-                        model.scope = scope
+                        IOSHaptics.selection()
+                        scope = item
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(scope.rawValue)
-                            if scope != .all && count > 0 {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                            if item != .all && count > 0 {
                                 Text("\(count)")
-                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                    .opacity(0.72)
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .opacity(0.75)
                             }
                         }
-                        .font(.system(size: 12, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.78))
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
+                        .font(.subheadline.weight(active ? .semibold : .medium))
+                        .foregroundStyle(active ? Cinema.primaryText : Cinema.text)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
                         .background(active ? Cinema.primaryFill : Cinema.surface, in: Capsule())
                         .overlay {
                             if !active {
                                 Capsule()
-                                    .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
+                                    .strokeBorder(Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
                                     .allowsHitTesting(false)
                             }
                         }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .accessibilityLabel("筛选 \(scope.rawValue)")
+                    .accessibilityLabel("筛选 \(item.rawValue)")
                 }
             }
             .padding(.horizontal, sidePadding)
-            .hideHorizontalScrollBar()
         }
-        .scrollIndicators(.hidden)
         .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
     private var groupedResultsView: some View {
-        if model.scope == .all {
+        if scope == .all {
             let groups: [(String, [JellyfinItem])] = [
-                ("电影", model.results.filter { $0.type == "Movie" }),
-                ("剧集", model.results.filter { $0.type == "Series" }),
-                ("单集", model.results.filter { $0.type == "Episode" }),
-                ("演职员", model.results.filter { $0.type == "Person" }),
-                ("其他", model.results.filter { !["Movie", "Series", "Episode", "Person"].contains($0.type ?? "") })
+                ("电影", results.filter { $0.type == "Movie" }),
+                ("剧集", results.filter { $0.type == "Series" }),
+                ("单集", results.filter { $0.type == "Episode" }),
+                ("演职员", results.filter { $0.type == "Person" }),
+                ("其他", results.filter { !["Movie", "Series", "Episode", "Person"].contains($0.type ?? "") })
             ].filter { !$0.1.isEmpty }
 
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 24) {
                 ForEach(groups, id: \.0) { title, items in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(title)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.headline.weight(.bold))
                                 .foregroundStyle(Cinema.text)
                             Spacer()
                             Text("\(items.count)")
-                                .font(.system(size: 12).monospacedDigit())
+                                .font(.footnote.monospacedDigit())
                                 .foregroundStyle(Cinema.muted)
                         }
                         .padding(.horizontal, sidePadding)
 
-                        VStack(spacing: 8) {
-                            ForEach(items) { item in
+                        VStack(spacing: 0) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                                if idx > 0 {
+                                    Divider()
+                                        .overlay(Cinema.cardBorder(0.08))
+                                        .padding(.leading, 68)
+                                }
                                 resultRow(item)
                             }
                         }
@@ -290,8 +292,13 @@ struct IOSSearchView: View {
                 }
             }
         } else {
-            LazyVStack(spacing: 8) {
-                ForEach(filteredResults) { item in
+            LazyVStack(spacing: 0) {
+                ForEach(Array(filteredResults.enumerated()), id: \.element.id) { idx, item in
+                    if idx > 0 {
+                        Divider()
+                            .overlay(Cinema.cardBorder(0.08))
+                            .padding(.leading, 68)
+                    }
                     resultRow(item)
                 }
             }
@@ -301,9 +308,10 @@ struct IOSSearchView: View {
 
     private func resultRow(_ item: JellyfinItem) -> some View {
         Button {
+            IOSHaptics.light()
             commitSelection(item)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 if item.type == "Person" {
                     let person = JellyfinItem.Person(
                         id: item.id,
@@ -312,7 +320,7 @@ struct IOSSearchView: View {
                         type: nil,
                         primaryImageTag: item.imageTags?["Primary"]
                     )
-                    IOSPersonAvatar(person: person, client: store.client, size: 46)
+                    IOSPersonAvatar(person: person, client: store.client, size: 54)
                 } else {
                     MediaArtwork(
                         item: item,
@@ -320,43 +328,42 @@ struct IOSSearchView: View {
                         cacheServerAddress: store.cacheServerAddress,
                         wide: false
                     )
-                    .frame(width: 42, height: 62)
-                    .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous))
+                    .frame(width: 48, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+                            .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(Cinema.text)
                         .lineLimit(1)
 
                     if let original = item.originalTitle, !original.isEmpty, original != item.title {
                         Text(original)
-                            .font(.system(size: 11))
+                            .font(.caption)
                             .foregroundStyle(Cinema.muted)
                             .lineLimit(1)
                     }
 
                     Text(metaLine(for: item))
-                        .font(.system(size: 12).monospacedDigit())
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(Cinema.secondary)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(typeLabel(for: item))
-                    .font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Cinema.muted)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Cinema.tonalFill, in: Capsule())
             }
-            .padding(10)
-            .modifier(TonalPanel(radius: Cinema.radiusMD, color: Cinema.surface))
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.985))
         .accessibilityLabel(item.title)
         .contextMenu {
             if item.type != "Person" && item.type != "BoxSet" {
@@ -399,38 +406,38 @@ struct IOSSearchView: View {
     }
 
     private func performSearch() async {
-        let query = trimmedQuery
-        model.error = nil
-        if query.isEmpty {
-            model.loading = false
-            model.results = []
+        let trimmed = trimmedQuery
+        error = nil
+        if trimmed.isEmpty {
+            loading = false
+            results = []
             return
         }
 
         let token = UUID()
-        model.requestID = token
-        let localHits = store.localSearch(query, limit: 20)
-        model.results = localHits
+        requestID = token
+        let localHits = store.localSearch(trimmed, limit: 20)
+        results = localHits
 
         if store.demo || !store.connected {
-            model.loading = false
+            loading = false
             return
         }
 
-        model.loading = true
+        loading = true
         try? await Task.sleep(for: .milliseconds(220))
-        guard !Task.isCancelled, model.requestID == token, let client = store.client else { return }
+        guard !Task.isCancelled, requestID == token, let client = store.client else { return }
 
         do {
-            let page = try await client.items(search: query, limit: 24)
-            guard !Task.isCancelled, model.requestID == token else { return }
-            model.results = LocalSearch.merge(local: localHits, remote: page.items, limit: 30)
-            model.loading = false
+            let page = try await client.items(search: trimmed, limit: 24)
+            guard !Task.isCancelled, requestID == token else { return }
+            results = LocalSearch.merge(local: localHits, remote: page.items, limit: 30)
+            loading = false
         } catch {
-            guard !Task.isCancelled, model.requestID == token else { return }
-            model.loading = false
+            guard !Task.isCancelled, requestID == token else { return }
+            loading = false
             if localHits.isEmpty {
-                model.error = error.localizedDescription
+                self.error = error.localizedDescription
             }
         }
     }

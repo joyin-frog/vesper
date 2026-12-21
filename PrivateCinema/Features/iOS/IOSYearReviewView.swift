@@ -136,10 +136,9 @@ struct IOSYearReviewView: View {
             }
             .padding(.horizontal, sidePadding)
             .padding(.top, 12)
-            .padding(.bottom, 108)
-            .overlayVerticalScrollBar()
+            .padding(.bottom, 44)
         }
-        .background(Cinema.background.ignoresSafeArea())
+        .background(Color.clear)
         .navigationTitle("\(String(model.selectedYear)) 年度回顾")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -167,27 +166,29 @@ struct IOSYearReviewView: View {
     }
 
     private func exportActionsRow(_ summary: YearReviewSummary) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button {
+                IOSHaptics.medium()
                 Task { await renderExport(summary: summary, saveToPhotos: true) }
             } label: {
                 Label(model.exporting ? "生成中…" : "存到相册", systemImage: "photo.badge.arrow.down")
             }
-            .buttonStyle(CinemaButtonStyle(primary: true))
+            .buttonStyle(IOSPrimaryCTAStyle())
             .disabled(model.exporting)
 
             if let url = model.exportedURL {
                 ShareLink(item: url) {
                     Label("分享海报", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(CinemaButtonStyle())
+                .buttonStyle(IOSSecondaryCTAStyle())
             } else {
                 Button {
+                    IOSHaptics.light()
                     Task { await renderExport(summary: summary, saveToPhotos: false) }
                 } label: {
                     Label("生成分享图", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(CinemaButtonStyle())
+                .buttonStyle(IOSSecondaryCTAStyle())
                 .disabled(model.exporting)
             }
             Spacer(minLength: 0)
@@ -320,11 +321,13 @@ struct IOSYearReviewView: View {
                     .foregroundStyle(Cinema.muted)
             }
 
-            HStack(spacing: 8) {
-                yearFilterPill("全部", index: 0)
-                yearFilterPill("电影", index: 1)
-                yearFilterPill("剧集", index: 2)
+            Picker("筛选类型", selection: $model.filterIndex) {
+                Text("全部").tag(0)
+                Text("电影").tag(1)
+                Text("剧集").tag(2)
             }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 320)
 
             LazyVGrid(columns: IOSGridLayout.posterColumns(isRegular: isRegular), spacing: 16) {
                 ForEach(entries) { entry in
@@ -341,23 +344,6 @@ struct IOSYearReviewView: View {
                 }
             }
         }
-    }
-
-    private func yearFilterPill(_ title: String, index: Int) -> some View {
-        let active = model.filterIndex == index
-        return Button {
-            model.filterIndex = index
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? Cinema.primaryText : Cinema.ink(0.76))
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(active ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(title)
     }
 
     private func load() async {
