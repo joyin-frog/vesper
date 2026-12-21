@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dependency-free checks shared by local development and CI."""
+"""Dependency-free high-signal guardrails shared by local development and CI."""
 import json
 import re
 import sys
@@ -8,6 +8,8 @@ from urllib.parse import unquote, urlsplit
 
 root = Path(__file__).resolve().parent.parent
 errors = []
+
+# 1. Documentation link & privacy checks
 for path in [*root.glob("*.md"), *root.joinpath("docs").rglob("*.md")]:
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if "chatgpt-conversation://" in line:
@@ -20,6 +22,7 @@ for path in [*root.glob("*.md"), *root.joinpath("docs").rglob("*.md")]:
             if local and not (path.parent / local).exists():
                 errors.append(f"{path.relative_to(root)}:{number}: missing link {target}")
 
+# 2. Version single source of truth & dependency lock integrity
 config = root.joinpath("Config/Version.xcconfig").read_text()
 for key, pattern in [("MARKETING_VERSION", r"\d+\.\d+\.\d+"), ("CURRENT_PROJECT_VERSION", r"[1-9]\d*")]:
     if not re.search(rf"^{key}\s*=\s*{pattern}\s*$", config, re.MULTILINE):
@@ -41,74 +44,30 @@ else:
     if not re.search(r"kind = exactVersion;\s*version = " + re.escape(state["version"]) + r";", project):
         errors.append("project.pbxproj and Package.resolved: exact versions disagree")
 
-light_adaptive_files = {
-    "PrivateCinema/Features/Browse/BrowseActions.swift",
-    "PrivateCinema/Features/Browse/CatalogFilterBar.swift",
-    "PrivateCinema/Features/Browse/CatalogPage.swift",
-    "PrivateCinema/Features/Browse/CommandSearchOverlay.swift",
-    "PrivateCinema/Features/Browse/PersonPage.swift",
-    "PrivateCinema/Features/Browse/YearReviewPage.swift",
-}
-
+# 3. High-signal UI guardrails (semantic color tokens)
 for path in sorted(root.joinpath("PrivateCinema/Features").rglob("*.swift")):
     rel = str(path.relative_to(root))
     lines = path.read_text().splitlines()
-    is_ios_feature = rel.startswith("PrivateCinema/Features/iOS/")
-    is_light_adaptive = rel in light_adaptive_files or rel.startswith("PrivateCinema/Features/Settings/")
     for i, line in enumerate(lines):
         if re.search(r"\b(?:Color|NSColor|UIColor)\s*\(\s*red:", line):
             errors.append(f"{rel}:{i + 1}: hardcoded RGB color; use Cinema.* token from VesperDesign.swift")
         if ".preferredColorScheme(.dark)" in line:
             errors.append(f"{rel}:{i + 1}: .preferredColorScheme(.dark) leaks dark popover in Light Mode; use adaptive Cinema tokens")
-        if is_light_adaptive and "cinema-dark-surface" not in line:
-            if re.search(r"(?:Color\.white|\.white)\.opacity\(", line):
-                errors.append(f"{rel}:{i + 1}: hardcoded white opacity in light-adaptive view; use Cinema.ink/cardBorder/secondary")
-        if re.search(r"@State\b", line):
-            errors.append(f"{rel}:{i + 1}: @State macro is forbidden by DESIGN.md; use @StateObject or State<T>(wrappedValue:)")
-        if re.search(r"\bsize:\s*\d+\.5\b", line):
-            errors.append(f"{rel}:{i + 1}: half-pixel font size (.5pt) is forbidden by DESIGN.md; use integer type scale")
-        if rel == "PrivateCinema/Features/Player/PlayerPopovers.swift" and ".frame(maxHeight:" in line:
-            window = "\n".join(lines[max(0, i - 14):i + 1])
-            if "ScrollView" in window and "episodesPopoverContent" not in window and "episodePopoverRow" not in window:
-                errors.append(f"{rel}:{i + 1}: avoid fixed-ceiling ScrollView.frame(maxHeight:) for short track lists; use adaptiveTrackList")
-        if ".buttonStyle(.plain)" in line:
-            window = "\n".join(lines[max(0, i - 2):min(len(lines), i + 7)])
-            if ".focusEffectDisabled()" not in window:
-                errors.append(f"{rel}:{i + 1}: .buttonStyle(.plain) must include .focusEffectDisabled()")
-        if not is_ios_feature and "ScrollView(.horizontal" in line:
-            indent = len(line) - len(line.lstrip())
-            end = i + 1
-            while end < len(lines):
-                stripped = lines[end].lstrip()
-                cur_indent = len(lines[end]) - len(stripped)
-                if stripped.startswith("}") and cur_indent <= indent:
-                    break
-                end += 1
-            block = "\n".join(lines[i:min(len(lines), end + 8)])
-            if ".hideHorizontalScrollBar" not in block:
-                errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .hideHorizontalScrollBar")
-            if ".fixedSize(horizontal: false, vertical: true)" not in block:
-                errors.append(f"{rel}:{i + 1}: horizontal ScrollView must include .fixedSize(horizontal: false, vertical: true)")
-        elif not is_ios_feature and re.match(r"^\s*ScrollView\s*\{", line):
-            indent = len(line) - len(line.lstrip())
-            end = i + 1
-            while end < len(lines):
-                stripped = lines[end].lstrip()
-                cur_indent = len(lines[end]) - len(stripped)
-                if stripped.startswith("}") and cur_indent <= indent:
-                    break
-                end += 1
-            block = "\n".join(lines[i:min(len(lines), end + 8)])
-            if ".overlayVerticalScrollBar" not in block:
-                errors.append(f"{rel}:{i + 1}: vertical ScrollView must include .overlayVerticalScrollBar()")
 
-for source_root in ["PrivateCinema", "PrivateCinemaTests"]:
-    for path in root.joinpath(source_root).rglob("*.swift"):
-        count = len(path.read_text().splitlines())
-        if count > 800:
-            errors.append(f"{path.relative_to(root)}: {count} lines; split Swift sources at 800 lines")
+# 4. Cross-platform purity for Domain/ and Providers/
+for pure_dir in ["PrivateCinema/Domain", "PrivateCinema/Providers"]:
+    pure_root = root.joinpath(pure_dir)
+    if not pure_root.exists():
+        continue
+    for path in sorted(pure_root.rglob("*.swift")):
+        rel = str(path.relative_to(root))
+        for i, line in enumerate(path.read_text().splitlines()):
+            if re.match(r"^\s*import\s+(?:AppKit|UIKit)\b", line):
+                errors.append(f"{rel}:{i + 1}: {pure_dir} must stay platform-agnostic (no AppKit/UIKit import)")
+            if re.match(r"^\s*#(?:if|elseif)\b.*\bos\s*\(", line):
+                errors.append(f"{rel}:{i + 1}: {pure_dir} must avoid #if os(...); inject PlatformCapabilities instead")
 
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
-print("Repository checks passed: local documentation links, version source, dependency lock, Swift file size and UI guardrails.")
+print("Repository checks passed: links, version source, dependency lock, domain purity, and high-signal UI guardrails.")

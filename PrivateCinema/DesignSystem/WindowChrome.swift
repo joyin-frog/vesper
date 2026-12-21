@@ -3,19 +3,16 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 
-/// Configures the host NSWindow for a full-size transparent unified titlebar (52pt tall)
-/// and locks macOS traffic-light buttons onto the unified 26pt vertical axis across Browse & Player.
+/// Configures the host `NSWindow` for a full-size transparent `.unified` toolbar (52pt tall)
+/// so macOS natively positions traffic-light buttons to match the active OS window radius and 26pt axis,
+/// while still fading them cleanly when the full-window player OSD hides.
 struct WindowChromeConfigurator: NSViewRepresentable {
-    var trafficLightLeading: CGFloat = 22
-    var trafficLightCenterY: CGFloat = 26
     var syncTrigger: Bool = false
     var hideTrafficLights: Bool = false
     var appearanceMode: AppearanceMode = .dark
 
     func makeNSView(context: Context) -> WindowChromeHostView {
         let view = WindowChromeHostView()
-        view.trafficLightLeading = trafficLightLeading
-        view.trafficLightCenterY = trafficLightCenterY
         view.isPlayerActive = syncTrigger
         view.hideTrafficLights = hideTrafficLights
         view.appearanceMode = appearanceMode
@@ -23,53 +20,34 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WindowChromeHostView, context: Context) {
-        nsView.trafficLightLeading = trafficLightLeading
-        nsView.trafficLightCenterY = trafficLightCenterY
         nsView.isPlayerActive = syncTrigger
         nsView.hideTrafficLights = hideTrafficLights
         nsView.appearanceMode = appearanceMode
         nsView.applyWindowChrome()
         DispatchQueue.main.async { [weak nsView] in
-            nsView?.positionTrafficLights()
             nsView?.updateTrafficLightsVisibility()
         }
     }
 }
 
 final class WindowChromeHostView: NSView {
-    var trafficLightLeading: CGFloat = 22
-    var trafficLightCenterY: CGFloat = 26
     var isPlayerActive: Bool = false
     var hideTrafficLights: Bool = false
     var appearanceMode: AppearanceMode = .dark
     private var lastHiddenState: Bool?
     private var configuredWindowID: ObjectIdentifier?
     private var unifiedToolbar: NSToolbar?
-    private weak var observedContainer: NSView?
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         removeObservers()
         configuredWindowID = nil
-        observedContainer = nil
         guard let window else { return }
         DispatchQueue.main.async { [weak self] in
             self?.applyWindowChrome()
         }
         let center = NotificationCenter.default
-        let positionNames: [Notification.Name] = [
-            NSWindow.didResizeNotification,
-            NSWindow.didEndLiveResizeNotification,
-            NSWindow.didBecomeKeyNotification
-        ]
-        observers = positionNames.map { name in
-            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.positionTrafficLights()
-                }
-            }
-        }
         let willEnterFS = center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.setFullScreenChrome(true)
@@ -85,7 +63,7 @@ final class WindowChromeHostView: NSView {
                 self?.setFullScreenChrome(false)
             }
         }
-        observers.append(contentsOf: [willEnterFS, didEnterFS, didExitFS])
+        observers = [willEnterFS, didEnterFS, didExitFS]
     }
 
     private func setFullScreenChrome(_ fullScreen: Bool) {
@@ -99,7 +77,7 @@ final class WindowChromeHostView: NSView {
         } else {
             restoreUnifiedToolbar(on: window)
             updateWindowBackground(on: window)
-            positionTrafficLights()
+            updateTrafficLightsVisibility()
         }
     }
 
@@ -150,8 +128,6 @@ final class WindowChromeHostView: NSView {
             }
         }
         updateWindowBackground(on: window)
-        observeTitlebarContainerIfNeeded(in: window)
-        positionTrafficLights()
         updateTrafficLightsVisibility()
     }
 
@@ -183,43 +159,6 @@ final class WindowChromeHostView: NSView {
                     button.animator().alphaValue = targetAlpha
                     button.isEnabled = !shouldHide
                 }
-            }
-        }
-    }
-
-    private func observeTitlebarContainerIfNeeded(in window: NSWindow) {
-        guard let container = window.standardWindowButton(.closeButton)?.superview,
-              observedContainer !== container else { return }
-        observedContainer = container
-        container.postsFrameChangedNotifications = true
-        let token = NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification,
-            object: container,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.positionTrafficLights()
-            }
-        }
-        observers.append(token)
-    }
-
-    func positionTrafficLights() {
-        guard let window, !window.styleMask.contains(.fullScreen) else { return }
-        let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-        let buttons = types.compactMap { window.standardWindowButton($0) }
-        guard let first = buttons.first, let container = first.superview else { return }
-        let spacing: CGFloat = 20
-        let windowCenterY = window.frame.height - trafficLightCenterY
-        for (index, button) in buttons.enumerated() {
-            let size = button.frame.size
-            let targetWindowX = trafficLightLeading + CGFloat(index) * spacing
-            let localPoint = container.convert(NSPoint(x: targetWindowX, y: windowCenterY), from: nil)
-            let targetX = round(localPoint.x)
-            let targetY = round(localPoint.y - size.height / 2)
-            let current = button.frame.origin
-            if abs(current.x - targetX) > 0.5 || abs(current.y - targetY) > 0.5 {
-                button.setFrameOrigin(NSPoint(x: targetX, y: targetY))
             }
         }
     }
@@ -257,8 +196,6 @@ private final class WindowDragView: NSView {
 }
 #elseif os(iOS)
 struct WindowChromeConfigurator: View {
-    var trafficLightLeading: CGFloat = 22
-    var trafficLightCenterY: CGFloat = 26
     var syncTrigger: Bool = false
     var hideTrafficLights: Bool = false
     var appearanceMode: AppearanceMode = .dark
@@ -279,4 +216,3 @@ struct WindowDragArea: View {
     }
 }
 #endif
-

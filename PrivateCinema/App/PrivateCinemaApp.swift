@@ -3,6 +3,10 @@ import SwiftUI
 extension Notification.Name {
     static let vesperOpenSettings = Notification.Name("vesper.openSettings")
     static let vesperRefreshLibrary = Notification.Name("vesper.refreshLibrary")
+    static let vesperToggleSidebar = Notification.Name("vesper.toggleSidebar")
+    static let vesperOpenSearch = Notification.Name("vesper.openSearch")
+    static let vesperNavigateBack = Notification.Name("vesper.navigateBack")
+    static let vesperNavigateForward = Notification.Name("vesper.navigateForward")
 }
 
 @main
@@ -48,11 +52,86 @@ struct PrivateCinemaApp: App {
                 .keyboardShortcut("o", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
+                Button("显示或隐藏侧栏") {
+                    NotificationCenter.default.post(name: .vesperToggleSidebar, object: nil)
+                }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .disabled(player.isPresented)
+
+                Button("搜索媒体库…") {
+                    NotificationCenter.default.post(name: .vesperOpenSearch, object: nil)
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(player.isPresented)
+
+                Divider()
+
+                Button("后退") {
+                    NotificationCenter.default.post(name: .vesperNavigateBack, object: nil)
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(player.isPresented)
+
+                Button("前进") {
+                    NotificationCenter.default.post(name: .vesperNavigateForward, object: nil)
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(player.isPresented)
+
+                Divider()
+
                 Button("刷新媒体库") {
                     NotificationCenter.default.post(name: .vesperRefreshLibrary, object: nil)
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(player.isPresented || (!store.connected && !store.showingOfflineCache))
+            }
+            CommandMenu("播放") {
+                Button(player.paused ? "播放" : "暂停") {
+                    player.toggle()
+                }
+                .disabled(player.title == nil)
+
+                Button("快退 15 秒") {
+                    player.skip(-15)
+                }
+                .disabled(player.title == nil)
+
+                Button("快进 15 秒") {
+                    player.skip(15)
+                }
+                .disabled(player.title == nil)
+
+                Divider()
+
+                Button(player.muted ? "取消静音" : "静音") {
+                    player.toggleMute()
+                }
+                .disabled(player.title == nil)
+
+                Toggle("智能双语字幕", isOn: Binding(
+                    get: { player.autoBilingualSubtitles },
+                    set: { player.autoBilingualSubtitles = $0 }
+                ))
+
+                Button("导入本地字幕…") {
+                    if let url = FilePicker.subtitle() {
+                        player.addSubtitle(url)
+                    }
+                }
+                .disabled(player.title == nil)
+
+                Divider()
+
+                Button("收起为迷你播控") {
+                    player.minimize()
+                }
+                .disabled(!player.isPresented)
+
+                Button("退出播放") {
+                    player.close()
+                }
+                .disabled(player.title == nil)
             }
         }
         #elseif os(iOS)

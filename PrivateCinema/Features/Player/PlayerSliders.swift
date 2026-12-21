@@ -17,10 +17,10 @@ struct ObsidianProgressBar: View {
     let onScrubEnded: (Double) -> Void
     let onAdjustByStep: (Double) -> Void
 
-    var hovered = State<Bool>(wrappedValue: false)
-    var hoverFraction = State<Double?>(wrappedValue: nil)
+    @State private var hovered = false
+    @State private var hoverFraction: Double?
 
-    var expanded: Bool { hovered.wrappedValue || isSeeking }
+    var expanded: Bool { hovered || isSeeking }
 
     static func clampedTooltipCenterX(fraction: Double, barWidth: CGFloat, halfTooltipWidth: CGFloat) -> CGFloat {
         guard barWidth.isFinite, barWidth > 0 else { return 0 }
@@ -39,7 +39,7 @@ struct ObsidianProgressBar: View {
             let bufferedWidth = width * clampedBuffered
             let thumbDiameter: CGFloat = isSeeking ? 12 : 10
             let thumbX = min(max(playedWidth, thumbDiameter / 2), width - thumbDiameter / 2)
-            let previewFraction = isSeeking ? clampedPlayed : hoverFraction.wrappedValue
+            let previewFraction = isSeeking ? clampedPlayed : hoverFraction
 
             ZStack(alignment: .leading) {
                 // Remaining track (white 15%)
@@ -149,15 +149,15 @@ struct ObsidianProgressBar: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
-                    hovered.wrappedValue = true
+                    hovered = true
                     let fraction = min(max(location.x / width, 0), 1)
-                    hoverFraction.wrappedValue = fraction
+                    hoverFraction = fraction
                     if duration > 0 {
                         trickplay?.requestPreview(at: fraction * duration)
                     }
                 case .ended:
-                    hovered.wrappedValue = false
-                    hoverFraction.wrappedValue = nil
+                    hovered = false
+                    hoverFraction = nil
                     if !isSeeking {
                         trickplay?.clearActivePreview()
                     }
@@ -167,7 +167,7 @@ struct ObsidianProgressBar: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         let fraction = min(max(value.location.x / width, 0), 1)
-                        hoverFraction.wrappedValue = fraction
+                        hoverFraction = fraction
                         if duration > 0 {
                             trickplay?.requestPreview(at: fraction * duration)
                         }
@@ -175,7 +175,7 @@ struct ObsidianProgressBar: View {
                     }
                     .onEnded { value in
                         let fraction = min(max(value.location.x / width, 0), 1)
-                        if !hovered.wrappedValue {
+                        if !hovered {
                             trickplay?.clearActivePreview()
                         }
                         onScrubEnded(fraction)
@@ -205,7 +205,7 @@ struct ObsidianVerticalVolumeSlider: View {
     let onDraggingChanged: (Bool) -> Void
     let onChange: (Double) -> Void
 
-    var dragging = State<Bool>(wrappedValue: false)
+    @State private var dragging = false
 
     var body: some View {
         let clamped = min(max(level, 0), 1)
@@ -219,7 +219,7 @@ struct ObsidianVerticalVolumeSlider: View {
 
             GeometryReader { geometry in
                 let height = max(geometry.size.height, 1)
-                let trackWidth: CGFloat = dragging.wrappedValue ? 6 : 4.5
+                let trackWidth: CGFloat = dragging ? 6 : 4.5
                 let fillHeight = height * clamped
                 let knobY = min(max(height - fillHeight, 5), height - 5)
 
@@ -243,21 +243,21 @@ struct ObsidianVerticalVolumeSlider: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            if !dragging.wrappedValue {
-                                dragging.wrappedValue = true
+                            if !dragging {
+                                dragging = true
                                 onDraggingChanged(true)
                             }
                             let fraction = min(max(1 - (value.location.y / height), 0), 1)
                             onChange(fraction)
                         }
                         .onEnded { value in
-                            dragging.wrappedValue = false
+                            dragging = false
                             onDraggingChanged(false)
                             let fraction = min(max(1 - (value.location.y / height), 0), 1)
                             onChange(fraction)
                         }
                 )
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: dragging.wrappedValue)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: dragging)
             }
             .frame(width: 24, height: 92)
         }

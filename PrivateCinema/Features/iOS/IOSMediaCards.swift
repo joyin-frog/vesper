@@ -565,7 +565,7 @@ struct IOSPersonAvatar: View {
     var fallbackURL: URL? = nil
     var size: CGFloat = 64
 
-    private var loadedState = State<(URL, PlatformImage)?>(wrappedValue: nil)
+    @State private var loadedImage: (URL, PlatformImage)?
 
     private var imageURL: URL? {
         guard let client, let tag = person.primaryImageTag, !tag.isEmpty else { return nil }
@@ -583,7 +583,7 @@ struct IOSPersonAvatar: View {
             Circle()
                 .fill(Cinema.raised)
             if let url = imageURL, let client {
-                let resolved = (loadedState.wrappedValue?.0 == url ? loadedState.wrappedValue?.1 : nil)
+                let resolved = (loadedImage?.0 == url ? loadedImage?.1 : nil)
                     ?? ArtworkCache.shared.cachedImage(for: url)
                 Group {
                     if let image = resolved {
@@ -596,15 +596,15 @@ struct IOSPersonAvatar: View {
                 }
                 .task(id: url) {
                     if let cached = ArtworkCache.shared.cachedImage(for: url) {
-                        loadedState.wrappedValue = (url, cached)
+                        loadedImage = (url, cached)
                         return
                     }
                     guard let image = await ArtworkCache.shared.image(for: url, client: client),
                           !Task.isCancelled else { return }
-                    loadedState.wrappedValue = (url, image)
+                    loadedImage = (url, image)
                 }
             } else if let fallbackURL {
-                let resolved = (loadedState.wrappedValue?.0 == fallbackURL ? loadedState.wrappedValue?.1 : nil)
+                let resolved = (loadedImage?.0 == fallbackURL ? loadedImage?.1 : nil)
                     ?? ArtworkCache.shared.cachedImage(for: fallbackURL)
                 Group {
                     if let image = resolved {
@@ -617,14 +617,14 @@ struct IOSPersonAvatar: View {
                 }
                 .task(id: fallbackURL) {
                     if let cached = ArtworkCache.shared.cachedImage(for: fallbackURL) {
-                        loadedState.wrappedValue = (fallbackURL, cached)
+                        loadedImage = (fallbackURL, cached)
                         return
                     }
                     let image = client != nil
                         ? await ArtworkCache.shared.image(forExternalURL: fallbackURL)
                         : await ArtworkCache.shared.cachedImageFromDiskOrMemory(for: fallbackURL)
                     guard let image, !Task.isCancelled else { return }
-                    loadedState.wrappedValue = (fallbackURL, image)
+                    loadedImage = (fallbackURL, image)
                 }
             } else {
                 monogramView

@@ -35,8 +35,6 @@ struct BrowseView: View {
             let sidebarWidth = Cinema.sidebarWidth(for: geometry.size.width)
             ZStack {
                 WindowChromeConfigurator(
-                    trafficLightLeading: 20,
-                    trafficLightCenterY: 26,
                     syncTrigger: player.isPresented,
                     hideTrafficLights: player.isPresented && !navigation.playerControlsVisible,
                     appearanceMode: store.appearanceMode
@@ -210,6 +208,22 @@ struct BrowseView: View {
                 navigation.refreshID = UUID()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .vesperToggleSidebar)) { _ in
+            guard !player.isPresented else { return }
+            navigation.sidebarVisible.toggle()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vesperOpenSearch)) { _ in
+            guard !player.isPresented else { return }
+            navigation.searchOpen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vesperNavigateBack)) { _ in
+            guard !player.isPresented, navigation.canGoBack else { return }
+            navigation.move(-1)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .vesperNavigateForward)) { _ in
+            guard !player.isPresented, navigation.canGoForward else { return }
+            navigation.move(1)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
                   !player.isPresented,
@@ -256,21 +270,18 @@ struct BrowseView: View {
                 guard !player.isPresented else { return }
                 navigation.sidebarVisible.toggle()
             }
-            .keyboardShortcut("s", modifiers: [.control, .command])
 
             HStack(spacing: 2) {
                 toolbarIcon("chevron.left", label: "后退 (⌘[)", overHero: overHero) {
                     guard !player.isPresented else { return }
                     navigation.move(-1)
                 }
-                .keyboardShortcut("[", modifiers: .command)
                 .disabled(!navigation.canGoBack)
                 .opacity(navigation.canGoBack ? 1 : 0.30)
                 toolbarIcon("chevron.right", label: "前进 (⌘])", overHero: overHero) {
                     guard !player.isPresented else { return }
                     navigation.move(1)
                 }
-                .keyboardShortcut("]", modifiers: .command)
                 .disabled(!navigation.canGoForward)
                 .opacity(navigation.canGoForward ? 1 : 0.30)
             }
@@ -290,7 +301,6 @@ struct BrowseView: View {
                 guard !player.isPresented else { return }
                 navigation.searchOpen = true
             }
-            .keyboardShortcut("k", modifiers: .command)
 
             toolbarIcon("folder", label: "打开本地文件 (⌘O)", overHero: overHero, action: openLocal)
         }

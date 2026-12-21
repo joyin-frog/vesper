@@ -33,6 +33,20 @@ struct VesperConfiguration: Codable, Equatable {
     let tmdbAutoEnrichmentEnabled: Bool
     let externalRatingsEnabled: Bool
     let autoDownloadSubtitlesEnabled: Bool
+    let builtinPublicSubtitleEnabled: Bool
+    let subtitleProviderOrder: [SubtitleProviderKind]
+    let aiTranslationSettings: AITranslationSettings
+
+    enum CodingKeys: String, CodingKey {
+        case version, policy, pauseOnAudioOutputChange, autoSkipIntro, skipOutroToNext
+        case autoPlayNextEpisode, playbackBufferMB, skipIntroEnabled, hdrPassthrough, dolbyVisionMode
+        case subtitleScale, subtitlePosition, subtitleFont, preserveSubtitleStyle, subtitleStylePreset
+        case subtitleHDRComfort, subtitleUseMargins, bitmapSubtitleSoften, bitmapSubtitleGrayscale
+        case bilingualSubtitleLayout, autoBilingualSubtitles, appearanceMode, useVibrancy
+        case backgroundCacheEnabled, onlineSubtitleSearchEnabled, tmdbAutoEnrichmentEnabled
+        case externalRatingsEnabled, autoDownloadSubtitlesEnabled, builtinPublicSubtitleEnabled
+        case subtitleProviderOrder, aiTranslationSettings
+    }
 
     init(
         version: Int = currentVersion,
@@ -62,7 +76,10 @@ struct VesperConfiguration: Codable, Equatable {
         onlineSubtitleSearchEnabled: Bool = false,
         tmdbAutoEnrichmentEnabled: Bool = false,
         externalRatingsEnabled: Bool = false,
-        autoDownloadSubtitlesEnabled: Bool = false
+        autoDownloadSubtitlesEnabled: Bool = false,
+        builtinPublicSubtitleEnabled: Bool = false,
+        subtitleProviderOrder: [SubtitleProviderKind] = SubtitleProviderKind.defaultPriorityOrder,
+        aiTranslationSettings: AITranslationSettings = AITranslationSettings()
     ) {
         self.version = version
         self.policy = policy
@@ -92,6 +109,9 @@ struct VesperConfiguration: Codable, Equatable {
         self.tmdbAutoEnrichmentEnabled = tmdbAutoEnrichmentEnabled
         self.externalRatingsEnabled = externalRatingsEnabled
         self.autoDownloadSubtitlesEnabled = autoDownloadSubtitlesEnabled
+        self.builtinPublicSubtitleEnabled = builtinPublicSubtitleEnabled
+        self.subtitleProviderOrder = SubtitleAggregator.normalizedPriorityOrder(subtitleProviderOrder)
+        self.aiTranslationSettings = aiTranslationSettings
     }
 
     init(from decoder: Decoder) throws {
@@ -128,6 +148,65 @@ struct VesperConfiguration: Codable, Equatable {
         tmdbAutoEnrichmentEnabled = try container.decodeIfPresent(Bool.self, forKey: .tmdbAutoEnrichmentEnabled) ?? false
         externalRatingsEnabled = try container.decodeIfPresent(Bool.self, forKey: .externalRatingsEnabled) ?? false
         autoDownloadSubtitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoDownloadSubtitlesEnabled) ?? false
+        builtinPublicSubtitleEnabled = try container.decodeIfPresent(Bool.self, forKey: .builtinPublicSubtitleEnabled) ?? false
+        let decodedOrder = (try container.decodeIfPresent([String].self, forKey: .subtitleProviderOrder) ?? [])
+            .compactMap(Self.decodeProviderToken)
+        subtitleProviderOrder = SubtitleAggregator.normalizedPriorityOrder(
+            decodedOrder.isEmpty ? SubtitleProviderKind.defaultPriorityOrder : decodedOrder
+        )
+        aiTranslationSettings = try container.decodeIfPresent(AITranslationSettings.self, forKey: .aiTranslationSettings) ?? AITranslationSettings()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(policy, forKey: .policy)
+        try container.encode(pauseOnAudioOutputChange, forKey: .pauseOnAudioOutputChange)
+        try container.encode(autoSkipIntro, forKey: .autoSkipIntro)
+        try container.encode(skipOutroToNext, forKey: .skipOutroToNext)
+        try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)
+        try container.encode(playbackBufferMB, forKey: .playbackBufferMB)
+        try container.encode(skipIntroEnabled, forKey: .skipIntroEnabled)
+        try container.encode(hdrPassthrough, forKey: .hdrPassthrough)
+        try container.encode(dolbyVisionMode, forKey: .dolbyVisionMode)
+        try container.encode(subtitleScale, forKey: .subtitleScale)
+        try container.encode(subtitlePosition, forKey: .subtitlePosition)
+        try container.encode(subtitleFont, forKey: .subtitleFont)
+        try container.encode(preserveSubtitleStyle, forKey: .preserveSubtitleStyle)
+        try container.encode(subtitleStylePreset, forKey: .subtitleStylePreset)
+        try container.encode(subtitleHDRComfort, forKey: .subtitleHDRComfort)
+        try container.encode(subtitleUseMargins, forKey: .subtitleUseMargins)
+        try container.encode(bitmapSubtitleSoften, forKey: .bitmapSubtitleSoften)
+        try container.encode(bitmapSubtitleGrayscale, forKey: .bitmapSubtitleGrayscale)
+        try container.encode(bilingualSubtitleLayout, forKey: .bilingualSubtitleLayout)
+        try container.encode(autoBilingualSubtitles, forKey: .autoBilingualSubtitles)
+        try container.encode(appearanceMode, forKey: .appearanceMode)
+        try container.encode(useVibrancy, forKey: .useVibrancy)
+        try container.encode(backgroundCacheEnabled, forKey: .backgroundCacheEnabled)
+        try container.encode(onlineSubtitleSearchEnabled, forKey: .onlineSubtitleSearchEnabled)
+        try container.encode(tmdbAutoEnrichmentEnabled, forKey: .tmdbAutoEnrichmentEnabled)
+        try container.encode(externalRatingsEnabled, forKey: .externalRatingsEnabled)
+        try container.encode(autoDownloadSubtitlesEnabled, forKey: .autoDownloadSubtitlesEnabled)
+        try container.encode(builtinPublicSubtitleEnabled, forKey: .builtinPublicSubtitleEnabled)
+        try container.encode(subtitleProviderOrder.map(Self.encodeProviderToken), forKey: .subtitleProviderOrder)
+        try container.encode(aiTranslationSettings, forKey: .aiTranslationSettings)
+    }
+
+    private static func encodeProviderToken(_ kind: SubtitleProviderKind) -> String {
+        switch kind {
+        case .assrt: "assrt"
+        case .openSubtitles: "os"
+        case .builtinPublic: "public"
+        }
+    }
+
+    private static func decodeProviderToken(_ raw: String) -> SubtitleProviderKind? {
+        switch raw.lowercased() {
+        case "assrt": .assrt
+        case "os", "opensubtitles": .openSubtitles
+        case "public", "builtinpublic": .builtinPublic
+        default: nil
+        }
     }
 
     static func decode(from data: Data) throws -> VesperConfiguration {

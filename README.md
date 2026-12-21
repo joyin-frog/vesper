@@ -130,21 +130,18 @@ bash tools/ci/verify-macos.sh
 
 ## 当前状态
 
-- **开发预览阶段**：当前代码基线为 **0.2.2 / Build 3**（由 [Config/Version.xcconfig](Config/Version.xcconfig) 统一管理），GitHub Releases 提供 CI 自动打包的 ad-hoc 签名通用预览构建（尚未完成 Developer ID 签名与公证）。
-- **兼容与实机验收边界**：54 项自动化测试与 `arm64 + x86_64` 通用构建已通过；macOS 14 低版本、Intel 实机、真实高码率 NAS 长片与 HDR10 / Dolby Vision 色彩输出仍在实机验证中，详见 [验证与兼容边界](docs/03-engineering/VALIDATION.md)。
-- **演示素材说明**：「预览片库」中的演示数据与部分历史评审素材的再分发核查仍在进行，详见 [公开前待决事项](docs/04-release/OPEN_SOURCE_DECISIONS.md)。
+- **版本基线**：由 [Config/Version.xcconfig](Config/Version.xcconfig) 统一管理，最新变更见 [CHANGELOG.md](CHANGELOG.md)；GitHub Releases 提供 CI 自动打包的通用架构预览构建。
+- **质量与兼容**：全量自动化单元测试、`arm64 + x86_64` macOS Release 构建及 iOS Simulator / Device 构建均由 CI 持续校验；开源素材与发行核查边界见 [公开前待决事项](docs/04-release/OPEN_SOURCE_DECISIONS.md)。
 
 ## 文档索引
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构说明](docs/03-engineering/ARCHITECTURE.md) | 目录职责、MPVKit/Metal 渲染管线、账户隔离与网络策略 |
-| [验证与兼容边界](docs/03-engineering/VALIDATION.md) | 已通过验证、已知警告与待实机验收矩阵 |
-| [设计系统](docs/02-design/DESIGN_SYSTEM.md) | Obsidian Ambient v2 视觉规范与原型入口 |
-| [产品需求](docs/01-product/PRD.md) · [路线图](docs/01-product/ROADMAP.md) | 产品定位与后续版本规划 |
-| [变更记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) | 版本基线、开发约定与 PR 规范 |
-| [隐私说明](PRIVACY.md) · [安全报告](SECURITY.md) | 本地数据存储位置、清理范围与漏洞反馈指引 |
-| [完整文档目录](docs/README.md) | 区分当前实现、规划与历史设计资料的总索引 |
+| [设计原则](DESIGN.md) | Obsidian Ambient Cinema 视觉气质与一致性约定 |
+| [架构概览](docs/03-engineering/ARCHITECTURE.md) | 模块分层、目录职责与核心约束 |
+| [变更记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) | 版本演进、开发约定与 PR 规范 |
+| [隐私说明](PRIVACY.md) · [安全报告](SECURITY.md) | 本地数据存储边界与漏洞反馈指引 |
+| [文档索引](docs/README.md) | 仓库文档总入口 |
 
 ## 许可证与声明
 
