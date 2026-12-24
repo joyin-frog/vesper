@@ -6,6 +6,7 @@ struct HomePage: View {
     @ObservedObject var store: VesperStore
     @ObservedObject var carousel: CarouselModel
     @ObservedObject var externalRatings = ExternalRatingsCoordinator.shared
+    var ambientTint: AmbientTint = .neutral
     var isPlaybackActive: Bool = false
     let show: (JellyfinItem) -> Void
     let play: (JellyfinItem) -> Void
@@ -16,6 +17,8 @@ struct HomePage: View {
     @StateObject var stageShelfController = HorizontalShelfController()
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) var colorScheme
+
+    private let homeAmbientLevel: Double = 0.22
 
     var isLightMode: Bool { colorScheme == .light }
 
@@ -39,72 +42,81 @@ struct HomePage: View {
                 viewportHeight: proxy.size.height
             )
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let active = activeHeroItem {
                         heroCarouselStage(active: active, items: heroItems, height: heroHeight)
                             .id("stage")
                     } else if store.loading {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                            .controlSize(.regular)
-                            .tint(Cinema.text)
-                        Text("正在载入媒体库…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Cinema.secondary)
-                    }
-                    .padding(.top, 140)
-                    .frame(maxWidth: .infinity)
-                } else {
-                    ContentUnavailableView {
-                        Label("媒体库暂无内容", systemImage: "film.stack")
-                    } actions: {
-                        if store.connected || store.showingOfflineCache {
-                            Button("重新载入") {
-                                Task {
-                                    if store.showingOfflineCache && !store.connected {
-                                        await store.restore()
-                                    } else {
-                                        await store.reload()
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .controlSize(.regular)
+                                .tint(Cinema.text)
+                            Text("正在载入媒体库…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Cinema.secondary)
+                        }
+                        .padding(.top, 140)
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        ContentUnavailableView {
+                            Label("媒体库暂无内容", systemImage: "film.stack")
+                        } actions: {
+                            if store.connected || store.showingOfflineCache {
+                                Button("重新载入") {
+                                    Task {
+                                        if store.showingOfflineCache && !store.connected {
+                                            await store.restore()
+                                        } else {
+                                            await store.reload()
+                                        }
                                     }
                                 }
+                                .buttonStyle(CinemaButtonStyle())
                             }
-                            .buttonStyle(CinemaButtonStyle())
+                        }
+                        .padding(.top, 120)
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    // Scrolled media shelves: restrained ~22% darkroom ambient bleed tapering cleanly into Cinema.background
+                    VStack(alignment: .leading, spacing: 34) {
+                        if activeHeroItem == nil && !store.continueWatching.isEmpty {
+                            continueWatchingShelf(
+                                items: Array(store.continueWatching.prefix(12)),
+                                floatingOnStage: false
+                            )
+                            .id("continueWatching")
+                        }
+
+                        ForEach(store.shelves) { section in
+                            if !section.items.isEmpty {
+                                let libName = store.libraries.first(where: { $0.id == section.libraryID })?.name
+                                HomePosterShelf(
+                                    title: section.title,
+                                    items: section.items,
+                                    client: store.client,
+                                    cacheServerAddress: store.cacheServerAddress,
+                                    show: show,
+                                    play: play,
+                                    mark: { item, favorite, watched in
+                                        Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
+                                    },
+                                    onOpenAll: libName.map { name in { openLibrary?(section.libraryID, name) } }
+                                )
+                                .id(section.id)
+                            }
                         }
                     }
-                    .padding(.top, 120)
-                    .frame(maxWidth: .infinity)
+                    .padding(.top, 34)
+                    .padding(.bottom, 96)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(belowFoldAmbientBackground)
                 }
-
-                if !store.continueWatching.isEmpty {
-                    continueWatchingShelf(items: Array(store.continueWatching.prefix(12)))
-                        .id("continueWatching")
+                .scrollTargetLayout()
+                .background(alignment: .top) {
+                    BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
                 }
-
-                ForEach(store.shelves) { section in
-                    if !section.items.isEmpty {
-                        let libName = store.libraries.first(where: { $0.id == section.libraryID })?.name
-                        HomePosterShelf(
-                            title: section.title,
-                            items: section.items,
-                            client: store.client,
-                            cacheServerAddress: store.cacheServerAddress,
-                            show: show,
-                            play: play,
-                            mark: { item, favorite, watched in
-                                Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
-                            },
-                            onOpenAll: libName.map { name in { openLibrary?(section.libraryID, name) } }
-                        )
-                        .id(section.id)
-                    }
-                }
-            }
-            .scrollTargetLayout()
-            .padding(.bottom, 96)
-            .background(alignment: .top) {
-                BrowseScrollOffsetReader(coordinateSpaceName: "homeScroll")
-            }
-            .overlayVerticalScrollBar()
+                .overlayVerticalScrollBar()
             }
             .scrollPosition(id: $carousel.verticalPosition)
             .coordinateSpace(name: "homeScroll")
@@ -138,15 +150,40 @@ struct HomePage: View {
         }
     }
 
+    private var belowFoldAmbientBackground: some View {
+        let topTint = ambientTint.tintedCanvas(level: homeAmbientLevel, isLight: isLightMode)
+        let midTint = ambientTint.tintedCanvas(level: homeAmbientLevel * 0.35, isLight: isLightMode)
+        return VStack(spacing: 0) {
+            LinearGradient(
+                stops: [
+                    .init(color: topTint, location: 0.0),
+                    .init(color: midTint, location: 0.48),
+                    .init(color: Cinema.background, location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 660)
+            Cinema.background
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.48), value: ambientTint)
+    }
+
     func heroCarouselStage(active: JellyfinItem, items: [JellyfinItem], height: CGFloat) -> some View {
         let activeIdx = min(max(carousel.index, 0), max(items.count - 1, 0))
+        let hasContinueWatching = !store.continueWatching.isEmpty
 
         return ZStack(alignment: .bottomLeading) {
-            MediaArtwork(
+            AmbientDiffractionBackdrop(
                 item: active,
                 client: store.client,
                 cacheServerAddress: store.cacheServerAddress,
                 wide: true,
+                tint: ambientTint,
+                sharpHeightRatio: 0.86,
+                blurRadius: 68,
+                bottomBlend: .attenuatedDarkroom(level: homeAmbientLevel),
+                leftReadabilityScrim: true,
                 onImageLoaded: { image in
                     onAmbientImage?(image, "\(active.id)-wide")
                 }
@@ -155,54 +192,29 @@ struct HomePage: View {
             .transition(reduceMotion ? .identity : .opacity)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.42), value: active.id)
 
-            // Localized feather-soft left & bottom scrims so right & center artwork stay sharp.
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.56), location: 0.0),
-                    .init(color: Color.black.opacity(0.24), location: 0.32),
-                    .init(color: .clear, location: 0.58)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            if isLightMode {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.22), location: 0.0),
-                        .init(color: .clear, location: 0.20),
-                        .init(color: .clear, location: 0.62),
-                        .init(color: Color.black.opacity(0.46), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.26), location: 0.0),
-                        .init(color: .clear, location: 0.20),
-                        .init(color: .clear, location: 0.58),
-                        .init(color: Cinema.darkCanvas.opacity(0.76), location: 0.88),
-                        .init(color: Cinema.darkCanvas, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { show(active) }
 
-            HStack(alignment: .bottom, spacing: 16) {
-                stageHeroContent(active: active)
-                Spacer(minLength: 16)
-                if items.count > 1 {
-                    carouselIndicators(count: items.count, activeIndex: activeIdx)
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .bottom, spacing: 16) {
+                    stageHeroContent(active: active)
+                    Spacer(minLength: 16)
+                    if items.count > 1 {
+                        carouselIndicators(count: items.count, activeIndex: activeIdx)
+                    }
+                }
+                .padding(.horizontal, Cinema.sidePadding)
+
+                if hasContinueWatching {
+                    continueWatchingShelf(
+                        items: Array(store.continueWatching.prefix(12)),
+                        floatingOnStage: true
+                    )
+                    .id("continueWatching")
                 }
             }
-            .padding(.horizontal, Cinema.sidePadding)
-            .padding(.bottom, 26)
+            .padding(.bottom, hasContinueWatching ? 24 : 32)
             .environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -217,6 +229,7 @@ struct HomePage: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.bottom, hasContinueWatching ? 140 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .transition(reduceMotion ? .identity : .opacity)
             }
@@ -230,14 +243,6 @@ struct HomePage: View {
                 withAnimation(.easeOut(duration: 0.16)) {
                     carousel.hoveringHero = hovering
                 }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if isLightMode {
-                Rectangle()
-                    .fill(Cinema.cardBorder(0.10))
-                    .frame(height: 1)
-                    .allowsHitTesting(false)
             }
         }
     }
@@ -298,7 +303,7 @@ struct HomePage: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             Button { show(active) } label: {
-                MediaLogo(item: active, client: store.client, showTitleFallback: true)
+                MediaLogo(item: active, client: store.client, showTitleFallback: true, maxWidth: 420, maxHeight: 82, titleSize: 42)
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
@@ -308,11 +313,26 @@ struct HomePage: View {
                 .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                 .frame(height: 18, alignment: .leading)
 
+            if let overview = active.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                Text(overview)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.white.opacity(0.84))
+                    .lineLimit(2)
+                    .lineSpacing(3)
+                    .frame(maxWidth: 480, alignment: .leading)
+                    .shadow(color: .black.opacity(0.55), radius: 8, y: 1)
+            }
+
             HStack(spacing: 10) {
                 Button { play(active) } label: {
                     Label(primaryActionLabel(for: active), systemImage: "play.fill")
                 }
                 .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
+
+                Button { show(active) } label: {
+                    Text("详情")
+                }
+                .buttonStyle(CinemaButtonStyle(overArtwork: true))
 
                 Button {
                     Task { _ = await store.mark(active, favorite: !isFav) }
@@ -328,12 +348,13 @@ struct HomePage: View {
         }
     }
 
-    func continueWatchingShelf(items: [JellyfinItem]) -> some View {
+    func continueWatchingShelf(items: [JellyfinItem], floatingOnStage: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("继续观看")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Cinema.text)
+                    .font(.system(size: floatingOnStage ? 15 : 17, weight: .semibold))
+                    .foregroundStyle(floatingOnStage ? Color.white.opacity(0.94) : Cinema.text)
+                    .shadow(color: floatingOnStage ? .black.opacity(0.50) : .clear, radius: 6, y: 1)
                 Spacer()
             }
             .padding(.horizontal, Cinema.sidePadding)
@@ -346,7 +367,7 @@ struct HomePage: View {
                             client: store.client,
                             cacheServerAddress: store.cacheServerAddress,
                             isActive: false,
-                            onLightCanvas: isLightMode,
+                            onLightCanvas: floatingOnStage ? false : isLightMode,
                             onActivate: {},
                             show: { show(item) },
                             play: { play(item) },
@@ -357,7 +378,7 @@ struct HomePage: View {
                                 store.hideFromContinueWatching(item)
                             }
                         )
-                        .frame(width: 224)
+                        .frame(width: 236)
                     }
                 }
                 .padding(.horizontal, Cinema.sidePadding)
@@ -370,7 +391,8 @@ struct HomePage: View {
                 controller: stageShelfController,
                 buttonOffsetY: -11,
                 buttonSize: 38,
-                edgeInset: 14
+                edgeInset: 14,
+                fadeColor: floatingOnStage ? Color.clear : Cinema.background
             )
         }
     }
@@ -704,14 +726,11 @@ enum HomeHeroLogic {
         return (clamped - 1 + count) % count
     }
 
-    /// Computes a responsive Hero height (~64% of viewport, bounded by 16:9 content width
-    /// and clamped to 380...640pt) so backdrops stay cinematic without pushing shelves off-screen.
+    /// Computes a full-viewport Apple TV stage Hero height so the hero + floating Continue Watching
+    /// shelf fill the first viewport cleanly, with a 560pt minimum floor on compact windows.
     static func adaptiveHeroHeight(contentWidth: CGFloat, viewportHeight: CGFloat) -> CGFloat {
-        guard contentWidth > 0, viewportHeight > 0 else { return 500 }
-        let widthBased = contentWidth * 9.0 / 16.0
-        let viewportBased = viewportHeight * 0.64
-        let target = min(widthBased, viewportBased)
-        return min(max(target.rounded(), 380), 640)
+        guard contentWidth > 0, viewportHeight > 0 else { return 620 }
+        return max(viewportHeight.rounded(), 560)
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct IOSHomeView: View {
     @ObservedObject var store: VesperStore
+    var ambientTint: AmbientTint = .neutral
     let isPlaybackActive: Bool
     let onNavigate: (IOSDestination) -> Void
     let onPlay: (JellyfinItem) -> Void
@@ -25,7 +26,7 @@ struct IOSHomeView: View {
     private var isRegular: Bool { horizontalSizeClass == .regular }
     private var sidePadding: CGFloat { IOSGridLayout.sidePadding(isRegular: isRegular) }
     private var isLightMode: Bool { colorScheme == .light }
-    private var navBarVisible: Bool { heroItems.isEmpty || scrollOffset > 140 }
+    private var navBarVisible: Bool { heroItems.isEmpty || scrollOffset > 160 }
 
     private var heroItems: [JellyfinItem] {
         selectSpotlightItems(limit: 6)
@@ -36,16 +37,22 @@ struct IOSHomeView: View {
         return heroItems[min(max(heroIndex, 0), heroItems.count - 1)]
     }
 
+    /// On iPad landscape, Continue Watching floats directly inside the full-bleed Hero stage (like Apple TV & macOS).
+    /// On iPhone portrait, Continue Watching remains a sleek 16:9 horizontal shelf directly below the centered poster Hero.
+    private var embedsContinueWatchingInHero: Bool {
+        isRegular && !heroItems.isEmpty && !store.continueWatching.isEmpty
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
             let heroHeight = adaptiveHeroHeight(size: proxy.size, topInset: topInset)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(alignment: .leading, spacing: 26) {
                     if !heroItems.isEmpty {
                         ZStack(alignment: .top) {
-                            heroCarousel(items: heroItems, height: heroHeight, topInset: topInset)
+                            heroCarousel(items: heroItems, height: heroHeight)
 
                             if store.showingOfflineCache || store.demo {
                                 statusPill
@@ -79,23 +86,29 @@ struct IOSHomeView: View {
                         .padding(.top, topInset + 100)
                     }
 
-                    if !store.continueWatching.isEmpty {
-                        continueWatchingShelf(items: Array(store.continueWatching.prefix(12)))
+                    if !store.continueWatching.isEmpty && !embedsContinueWatchingInHero {
+                        continueWatchingShelf(
+                            items: Array(store.continueWatching.prefix(12)),
+                            floatingOnHero: false
+                        )
                     }
 
                     ForEach(store.shelves) { section in
                         if !section.items.isEmpty {
-                            let libName = store.libraries.first(where: { $0.id == section.libraryID })?.name
+                            let library = store.libraries.first(where: { $0.id == section.libraryID })
+                            let isSeriesShelf = (library?.collectionType ?? "").lowercased() == "tvshows"
+                                || section.items.allSatisfy(\.isSeries)
                             recentShelf(
                                 title: section.title,
                                 items: section.items,
                                 libraryID: section.libraryID,
-                                libraryName: libName
+                                libraryName: library?.name,
+                                wideCards: isSeriesShelf
                             )
                         }
                     }
                 }
-                .padding(.bottom, 44)
+                .padding(.bottom, 48)
             }
             .coordinateSpace(name: "iosHomeScroll")
             .onPreferenceChange(BrowseScrollOffsetKey.self) { offset in
@@ -152,7 +165,7 @@ struct IOSHomeView: View {
         }
     }
 
-    // MARK: - Full-Bleed Editorial Hero
+    // MARK: - Full-Bleed Dual-Layer Diffraction Hero
 
     private var statusPill: some View {
         Button {
@@ -176,62 +189,39 @@ struct IOSHomeView: View {
         .accessibilityLabel(store.demo ? "连接 Jellyfin 服务器" : "重新连接服务器")
     }
 
-    private func heroCarousel(items: [JellyfinItem], height: CGFloat, topInset: CGFloat) -> some View {
+    private func heroCarousel(items: [JellyfinItem], height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $heroIndex) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    heroSlide(item: item, topInset: topInset)
+                    heroSlide(item: item, totalCount: items.count)
                         .tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: height)
-
-            if items.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(0..<items.count, id: \.self) { idx in
-                        let active = idx == heroIndex
-                        Capsule()
-                            .fill(isLightMode ? Cinema.text.opacity(active ? 0.85 : 0.25) : Color.white.opacity(active ? 0.94 : 0.32))
-                            .frame(width: active ? 22 : 6, height: 5)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: heroIndex)
-                    }
-                }
-                .padding(.bottom, 6)
-                .allowsHitTesting(false)
-            }
         }
         .frame(height: height)
         .clipped()
     }
 
-    private func heroSlide(item: JellyfinItem, topInset: CGFloat) -> some View {
+    private func heroSlide(item: JellyfinItem, totalCount: Int) -> some View {
         let isFav = item.userData?.isFavorite == true
         let useWideArtwork = isRegular || (item.imageTags?["Primary"] == nil && !item.id.hasPrefix("demo-"))
 
         return ZStack(alignment: isRegular ? .bottomLeading : .bottom) {
-            MediaArtwork(
+            AmbientDiffractionBackdrop(
                 item: item,
                 client: store.client,
                 cacheServerAddress: store.cacheServerAddress,
                 wide: useWideArtwork,
+                tint: ambientTint,
+                sharpHeightRatio: isRegular ? 0.84 : 0.86,
+                blurRadius: 68,
+                bottomBlend: .continuousImmersion,
+                leftReadabilityScrim: isRegular,
                 onImageLoaded: { image in
                     onAmbientImage?(image, "\(item.id)-\(useWideArtwork ? "wide" : "poster")")
                 }
-            )
-
-            // Top contrast scrim for status bar & toolbar icon + seamless atmospheric bottom dissolve
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.45), location: 0.0),
-                    .init(color: Color.black.opacity(0.12), location: 0.16),
-                    .init(color: .clear, location: 0.34),
-                    .init(color: Color.black.opacity(0.32), location: 0.56),
-                    .init(color: isLightMode ? Color.black.opacity(0.72) : Cinema.darkCanvas.opacity(0.86), location: 0.80),
-                    .init(color: isLightMode ? Cinema.background.opacity(0.92) : Cinema.darkCanvas, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
             )
 
             Color.clear
@@ -242,14 +232,14 @@ struct IOSHomeView: View {
                 }
 
             if isRegular {
-                regularHeroContent(item: item, isFav: isFav)
+                regularHeroContent(item: item, isFav: isFav, totalCount: totalCount)
             } else {
-                compactHeroContent(item: item, isFav: isFav)
+                compactHeroContent(item: item, isFav: isFav, totalCount: totalCount)
             }
         }
     }
 
-    private func compactHeroContent(item: JellyfinItem, isFav: Bool) -> some View {
+    private func compactHeroContent(item: JellyfinItem, isFav: Bool, totalCount: Int) -> some View {
         VStack(spacing: 12) {
             MediaLogo(
                 item: item,
@@ -272,7 +262,17 @@ struct IOSHomeView: View {
                 } label: {
                     Label(primaryActionLabel(for: item), systemImage: "play.fill")
                 }
-                .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true, fullWidth: true))
+                .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
+
+                Button {
+                    IOSHaptics.light()
+                    Task { _ = await store.mark(item, favorite: !isFav) }
+                } label: {
+                    Image(systemName: isFav ? "heart.fill" : "heart")
+                        .foregroundStyle(isFav ? Color.red.opacity(0.94) : Color.white)
+                }
+                .buttonStyle(IOSGlassCircleButtonStyle(size: 50, overArtwork: true))
+                .accessibilityLabel(isFav ? "取消收藏" : "收藏")
 
                 Button {
                     IOSHaptics.light()
@@ -282,83 +282,109 @@ struct IOSHomeView: View {
                 }
                 .buttonStyle(IOSGlassCircleButtonStyle(size: 50, overArtwork: true))
                 .accessibilityLabel("查看 \(item.title) 详情")
-
-                Button {
-                    IOSHaptics.light()
-                    Task { _ = await store.mark(item, favorite: !isFav) }
-                } label: {
-                    Image(systemName: isFav ? "heart.fill" : "heart")
-                        .foregroundStyle(isFav ? Color.red.opacity(0.94) : Color.white)
-                }
-                .buttonStyle(IOSGlassCircleButtonStyle(size: 50, overArtwork: true))
-                .accessibilityLabel(isFav ? "取消收藏" : "收藏")
             }
             .padding(.top, 4)
+
+            if totalCount > 1 {
+                carouselDots(count: totalCount)
+                    .padding(.top, 4)
+            }
         }
         .padding(.horizontal, sidePadding)
-        .padding(.bottom, 26)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
         .environment(\.colorScheme, .dark)
     }
 
-    private func regularHeroContent(item: JellyfinItem, isFav: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            MediaLogo(
-                item: item,
-                client: store.client,
-                showTitleFallback: true,
-                alignment: .leading,
-                maxWidth: 400,
-                maxHeight: 82,
-                titleSize: 38
-            )
+    private func regularHeroContent(item: JellyfinItem, isFav: Bool, totalCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    MediaLogo(
+                        item: item,
+                        client: store.client,
+                        showTitleFallback: true,
+                        alignment: .leading,
+                        maxWidth: 400,
+                        maxHeight: 80,
+                        titleSize: 38
+                    )
 
-            heroMetadataRow(for: item)
-                .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                    heroMetadataRow(for: item)
+                        .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
 
-            if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
-                Text(overview)
-                    .font(.callout)
-                    .foregroundStyle(Color.white.opacity(0.84))
-                    .lineLimit(2)
-                    .lineSpacing(3)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                    if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                        Text(overview)
+                            .font(.callout)
+                            .foregroundStyle(Color.white.opacity(0.84))
+                            .lineLimit(2)
+                            .lineSpacing(3)
+                            .frame(maxWidth: 520, alignment: .leading)
+                            .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button {
+                            IOSHaptics.medium()
+                            onPlay(item)
+                        } label: {
+                            Label(primaryActionLabel(for: item), systemImage: "play.fill")
+                        }
+                        .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
+
+                        Button {
+                            IOSHaptics.light()
+                            onNavigate(IOSDestination.forItem(item))
+                        } label: {
+                            Label("详情", systemImage: "info.circle")
+                        }
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
+
+                        Button {
+                            IOSHaptics.light()
+                            Task { _ = await store.mark(item, favorite: !isFav) }
+                        } label: {
+                            Image(systemName: isFav ? "heart.fill" : "heart")
+                                .foregroundStyle(isFav ? Color.red.opacity(0.94) : Color.white)
+                        }
+                        .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
+                        .accessibilityLabel(isFav ? "取消收藏" : "收藏")
+                    }
+                    .padding(.top, 2)
+                }
+
+                Spacer(minLength: 16)
+
+                if totalCount > 1 {
+                    carouselDots(count: totalCount)
+                        .padding(.bottom, 6)
+                }
             }
+            .padding(.horizontal, sidePadding)
 
-            HStack(spacing: 12) {
-                Button {
-                    IOSHaptics.medium()
-                    onPlay(item)
-                } label: {
-                    Label(primaryActionLabel(for: item), systemImage: "play.fill")
-                }
-                .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
-
-                Button {
-                    IOSHaptics.light()
-                    onNavigate(IOSDestination.forItem(item))
-                } label: {
-                    Label("详情", systemImage: "info.circle")
-                }
-                .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
-
-                Button {
-                    IOSHaptics.light()
-                    Task { _ = await store.mark(item, favorite: !isFav) }
-                } label: {
-                    Image(systemName: isFav ? "heart.fill" : "heart")
-                        .foregroundStyle(isFav ? Color.red.opacity(0.94) : Color.white)
-                }
-                .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
-                .accessibilityLabel(isFav ? "取消收藏" : "收藏")
+            if embedsContinueWatchingInHero {
+                continueWatchingShelf(
+                    items: Array(store.continueWatching.prefix(12)),
+                    floatingOnHero: true
+                )
             }
-            .padding(.top, 2)
         }
-        .padding(.horizontal, sidePadding)
-        .padding(.bottom, 32)
+        .padding(.bottom, embedsContinueWatchingInHero ? 20 : 28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.colorScheme, .dark)
+    }
+
+    private func carouselDots(count: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { idx in
+                let active = idx == heroIndex
+                Capsule()
+                    .fill(Color.white.opacity(active ? 0.96 : 0.36))
+                    .frame(width: active ? 22 : 6, height: 6)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: heroIndex)
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private func heroMetadataRow(for item: JellyfinItem) -> some View {
@@ -405,23 +431,25 @@ struct IOSHomeView: View {
         .font(.footnote.weight(.medium).monospacedDigit())
     }
 
-    // MARK: - Editorial Shelves
+    // MARK: - Editorial Shelves (Spacious Horizontal Scrolling per vesper.html)
 
-    private func continueWatchingShelf(items: [JellyfinItem]) -> some View {
+    private func continueWatchingShelf(items: [JellyfinItem], floatingOnHero: Bool) -> some View {
         let cardWidth = IOSGridLayout.continueCardWidth(isRegular: isRegular)
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: floatingOnHero ? 10 : 12) {
             Text("继续观看")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Cinema.text)
+                .font(floatingOnHero ? .subheadline.weight(.semibold) : .title3.weight(.bold))
+                .foregroundStyle(floatingOnHero ? Color.white.opacity(0.92) : Cinema.text)
+                .shadow(color: floatingOnHero ? .black.opacity(0.50) : .clear, radius: 5, y: 1)
                 .padding(.horizontal, sidePadding)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 16) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(items) { item in
                         IOSContinueWatchingCard(
                             item: item,
                             client: store.client,
                             cacheServerAddress: store.cacheServerAddress,
+                            floatingOnHero: floatingOnHero,
                             onSelect: { onNavigate(IOSDestination.forItem(item)) },
                             onPlay: { onPlay(item) },
                             onMark: { favorite, watched in
@@ -445,9 +473,13 @@ struct IOSHomeView: View {
         title: String,
         items: [JellyfinItem],
         libraryID: String,
-        libraryName: String?
+        libraryName: String?,
+        wideCards: Bool
     ) -> some View {
-        let cardWidth = IOSGridLayout.shelfPosterWidth(isRegular: isRegular)
+        let cardWidth = wideCards
+            ? IOSGridLayout.wideShelfCardWidth(isRegular: isRegular)
+            : IOSGridLayout.shelfPosterWidth(isRegular: isRegular)
+
         return VStack(alignment: .leading, spacing: 12) {
             if let libraryName {
                 Button {
@@ -459,10 +491,14 @@ struct IOSHomeView: View {
                             .font(.title3.weight(.bold))
                             .foregroundStyle(Cinema.text)
                             .lineLimit(1)
-                        Image(systemName: "chevron.right")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Cinema.muted)
                         Spacer(minLength: 8)
+                        HStack(spacing: 3) {
+                            Text("全部")
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Cinema.secondary)
                     }
                     .frame(minHeight: 36)
                     .contentShape(Rectangle())
@@ -480,17 +516,32 @@ struct IOSHomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(items) { item in
-                        IOSPosterCard(
-                            item: item,
-                            client: store.client,
-                            cacheServerAddress: store.cacheServerAddress,
-                            onSelect: { onNavigate(IOSDestination.forItem(item)) },
-                            onPlay: { onPlay(item) },
-                            onMark: { favorite, watched in
-                                Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
-                            }
-                        )
-                        .frame(width: cardWidth)
+                        if wideCards {
+                            IOSWideShelfCard(
+                                item: item,
+                                client: store.client,
+                                cacheServerAddress: store.cacheServerAddress,
+                                onSelect: { onNavigate(IOSDestination.forItem(item)) },
+                                onPlay: { onPlay(item) },
+                                onMark: { favorite, watched in
+                                    Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
+                                }
+                            )
+                            .frame(width: cardWidth)
+                        } else {
+                            IOSPosterCard(
+                                item: item,
+                                client: store.client,
+                                cacheServerAddress: store.cacheServerAddress,
+                                showSubtitle: false,
+                                onSelect: { onNavigate(IOSDestination.forItem(item)) },
+                                onPlay: { onPlay(item) },
+                                onMark: { favorite, watched in
+                                    Task { _ = await store.mark(item, favorite: favorite, watched: watched) }
+                                }
+                            )
+                            .frame(width: cardWidth)
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -657,11 +708,14 @@ struct IOSHomeView: View {
     }
 
     private func adaptiveHeroHeight(size: CGSize, topInset: CGFloat) -> CGFloat {
-        guard size.width > 0, size.height > 0 else { return 480 }
+        guard size.width > 0, size.height > 0 else { return isRegular ? 640 : 510 }
         if isRegular {
-            return min(max((size.width * 0.50).rounded(), 460), 600)
+            // Full-bleed Apple TV stage on iPad with room for floating Continue Watching shelf
+            let fullViewport = (size.height + topInset).rounded()
+            return min(max(fullViewport * 0.86, 540), 780)
         }
-        return min(max((size.height * 0.62 + topInset * 0.4).rounded(), 470), 590)
+        // Spacious portrait poster stage on iPhone (~510-560pt per vesper.html)
+        return min(max((size.height * 0.62 + topInset * 0.35).rounded(), 490), 570)
     }
 
     private func selectSpotlightItems(limit: Int) -> [JellyfinItem] {

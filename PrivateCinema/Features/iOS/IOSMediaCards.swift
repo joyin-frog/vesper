@@ -100,11 +100,15 @@ enum IOSGridLayout {
     }
 
     static func shelfPosterWidth(isRegular: Bool) -> CGFloat {
-        isRegular ? 162 : 124
+        isRegular ? 156 : 152
+    }
+
+    static func wideShelfCardWidth(isRegular: Bool) -> CGFloat {
+        isRegular ? 256 : 244
     }
 
     static func continueCardWidth(isRegular: Bool) -> CGFloat {
-        isRegular ? 320 : 272
+        isRegular ? 216 : 224
     }
 
     static func sidePadding(isRegular: Bool) -> CGFloat {
@@ -333,6 +337,7 @@ struct IOSPosterCard: View {
     let item: JellyfinItem
     let client: JellyfinClient?
     var cacheServerAddress: URL? = nil
+    var showSubtitle: Bool = true
     let onSelect: () -> Void
     let onPlay: () -> Void
     let onMark: (Bool?, Bool?) -> Void
@@ -403,15 +408,17 @@ struct IOSPosterCard: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Cinema.text)
                         .lineLimit(1)
-                    if let subtitleText {
-                        Text(subtitleText)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Cinema.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Text(" ")
-                            .font(.caption)
-                            .opacity(0)
+                    if showSubtitle {
+                        if let subtitleText {
+                            Text(subtitleText)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(Cinema.secondary)
+                                .lineLimit(1)
+                        } else {
+                            Text(" ")
+                                .font(.caption)
+                                .opacity(0)
+                        }
                     }
                 }
                 .padding(.horizontal, 2)
@@ -438,12 +445,94 @@ struct IOSPosterCard: View {
     }
 }
 
+struct IOSWideShelfCard: View {
+    let item: JellyfinItem
+    let client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
+    let onSelect: () -> Void
+    let onPlay: () -> Void
+    let onMark: (Bool?, Bool?) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    private var isWatched: Bool { item.userData?.played == true }
+    private var isFavorite: Bool { item.userData?.isFavorite == true }
+
+    var body: some View {
+        let shadowSpec = Cinema.cardShadow(isLight: colorScheme == .light, hovered: false)
+        Button {
+            IOSHaptics.light()
+            onSelect()
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                MediaArtwork(
+                    item: item,
+                    client: client,
+                    cacheServerAddress: cacheServerAddress,
+                    wide: true
+                )
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .background(Cinema.surface)
+                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous)
+                        .strokeBorder(Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if item.isSeries, let unplayed = item.userData?.unplayedItemCount, unplayed > 0, !isWatched {
+                        Text("\(unplayed)")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(Cinema.hud, in: Capsule())
+                            .padding(8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay {
+                    if item.progress > 0 && !isWatched {
+                        CardEdgeProgressBar(progress: item.progress, cornerRadius: Cinema.radiusMD, barHeight: 2.5)
+                    }
+                }
+                .shadow(
+                    color: .black.opacity(shadowSpec.opacity),
+                    radius: shadowSpec.radius,
+                    y: shadowSpec.y
+                )
+
+                Text(item.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Cinema.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(IOSPressScaleStyle())
+        .accessibilityLabel(item.title)
+        .contextMenu {
+            Button("立即播放", systemImage: "play.fill", action: onPlay)
+            Button("查看详情", systemImage: "info.circle", action: onSelect)
+            Divider()
+            Button(isWatched ? "标为未看" : "标为已看", systemImage: isWatched ? "eye.slash" : "checkmark") {
+                onMark(nil, !isWatched)
+            }
+            Button(isFavorite ? "取消收藏" : "加入收藏", systemImage: isFavorite ? "heart.slash" : "heart") {
+                onMark(!isFavorite, nil)
+            }
+        }
+    }
+}
+
 // MARK: - Apple TV+ Style Continue Watching Card
 
 struct IOSContinueWatchingCard: View {
     let item: JellyfinItem
     let client: JellyfinClient?
     var cacheServerAddress: URL? = nil
+    var floatingOnHero: Bool = false
     let onSelect: () -> Void
     let onPlay: () -> Void
     let onMark: (Bool?, Bool?) -> Void
@@ -531,18 +620,22 @@ struct IOSContinueWatchingCard: View {
                 IOSHaptics.light()
                 onSelect()
             } label: {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(item.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Cinema.text)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(floatingOnHero ? Color.white.opacity(0.94) : Cinema.text)
+                        .shadow(color: floatingOnHero ? .black.opacity(0.55) : .clear, radius: 5, y: 1)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Cinema.muted)
+                    if !floatingOnHero, let badgeText {
+                        Text(badgeText)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 2)
-                .frame(minHeight: 28)
+                .frame(minHeight: 24)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

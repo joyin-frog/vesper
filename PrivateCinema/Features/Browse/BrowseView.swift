@@ -16,6 +16,11 @@ struct BrowseView: View {
         }
     }
 
+    var isDetailRoute: Bool {
+        if case .detail = navigation.route { return true }
+        return false
+    }
+
     var showToolbarTitle: Bool {
         if navigation.toolbarFrosted { return true }
         switch navigation.route {
@@ -47,7 +52,9 @@ struct BrowseView: View {
                 if !player.isPresented {
                     AmbientGlowLayer(
                         tint: ambient.tint,
-                        intensity: isFullBleedRoute ? 1.0 : 0.35
+                        intensity: isDetailRoute ? 1.0 : 0.28,
+                        artwork: isDetailRoute ? ambient.artwork : nil,
+                        style: isDetailRoute ? .fullImmersion : .subtleTop
                     )
                 }
 
@@ -465,6 +472,7 @@ struct BrowseView: View {
                 HomePage(
                     store: store,
                     carousel: navigation.carousel,
+                    ambientTint: ambient.tint,
                     isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
                     show: show,
                     play: { play($0) },
@@ -545,10 +553,14 @@ struct BrowseView: View {
                 store: store,
                 initial: item,
                 refreshToken: navigation.refreshID,
+                ambientTint: ambient.tint,
                 play: { play($0, source: $1, restart: $2) },
                 show: show,
                 showPerson: { person in navigation.go(.person(person)) },
-                showDiscover: { facet in navigation.go(.discover(facet)) }
+                showDiscover: { facet in navigation.go(.discover(facet)) },
+                onAmbientImage: { image, key in
+                    ambient.update(from: image, key: key)
+                }
             )
             .id(item.id)
         case .person(let person):

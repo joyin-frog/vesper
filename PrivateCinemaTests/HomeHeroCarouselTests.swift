@@ -37,18 +37,18 @@ final class HomeHeroCarouselTests: XCTestCase {
         XCTAssertEqual(HomeHeroLogic.previousIndex(current: 2, count: 4), 1)
     }
 
-    func testAdaptiveHeroHeightScalesAcrossWindowSizes() {
-        // Narrow 960x620 window (~750pt content width)
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 750, viewportHeight: 620), 397)
-        // Default 1240x820 window (~1030pt content width)
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1030, viewportHeight: 820), 525)
-        // Fullscreen MacBook (~1300x982)
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1300, viewportHeight: 982), 628)
-        // Ultrawide desktop clamps at 640pt
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 2200, viewportHeight: 1400), 640)
-        // Very narrow viewport clamps at 380pt
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 500, viewportHeight: 500), 380)
+    func testAdaptiveHeroHeightFillsViewportWithFloor() {
+        // Minimum window size (960x620) fills viewport height cleanly
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 750, viewportHeight: 620), 620)
+        // Default 1240x820 window fills full viewport height
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1030, viewportHeight: 820), 820)
+        // Fullscreen MacBook (~1300x982) fills viewport without 640pt cap
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 1300, viewportHeight: 982), 982)
+        // Ultrawide desktop scales to full height
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 2200, viewportHeight: 1400), 1400)
+        // Very short viewport enforces 560pt floor so floating Continue Watching stays spacious
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 500, viewportHeight: 480), 560)
         // Zero-size fallback before first layout pass
-        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 0, viewportHeight: 0), 500)
+        XCTAssertEqual(HomeHeroLogic.adaptiveHeroHeight(contentWidth: 0, viewportHeight: 0), 620)
     }
 }
