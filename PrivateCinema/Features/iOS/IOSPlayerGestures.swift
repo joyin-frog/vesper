@@ -123,7 +123,7 @@ final class IOSPlayerOverlayState: ObservableObject {
         scheduleAutoHide()
     }
 
-    func applyAspectMode(_ mode: IOSVideoAspectMode, to player: PlaybackSession, showFeedback: Bool = true) {
+    func applyAspectMode(_ mode: IOSVideoAspectMode, to player: PlaybackSession, showFeedback: Bool = false) {
         aspectMode = mode
         mode.apply(to: player)
         if showFeedback {
@@ -133,27 +133,12 @@ final class IOSPlayerOverlayState: ObservableObject {
 
     func toggleAspectFitFill(player: PlaybackSession) {
         let next: IOSVideoAspectMode = (aspectMode == .fill) ? .fit : .fill
-        applyAspectMode(next, to: player, showFeedback: true)
+        applyAspectMode(next, to: player, showFeedback: false)
     }
 
     func recordDoubleTapSeek(direction: PlaybackLogic.SeekDirection, player: PlaybackSession) {
-        let step = Int(Self.doubleTapSeekStep)
-        if seekAccumDirection == direction {
-            seekAccumSeconds += step
-        } else {
-            seekAccumDirection = direction
-            seekAccumSeconds = step
-        }
         let delta = direction == .forward ? Self.doubleTapSeekStep : -Self.doubleTapSeekStep
         player.skip(delta)
-        setTransientFeedback(.seekRipple(direction: direction, seconds: seekAccumSeconds), durationMs: 750)
-        seekAccumResetTask?.cancel()
-        seekAccumResetTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled, let self else { return }
-            self.seekAccumDirection = nil
-            self.seekAccumSeconds = 0
-        }
     }
 
     func showToast(icon: String, text: String, durationMs: Int = 1800) {
@@ -350,11 +335,6 @@ struct IOSPlayerGestureLayer: UIViewRepresentable {
             } else {
                 let wasPaused = player.paused
                 player.toggle()
-                overlay.showToast(
-                    icon: wasPaused ? "play.fill" : "pause.fill",
-                    text: wasPaused ? "继续播放" : "已暂停",
-                    durationMs: 750
-                )
                 if !wasPaused {
                     overlay.revealControls(autoHide: false)
                 } else {

@@ -6,10 +6,12 @@ struct DetailPage: View {
     @ObservedObject var store: VesperStore
     let initial: JellyfinItem
     var refreshToken: UUID = UUID()
+    var ambientTint: AmbientTint = .neutral
     let play: (JellyfinItem, String?, Bool) -> Void
     var show: ((JellyfinItem) -> Void)? = nil
     var showPerson: ((JellyfinItem.Person) -> Void)? = nil
     var showDiscover: ((DiscoverFacet) -> Void)? = nil
+    var onAmbientImage: ((NSImage, String) -> Void)? = nil
     @StateObject var model = DetailModel()
     @StateObject var castShelfController = HorizontalShelfController()
     @StateObject var similarShelfController = HorizontalShelfController()
@@ -36,47 +38,50 @@ struct DetailPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                header
+        GeometryReader { proxy in
+            let headerHeight = adaptiveHeaderHeight(viewportHeight: proxy.size.height)
+            ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    if !canPlay {
-                        offlineBanner
-                    }
-                    if let error = model.error {
-                        Label(error, systemImage: "exclamationmark.circle")
-                            .foregroundStyle(Cinema.amber)
-                            .font(.callout)
-                    }
-                    if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
-                        overviewSection(overview)
-                    } else if let noteRecord = personalRatings.record(for: item.id), noteRecord.hasNote {
-                        quietNoteLine(record: noteRecord) {
-                            model.showingItemNote = true
+                    header(height: headerHeight)
+                    VStack(alignment: .leading, spacing: 26) {
+                        if !canPlay {
+                            offlineBanner
+                        }
+                        if let error = model.error {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .foregroundStyle(Cinema.amber)
+                                .font(.callout)
+                        }
+                        if let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
+                            overviewSection(overview)
+                        } else if let noteRecord = personalRatings.record(for: item.id), noteRecord.hasNote {
+                            quietNoteLine(record: noteRecord) {
+                                model.showingItemNote = true
+                            }
+                        }
+                        if let people = item.people, !people.isEmpty {
+                            let uniquePeople = Self.deduplicatedPeople(people, limit: 24)
+                            if !uniquePeople.isEmpty {
+                                castSection(uniquePeople)
+                            }
+                        }
+                        if item.isSeries {
+                            episodeSection
+                        }
+                        if !model.similar.isEmpty {
+                            similarSection(model.similar)
                         }
                     }
-                    if let people = item.people, !people.isEmpty {
-                        let uniquePeople = Self.deduplicatedPeople(people, limit: 24)
-                        if !uniquePeople.isEmpty {
-                            castSection(uniquePeople)
-                        }
-                    }
-                    if item.isSeries {
-                        episodeSection
-                    }
-                    if !model.similar.isEmpty {
-                        similarSection(model.similar)
-                    }
+                    .padding(.horizontal, Cinema.sidePadding)
                 }
-                .padding(.horizontal, Cinema.sidePadding)
+                .padding(.bottom, 100)
+                .background(alignment: .top) {
+                    BrowseScrollOffsetReader(coordinateSpaceName: "detailScroll")
+                }
+                .overlayVerticalScrollBar()
             }
-            .padding(.bottom, 100)
-            .background(alignment: .top) {
-                BrowseScrollOffsetReader(coordinateSpaceName: "detailScroll")
-            }
-            .overlayVerticalScrollBar()
+            .coordinateSpace(name: "detailScroll")
         }
-        .coordinateSpace(name: "detailScroll")
         .task(id: initial.id) {
             await load(preserveSelection: false)
             let resolved = model.item ?? initial
@@ -95,51 +100,34 @@ struct DetailPage: View {
 
     // MARK: - Full-Bleed Obsidian Ambient Header
 
-    var header: some View {
+    private func adaptiveHeaderHeight(viewportHeight: CGFloat) -> CGFloat {
+        guard viewportHeight > 0 else { return item.isSeries ? 460 : 500 }
+        if item.isSeries {
+            return min(max((viewportHeight * 0.54).rounded(), 460), 500)
+        }
+        return min(max((viewportHeight * 0.58).rounded(), 480), 540)
+    }
+
+    func header(height: CGFloat) -> some View {
         let isWatched = item.userData?.played == true
         let isFavorite = item.userData?.isFavorite == true
         let canResume = primaryPlayTarget.progress > 0 && primaryPlayTarget.userData?.played != true
 
-        let isLight = colorScheme == .light
-
         return ZStack(alignment: .bottomLeading) {
-            MediaArtwork(item: item, client: store.client, cacheServerAddress: store.cacheServerAddress, wide: true)
-
-            // Apple TV-inspired crystal-clear backdrop: right & center stay 100% sharp and unmuddied,
-            // with localized feather-soft text protection on the left and clean framing at top/bottom.
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.56), location: 0.0),
-                    .init(color: Color.black.opacity(0.26), location: 0.32),
-                    .init(color: .clear, location: 0.58)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
+            AmbientDiffractionBackdrop(
+                item: item,
+                client: store.client,
+                cacheServerAddress: store.cacheServerAddress,
+                wide: true,
+                tint: ambientTint,
+                sharpHeightRatio: 0.88,
+                blurRadius: 62,
+                bottomBlend: .continuousImmersion,
+                leftReadabilityScrim: true,
+                onImageLoaded: { image in
+                    onAmbientImage?(image, "\(item.id)-wide")
+                }
             )
-            if isLight {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.24), location: 0.0),
-                        .init(color: .clear, location: 0.20),
-                        .init(color: .clear, location: 0.64),
-                        .init(color: Color.black.opacity(0.46), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else {
-                LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.26), location: 0.0),
-                        .init(color: .clear, location: 0.20),
-                        .init(color: .clear, location: 0.58),
-                        .init(color: Cinema.darkCanvas.opacity(0.78), location: 0.88),
-                        .init(color: Cinema.darkCanvas, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
 
             VStack(alignment: .leading, spacing: 11) {
                 MediaLogo(item: item, client: store.client, showTitleFallback: true)
@@ -245,20 +233,12 @@ struct DetailPage: View {
             }
             .padding(.horizontal, Cinema.sidePadding)
             .padding(.top, 64)
-            .padding(.bottom, 18)
+            .padding(.bottom, 22)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.colorScheme, .dark)
         }
-        .frame(minHeight: item.isSeries ? 335 : 385)
+        .frame(height: height)
         .clipped()
-        .overlay(alignment: .bottom) {
-            if isLight {
-                Rectangle()
-                    .fill(Cinema.cardBorder(0.10))
-                    .frame(height: 1)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     var hasLogo: Bool {

@@ -12,6 +12,65 @@ struct AmbientTint: Equatable, Sendable {
     var color: Color {
         Color(red: red, green: green, blue: blue)
     }
+
+    /// Deep atmospheric cinema tone for dark-mode washes.
+    var darkTone: Color {
+        Color(
+            red: min(max(red * 0.68, 0.04), 0.55),
+            green: min(max(green * 0.68, 0.04), 0.55),
+            blue: min(max(blue * 0.68, 0.05), 0.55)
+        )
+    }
+
+    /// Rich darkroom base blended toward Obsidian canvas (9, 10, 13).
+    var darkDeepTone: Color {
+        mix(with: (9.0 / 255.0, 10.0 / 255.0, 13.0 / 255.0), weight: 0.72)
+    }
+
+    /// Luminous low-saturation mist for light mode so artwork transitions stay clean and never muddy.
+    var lightMistTone: Color {
+        mix(with: (0.96, 0.965, 0.975), weight: 0.78)
+    }
+
+    /// Ultra-soft light canvas wash for lower scroll regions in light mode.
+    var lightDeepTone: Color {
+        mix(with: (245.0 / 255.0, 246.0 / 255.0, 248.0 / 255.0), weight: 0.88)
+    }
+
+    /// Blends the extracted dominant tint into either dark or light canvas at `level` (0...1).
+    func tintedCanvas(level: Double, isLight: Bool) -> Color {
+        let clamped = min(max(level, 0), 1)
+        if isLight {
+            let base = (245.0 / 255.0, 246.0 / 255.0, 248.0 / 255.0)
+            let mistR = red * 0.32 + 0.68
+            let mistG = green * 0.32 + 0.68
+            let mistB = blue * 0.32 + 0.68
+            return Color(
+                red: base.0 * (1 - clamped) + mistR * clamped,
+                green: base.1 * (1 - clamped) + mistG * clamped,
+                blue: base.2 * (1 - clamped) + mistB * clamped
+            )
+        } else {
+            let base = (9.0 / 255.0, 10.0 / 255.0, 13.0 / 255.0)
+            let darkR = min(max(red * 0.72, 0.04), 0.52)
+            let darkG = min(max(green * 0.72, 0.04), 0.52)
+            let darkB = min(max(blue * 0.72, 0.05), 0.52)
+            return Color(
+                red: base.0 * (1 - clamped) + darkR * clamped,
+                green: base.1 * (1 - clamped) + darkG * clamped,
+                blue: base.2 * (1 - clamped) + darkB * clamped
+            )
+        }
+    }
+
+    private func mix(with target: (Double, Double, Double), weight: Double) -> Color {
+        let w = min(max(weight, 0), 1)
+        return Color(
+            red: red * (1 - w) + target.0 * w,
+            green: green * (1 - w) + target.1 * w,
+            blue: blue * (1 - w) + target.2 * w
+        )
+    }
 }
 
 final class AmbientColorExtractor: @unchecked Sendable {
@@ -148,12 +207,18 @@ final class AmbientColorExtractor: @unchecked Sendable {
 @MainActor
 final class AmbientStageModel: ObservableObject {
     @Published private(set) var tint: AmbientTint = .neutral
+    @Published private(set) var artwork: PlatformImage?
+    @Published private(set) var artworkKey: String?
 
     private var activeKey: String?
     private var extractionTask: Task<Void, Never>?
 
     func update(from image: PlatformImage, key: String) {
         activeKey = key
+        if artworkKey != key {
+            artwork = image
+            artworkKey = key
+        }
         if let cached = AmbientColorExtractor.shared.cachedTint(for: key) {
             if tint != cached { tint = cached }
             return
@@ -177,7 +242,7 @@ final class AmbientStageModel: ObservableObject {
     func update(for item: JellyfinItem, client: JellyfinClient?, wide: Bool = true) {
         let key = "\(item.id)-\(wide ? "wide" : "poster")"
         activeKey = key
-        if let cached = AmbientColorExtractor.shared.cachedTint(for: key) {
+        if let cached = AmbientColorExtractor.shared.cachedTint(for: key), artworkKey == key {
             if tint != cached { tint = cached }
             return
         }
@@ -214,21 +279,211 @@ final class AmbientStageModel: ObservableObject {
     func reset() {
         extractionTask?.cancel()
         activeKey = nil
+        if artwork != nil { artwork = nil }
+        if artworkKey != nil { artworkKey = nil }
         if tint != .neutral {
             tint = .neutral
         }
     }
 }
 
+// MARK: - Shared Dual-Layer Diffraction Hero Backdrop
+
+enum AmbientBottomBlend: Equatable {
+    /// Restrained darkroom attenuation (e.g. macOS Home: 18–22% ambient bleed tapering into `Cinema.background`).
+    case attenuatedDarkroom(level: Double)
+    /// Full-page dominant-color immersion (e.g. macOS Detail, iPad Home, iPhone Home, iOS Detail).
+    case continuousImmersion
+}
+
+/// Apple TV / Apple Music style two-layer Hero backdrop:
+/// - Underlayer: enlarged, heavily Gaussian-blurred & gently saturated artwork that carries vertical extension seamlessly.
+/// - Sharp layer: crisp top-anchored artwork whose lower edge feathers smoothly into the color-diffraction underlayer.
+/// - Localized readability scrims keep center/right artwork crystal clear while protecting typography and chrome.
+struct AmbientDiffractionBackdrop: View {
+    let item: JellyfinItem
+    let client: JellyfinClient?
+    var cacheServerAddress: URL? = nil
+    var wide: Bool = true
+    let tint: AmbientTint
+    var sharpHeightRatio: CGFloat = 0.86
+    var blurRadius: CGFloat = 64
+    var bottomBlend: AmbientBottomBlend = .continuousImmersion
+    var leftReadabilityScrim: Bool = true
+    var onImageLoaded: ((PlatformImage) -> Void)? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isLight: Bool { colorScheme == .light }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(geo.size.width, 1)
+            let h = max(geo.size.height, 1)
+            let sharpH = h * min(max(sharpHeightRatio, 0.45), 1.0)
+
+            ZStack(alignment: .top) {
+                // Layer 1: Enlarged color-diffraction blur underlayer
+                MediaArtwork(
+                    item: item,
+                    client: client,
+                    cacheServerAddress: cacheServerAddress,
+                    wide: wide
+                )
+                .frame(width: w * 1.18, height: h * 1.18)
+                .saturation(isLight ? 1.45 : 1.72)
+                .brightness(isLight ? 0.06 : -0.18)
+                .blur(radius: blurRadius)
+                .opacity(isLight ? 0.68 : 0.92)
+                .frame(width: w, height: h)
+                .clipped()
+
+                // Layer 2: Crisp artwork anchored near top (avoids slicing faces) with feathered lower edge
+                MediaArtwork(
+                    item: item,
+                    client: client,
+                    cacheServerAddress: cacheServerAddress,
+                    wide: wide,
+                    contentAlignment: .top,
+                    onImageLoaded: onImageLoaded
+                )
+                .frame(width: w, height: sharpH)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: 0.50),
+                            .init(color: .black.opacity(0.44), location: 0.76),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                // Layer 3: Localized left readability scrim (desktop / iPad landscape left-aligned copy)
+                if leftReadabilityScrim {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black.opacity(0.60), location: 0.0),
+                            .init(color: Color.black.opacity(0.26), location: 0.34),
+                            .init(color: .clear, location: 0.60)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+
+                // Layer 4: Top toolbar contrast veil + bottom atmospheric seam
+                bottomSeamGradient
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .allowsHitTesting(false)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.48), value: tint)
+    }
+
+    @ViewBuilder
+    private var bottomSeamGradient: some View {
+        switch bottomBlend {
+        case .attenuatedDarkroom(let level):
+            if isLight {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.24), location: 0.0),
+                        .init(color: .clear, location: 0.18),
+                        .init(color: .clear, location: 0.50),
+                        .init(color: Color.black.opacity(0.40), location: 0.76),
+                        .init(color: tint.lightMistTone.opacity(0.80), location: 0.92),
+                        .init(color: tint.tintedCanvas(level: level, isLight: true), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.26), location: 0.0),
+                        .init(color: .clear, location: 0.18),
+                        .init(color: .clear, location: 0.46),
+                        .init(color: tint.darkTone.opacity(0.44), location: 0.72),
+                        .init(color: tint.darkDeepTone.opacity(0.84), location: 0.92),
+                        .init(color: tint.tintedCanvas(level: level, isLight: false), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+
+        case .continuousImmersion:
+            if isLight {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.28), location: 0.0),
+                        .init(color: .clear, location: 0.22),
+                        .init(color: Color.black.opacity(0.14), location: 0.56),
+                        .init(color: tint.lightMistTone.opacity(0.68), location: 0.86),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.32), location: 0.0),
+                        .init(color: .clear, location: 0.22),
+                        .init(color: Color.black.opacity(0.10), location: 0.54),
+                        .init(color: tint.darkTone.opacity(0.52), location: 0.84),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Ambient Glow & Full-Screen Immersion Backdrop
+
 struct AmbientGlowLayer: View {
+    enum Style: Equatable {
+        /// Quiet radial top highlight for standard list/search/settings pages.
+        case subtleTop
+        /// Full-screen blurred dominant-color immersion (macOS Detail, iPad/iPhone Home & Detail).
+        case fullImmersion
+    }
+
     let tint: AmbientTint
     var intensity: Double = 1.0
+    var artwork: PlatformImage? = nil
+    var style: Style = .subtleTop
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
+    private var isLight: Bool { colorScheme == .light }
+
     var body: some View {
-        let scale = colorScheme == .light ? intensity * 0.45 : intensity
-        ZStack {
+        Group {
+            switch style {
+            case .subtleTop:
+                subtleTopGlow
+            case .fullImmersion:
+                fullImmersionBackdrop
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: tint)
+    }
+
+    private var subtleTopGlow: some View {
+        let scale = isLight ? intensity * 0.45 : intensity
+        return ZStack {
             RadialGradient(
                 colors: [
                     tint.color.opacity(0.32 * scale),
@@ -249,8 +504,52 @@ struct AmbientGlowLayer: View {
                 endRadius: 420
             )
         }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.65), value: tint)
+    }
+
+    private var fullImmersionBackdrop: some View {
+        GeometryReader { geo in
+            let w = max(geo.size.width, 1)
+            let h = max(geo.size.height, 1)
+            ZStack {
+                (isLight ? tint.lightDeepTone : tint.darkDeepTone)
+
+                if let artwork {
+                    Image(platformImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: w * 1.32, height: h * 1.32)
+                        .saturation(isLight ? 1.45 : 1.80)
+                        .brightness(isLight ? 0.14 : -0.26)
+                        .blur(radius: isLight ? 78 : 72)
+                        .opacity((isLight ? 0.56 : 0.88) * intensity)
+                        .frame(width: w, height: h)
+                        .clipped()
+                }
+
+                if isLight {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.white.opacity(0.10), location: 0.0),
+                            .init(color: tint.lightMistTone.opacity(0.66), location: 0.46),
+                            .init(color: tint.lightDeepTone.opacity(0.92), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black.opacity(0.16), location: 0.0),
+                            .init(color: tint.darkTone.opacity(0.46), location: 0.46),
+                            .init(color: tint.darkDeepTone.opacity(0.88), location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
     }
 }

@@ -107,7 +107,7 @@ struct IOSPlayerView: View {
                 if let failure = player.failure {
                     errorOverlay(failure)
                         .transition(reduceMotion ? .identity : .opacity)
-                } else if player.ended, player.next != nil {
+                } else if player.ended, player.next != nil, !player.autoPlayNextEpisode {
                     nextEpisodeEndCard
                         .transition(reduceMotion ? .identity : .opacity)
                 }
@@ -364,7 +364,6 @@ struct IOSPlayerView: View {
             Button {
                 IOSHaptics.light()
                 player.skip(-10)
-                overlay.showToast(icon: "gobackward.10", text: "−10 秒", durationMs: 650)
                 overlay.scheduleAutoHide()
             } label: {
                 Image(systemName: "gobackward.10")
@@ -396,7 +395,6 @@ struct IOSPlayerView: View {
             Button {
                 IOSHaptics.light()
                 player.skip(10)
-                overlay.showToast(icon: "goforward.10", text: "+10 秒", durationMs: 650)
                 overlay.scheduleAutoHide()
             } label: {
                 Image(systemName: "goforward.10")
@@ -781,7 +779,6 @@ struct IOSPlayerView: View {
             let dest = tempDir.appendingPathComponent("\(UUID().uuidString).\(ext)")
             try FileManager.default.copyItem(at: picked, to: dest)
             player.addSubtitle(dest)
-            overlay.showToast(icon: "captions.bubble.fill", text: "正在加载本地字幕")
         } catch {
             overlay.showToast(icon: "exclamationmark.triangle", text: "无法读取所选字幕文件")
         }

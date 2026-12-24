@@ -53,14 +53,44 @@ struct IOSRootView: View {
         return Cinema.muted
     }
 
+    private var isImmersionActive: Bool {
+        if isRegular {
+            if let last = splitPath.last {
+                if case .detail = last { return true }
+                return false
+            }
+            return (sidebarSelection ?? .home) == .home
+        }
+        switch selectedTab {
+        case .home:
+            if let last = homePath.last {
+                if case .detail = last { return true }
+                return false
+            }
+            return true
+        case .libraries:
+            if case .detail = libraryPath.last { return true }
+            return false
+        case .search:
+            if case .detail = searchPath.last { return true }
+            return false
+        case .settings:
+            return false
+        }
+    }
+
     var body: some View {
         ZStack {
             Cinema.background
                 .ignoresSafeArea()
 
             if !player.isPresented && hasBrowseContent {
-                AmbientGlowLayer(tint: ambient.tint, intensity: 0.72)
-                    .ignoresSafeArea()
+                AmbientGlowLayer(
+                    tint: ambient.tint,
+                    intensity: isImmersionActive ? 1.0 : 0.45,
+                    artwork: isImmersionActive ? ambient.artwork : nil,
+                    style: isImmersionActive ? .fullImmersion : .subtleTop
+                )
             }
 
             Group {
@@ -194,12 +224,13 @@ struct IOSRootView: View {
             NavigationStack(path: $homePath) {
                 IOSHomeView(
                     store: store,
+                    ambientTint: ambient.tint,
                     isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
                     onNavigate: { homePath.append($0) },
                     onPlay: { play($0) },
                     onConnect: { showingConnectSheet = true },
                     onAmbientImage: { img, key in ambient.update(from: img, key: key) },
-                    onAmbientItem: { item in ambient.update(for: item, client: store.client, wide: true) }
+                    onAmbientItem: { item in ambient.update(for: item, client: store.client, wide: false) }
                 )
                 .navigationDestination(for: IOSDestination.self) { dest in
                     destinationView(dest, push: { homePath.append($0) })
@@ -347,6 +378,7 @@ struct IOSRootView: View {
         case .home:
             IOSHomeView(
                 store: store,
+                ambientTint: ambient.tint,
                 isPlaybackActive: player.isPresented || (player.title != nil && !player.paused),
                 onNavigate: { splitPath.append($0) },
                 onPlay: { play($0) },
@@ -412,10 +444,12 @@ struct IOSRootView: View {
                 store: store,
                 initial: item,
                 refreshToken: refreshID,
+                ambientTint: ambient.tint,
                 onPlay: { target, sourceID, restart in
                     play(target, sourceID: sourceID, restart: restart)
                 },
-                onNavigate: push
+                onNavigate: push,
+                onAmbientImage: { img, key in ambient.update(from: img, key: key) }
             )
             .onAppear {
                 ambient.update(for: item, client: store.client, wide: true)

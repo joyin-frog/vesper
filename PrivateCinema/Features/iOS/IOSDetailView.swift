@@ -5,8 +5,10 @@ struct IOSDetailView: View {
     @ObservedObject var store: VesperStore
     let initial: JellyfinItem
     var refreshToken: UUID = UUID()
+    var ambientTint: AmbientTint = .neutral
     let onPlay: (JellyfinItem, String?, Bool) -> Void
     let onNavigate: (IOSDestination) -> Void
+    var onAmbientImage: ((PlatformImage, String) -> Void)? = nil
 
     @StateObject private var model = DetailModel()
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
@@ -145,25 +147,22 @@ struct IOSDetailView: View {
         let myRecord = personalRatings.record(for: item.id)
         let hasBackdrop = !(item.backdropImageTags ?? []).isEmpty || item.id.hasPrefix("demo-")
 
+        let useWideArtwork = isRegular || hasBackdrop
+
         return ZStack(alignment: isRegular ? .bottomLeading : .bottom) {
-            MediaArtwork(
+            AmbientDiffractionBackdrop(
                 item: item,
                 client: store.client,
                 cacheServerAddress: store.cacheServerAddress,
-                wide: isRegular || hasBackdrop
-            )
-
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.45), location: 0.0),
-                    .init(color: Color.black.opacity(0.12), location: 0.18),
-                    .init(color: .clear, location: 0.34),
-                    .init(color: Color.black.opacity(0.38), location: 0.56),
-                    .init(color: isLightMode ? Color.black.opacity(0.76) : Cinema.darkCanvas.opacity(0.88), location: 0.80),
-                    .init(color: isLightMode ? Cinema.background.opacity(0.95) : Cinema.darkCanvas, location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
+                wide: useWideArtwork,
+                tint: ambientTint,
+                sharpHeightRatio: 0.86,
+                blurRadius: 62,
+                bottomBlend: .continuousImmersion,
+                leftReadabilityScrim: isRegular,
+                onImageLoaded: { image in
+                    onAmbientImage?(image, "\(item.id)-\(useWideArtwork ? "wide" : "poster")")
+                }
             )
 
             if isRegular {

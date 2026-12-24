@@ -47,16 +47,13 @@ extension PlaybackSession {
     func startAutoPlayCountdownIfNeeded() {
         guard ended, let following = next, autoPlayNextEpisode,
               !countdownState.cancelledForCurrentEpisode, countdownTask == nil else { return }
-        if let client = current?.client, let store = activeStore {
-            let policy = store.policy
-            Task.detached(priority: .utility) {
-                _ = try? await client.playbackInfo(item: following.id, policy: policy, useCache: true)
-            }
-        }
-        startNextEpisodeCountdown { [weak self] in
-            guard let self, self.ended, let store = self.activeStore else { return }
-            let keepPresented = self.isPresented
-            Task { await self.open(following, store: store, presentPlayer: keepPresented, automatic: true) }
+        guard let store = activeStore else { return }
+        let keepPresented = isPresented
+        let token = currentID
+        countdownTask = Task { [weak self] in
+            guard let self, self.currentID == token, self.ended, self.autoPlayNextEpisode else { return }
+            self.countdownTask = nil
+            await self.open(following, store: store, presentPlayer: keepPresented, automatic: true)
         }
     }
 

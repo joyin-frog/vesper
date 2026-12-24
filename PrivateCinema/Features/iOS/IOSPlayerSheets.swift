@@ -165,10 +165,6 @@ private struct IOSPlayerMoreSheet: View {
                         quickActionTile(icon: orientation.isOrientationLocked ? "lock.rotation" : "rotate.right", title: orientation.isOrientationLocked ? "方向已锁" : "锁定方向") {
                             IOSHaptics.light()
                             orientation.toggleOrientationLock()
-                            overlay.showToast(
-                                icon: orientation.isOrientationLocked ? "lock.rotation" : "lock.open",
-                                text: orientation.isOrientationLocked ? "已锁定当前方向" : "已解除方向锁定"
-                            )
                         }
                     }
 

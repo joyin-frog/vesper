@@ -152,6 +152,7 @@ struct MediaArtwork: View {
     var client: JellyfinClient?
     var cacheServerAddress: URL? = nil
     var wide = false
+    var contentAlignment: Alignment = .center
     var onImageLoaded: ((PlatformImage) -> Void)? = nil
 
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
@@ -173,7 +174,7 @@ struct MediaArtwork: View {
                         Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: contentAlignment)
                             .clipped()
                     } else {
                         placeholder
@@ -199,7 +200,7 @@ struct MediaArtwork: View {
                         Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: contentAlignment)
                             .clipped()
                     } else {
                         placeholder
@@ -219,7 +220,7 @@ struct MediaArtwork: View {
                         Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: contentAlignment)
                             .clipped()
                     } else {
                         placeholder
@@ -246,7 +247,7 @@ struct MediaArtwork: View {
                 Image(assetName)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: contentAlignment)
                     .clipped()
                     .task(id: assetName) {
                         if let onImageLoaded, let image = PlatformImage.vesperNamed(assetName) {

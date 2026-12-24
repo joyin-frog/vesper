@@ -462,7 +462,6 @@ struct IOSSubtitleSearchSheet: View {
                 model.activeFile = cached.file
                 player.mountCachedSubtitle(cached)
                 Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
-                overlay.showToast(icon: "captions.bubble.fill", text: "已切换字幕")
             } label: {
                 HStack(spacing: 4) {
                     if isActive { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
@@ -509,7 +508,6 @@ struct IOSSubtitleSearchSheet: View {
                 model.activeFile = cached.file
                 player.mountCachedSubtitle(cached)
                 Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
-                overlay.showToast(icon: "captions.bubble.fill", text: "已切换字幕")
             } else {
                 model.search.download(subtitle, scope: scope, cache: player.subtitleCache) { saved in
                     Task {
@@ -518,7 +516,6 @@ struct IOSSubtitleSearchSheet: View {
                         await store.refreshCacheMetadata()
                     }
                     player.mountCachedSubtitle(saved)
-                    overlay.showToast(icon: "checkmark.circle", text: "已下载并加载字幕")
                 }
             }
         } label: {

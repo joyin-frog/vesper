@@ -69,9 +69,6 @@ extension PlaybackSession {
         }
         dismissedSkipSegments.insert(skipSegmentKey(segment))
         activeSkipSegment = nil
-        if automatic {
-            showControlNotice(segment.kind == .intro ? "已自动跳过片头" : "已跳过片尾")
-        }
     }
 
     #if os(macOS)

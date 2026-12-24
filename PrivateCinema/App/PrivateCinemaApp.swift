@@ -137,6 +137,7 @@ struct PrivateCinemaApp: App {
         #elseif os(iOS)
         WindowGroup {
             IOSRootView(store: store, player: player)
+                .environment(\.locale, Locale(identifier: "zh-Hans"))
                 .preferredColorScheme(store.appearanceMode.colorScheme)
                 .onOpenURL { url in
                     if url.isFileURL {

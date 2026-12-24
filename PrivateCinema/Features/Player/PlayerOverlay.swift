@@ -202,19 +202,8 @@ import UniformTypeIdentifiers
             return
         }
 
-        // When the playback bar is hidden, keep keyboard skips unobtrusive: show a compact
-        // transient HUD pill (+15s / -15s) without popping up the full bottom control bar.
-        let step = delta ?? (direction == .forward ? PlaybackLogic.defaultSeekStep : -PlaybackLogic.defaultSeekStep)
-        seekAccumulator.add(step)
-        let icon = direction == .forward ? "goforward.15" : "gobackward.15"
-        hudHideTask?.cancel()
-        hud = TransientHUD(icon: icon, text: seekAccumulator.formattedLabel, progress: nil, persistent: false)
-        hudHideTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(650))
-            guard !Task.isCancelled, let self, self.hud?.persistent == false else { return }
-            self.seekAccumulator.reset()
-            self.hud = nil
-        }
+        // When the playback bar is hidden, skip silently without popping up a distracting seek HUD pill.
+        seekAccumulator.reset()
     }
 
     func showVolumeHUD(level: Double, muted: Bool) {

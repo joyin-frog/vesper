@@ -91,7 +91,6 @@ extension PlaybackSession {
                 guard let self, self.currentID == id else { return }
                 guard !self.manualSubtitleSelection else { return }
                 self.mountCachedSubtitle(cached, rememberForMedia: false)
-                self.showControlNotice("已自动匹配并加载字幕")
             }
             if let resolvedSpec = TrickplaySpec.resolve(
                 itemID: target.id,
