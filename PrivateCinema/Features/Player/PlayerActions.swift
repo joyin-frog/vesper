@@ -327,11 +327,8 @@ extension PlayerView {
                 let wasEndedOrFailed = player.ended || player.failure != nil
                 let wasPaused = player.paused
                 player.toggle()
-                if wasEndedOrFailed {
-                    overlay.showTransientHUD(icon: "arrow.counterclockwise", text: "重新播放")
-                } else if wasPaused {
+                if wasEndedOrFailed || wasPaused {
                     overlay.dismissIfIdle()
-                    overlay.showTransientHUD(icon: "play.fill", text: "继续播放")
                 } else {
                     overlay.reveal()
                 }
@@ -361,9 +358,7 @@ extension PlayerView {
                 return true
             case 48: // Tab
                 if player.activeSkipSegment != nil {
-                    let label = player.activeSkipSegment?.label ?? "已跳过"
                     player.skipActiveSegment()
-                    overlay.showTransientHUD(icon: "forward.end.fill", text: label)
                     return true
                 }
                 return false
@@ -394,11 +389,8 @@ extension PlayerView {
                 let wasEndedOrFailed = player.ended || player.failure != nil
                 let wasPaused = player.paused
                 player.toggle()
-                if wasEndedOrFailed {
-                    overlay.showTransientHUD(icon: "arrow.counterclockwise", text: "重新播放")
-                } else if wasPaused {
+                if wasEndedOrFailed || wasPaused {
                     overlay.dismissIfIdle()
-                    overlay.showTransientHUD(icon: "play.fill", text: "继续播放")
                 } else {
                     overlay.reveal()
                 }

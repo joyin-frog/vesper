@@ -158,7 +158,6 @@ struct PlayerSubtitleSearchModal: View {
                                         state.activeFile = cached.file
                                         player.mountCachedSubtitle(cached)
                                         Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
-                                        player.showControlNotice("已切换字幕")
                                     } label: {
                                         HStack(spacing: 5) {
                                             if isActive {
@@ -251,7 +250,6 @@ struct PlayerSubtitleSearchModal: View {
                     state.activeFile = cached.file
                     player.mountCachedSubtitle(cached)
                     Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
-                    player.showControlNotice("已切换字幕")
                 } else {
                     state.search.download(subtitle, scope: scope, cache: player.subtitleCache) { saved in
                         Task {
@@ -260,7 +258,6 @@ struct PlayerSubtitleSearchModal: View {
                             await store.refreshCacheMetadata()
                         }
                         player.mountCachedSubtitle(saved)
-                        player.showControlNotice("已下载并加载字幕")
                     }
                 }
             } label: {

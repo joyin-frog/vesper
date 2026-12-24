@@ -81,12 +81,6 @@ extension PlaybackSession {
             self.surface.selectExternalSubtitle(path: alignedURL.path, title: title, language: language) { [weak self] ok in
                 Task { @MainActor in
                     guard let self, self.currentID == token, self.subtitleSelectionID == selection, ok else { return }
-                    let notice = String(
-                        format: "已自动校准字幕帧率与时间轴（%.3f×，%+.1fs）",
-                        alignment.speedFactor,
-                        alignment.offsetSeconds
-                    )
-                    self.showControlNotice(notice)
                     DiagnosticLog.log(
                         .info,
                         .playback,
@@ -125,8 +119,7 @@ extension PlaybackSession {
             }.value
             if let result {
                 let aligned = SubtitleAutoAligner.apply(result, to: primaryCues)
-                let notice = String(format: "双语主字幕已自动对齐（%+.1fs）", result.offsetSeconds)
-                showControlNotice(notice)
+                DiagnosticLog.log(.info, .playback, String(format: "Auto-aligned bilingual primary offset=%+.2fs", result.offsetSeconds))
                 return (aligned, secondaryCues)
             }
             return (primaryCues, secondaryCues)
@@ -142,8 +135,7 @@ extension PlaybackSession {
         }.value
         if let result {
             let aligned = SubtitleAutoAligner.apply(result, to: secondaryCues)
-            let notice = String(format: "双语副字幕已自动对齐（%+.1fs）", result.offsetSeconds)
-            showControlNotice(notice)
+            DiagnosticLog.log(.info, .playback, String(format: "Auto-aligned bilingual secondary offset=%+.2fs", result.offsetSeconds))
             return (primaryCues, aligned)
         }
         return (primaryCues, secondaryCues)

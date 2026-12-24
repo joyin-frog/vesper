@@ -185,11 +185,11 @@ final class SmartSubtitleAutomationTests: XCTestCase {
 
         overlay.triggerSeekFeedback(.forward, delta: 15)
         XCTAssertFalse(overlay.visible, "Keyboard 15s skip must keep the control bar hidden")
-        XCTAssertEqual(overlay.hud?.text, "+15 秒")
+        XCTAssertNil(overlay.hud, "Keyboard skip must not pop up a distracting seek HUD pill")
 
         overlay.triggerSeekFeedback(.forward, delta: 15)
         XCTAssertFalse(overlay.visible)
-        XCTAssertEqual(overlay.hud?.text, "+30 秒")
+        XCTAssertNil(overlay.hud)
     }
     #endif
 

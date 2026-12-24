@@ -22,6 +22,8 @@ final class ProfessionalControlsTests: XCTestCase {
         var controls = PlaybackControls()
         let segment = PlaybackLogic.SkipSegment(kind: .outro, start: 900, end: 960)
         XCTAssertEqual(controls.segmentAction(segment, automatic: true, autoIntro: false, outroNext: true, isEpisode: true, hasNext: true), .next)
+        controls.resetItem()
+        XCTAssertEqual(controls.segmentAction(segment, automatic: false, autoIntro: false, outroNext: false, isEpisode: true, hasNext: true), .next)
         for (episode, next) in [(false, true), (true, false), (false, false)] {
             controls.resetItem()
             XCTAssertEqual(controls.segmentAction(segment, automatic: true, autoIntro: false, outroNext: true, isEpisode: episode, hasNext: next), .none)

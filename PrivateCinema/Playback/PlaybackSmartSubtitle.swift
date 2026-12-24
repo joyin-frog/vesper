@@ -289,7 +289,6 @@ extension PlaybackSession {
             subtitleCandidates: lastSubtitleCandidates,
             selectedSubID: selectedSub
         )
-        showControlNotice("已恢复智能字幕")
     }
 
     func handleSmartBilingualPreferenceChanged() {
@@ -475,7 +474,6 @@ extension PlaybackSession {
             englishCues: alignedEnglish,
             companionKey: saved.map { "smart-en:\($0.file)" } ?? "smart-en-ephemeral"
         )
-        showControlNotice("已自动匹配英文并合成双语字幕")
     }
 
     private func loadAndAlignEnglishFile(

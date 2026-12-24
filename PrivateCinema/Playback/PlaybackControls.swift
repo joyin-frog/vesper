@@ -41,7 +41,7 @@ struct PlaybackControls: Equatable {
                 guard outroNext, isEpisode, hasNext, !skippedOutros.contains(key) else { return .none }
             }
             skippedOutros.insert(key)
-            if outroNext && isEpisode && hasNext { return .next }
+            if isEpisode && hasNext { return .next }
             return .seek(segment.end)
         }
     }
