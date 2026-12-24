@@ -2,6 +2,8 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Navigation & Security Scope
+
 enum IOSDestination: Hashable {
     case detail(JellyfinItem)
     case person(JellyfinItem.Person)
@@ -72,26 +74,198 @@ final class IOSSecurityScopedAccess {
     }
 }
 
+// MARK: - Tactile Haptics & Native iOS/iPadOS Layout Metrics
+
+@MainActor
+enum IOSHaptics {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    static func selection() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+}
+
 enum IOSGridLayout {
     static func posterColumns(isRegular: Bool) -> [GridItem] {
         if isRegular {
-            return [GridItem(.adaptive(minimum: 144, maximum: 184), spacing: 16)]
+            return [GridItem(.adaptive(minimum: 152, maximum: 196), spacing: 20)]
         }
-        return [GridItem(.adaptive(minimum: 104, maximum: 140), spacing: 12)]
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
     }
 
     static func shelfPosterWidth(isRegular: Bool) -> CGFloat {
-        isRegular ? 148 : 116
+        isRegular ? 162 : 124
     }
 
     static func continueCardWidth(isRegular: Bool) -> CGFloat {
-        isRegular ? 248 : 212
+        isRegular ? 320 : 272
     }
 
     static func sidePadding(isRegular: Bool) -> CGFloat {
-        isRegular ? 24 : 16
+        isRegular ? 28 : 20
     }
 }
+
+// MARK: - Native HIG Button Styles (≥ 44pt Touch Targets)
+
+struct IOSPrimaryCTAStyle: ButtonStyle {
+    var overArtwork: Bool = false
+    var fullWidth: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fg = overArtwork ? Cinema.darkCanvas : Cinema.primaryText
+        let bg = overArtwork ? Color.white : Cinema.primaryFill
+        configuration.label
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(minHeight: 50)
+            .background(bg.opacity(configuration.isPressed ? 0.84 : 0.98), in: Capsule())
+            .shadow(color: .black.opacity(colorScheme == .light ? 0.14 : 0.28), radius: 14, y: 5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+struct IOSSecondaryCTAStyle: ButtonStyle {
+    var overArtwork: Bool = false
+    var fullWidth: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fg = overArtwork ? Color.white : Cinema.text
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(minHeight: 46)
+            .background {
+                if overArtwork {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.24 : 0.14)))
+                } else {
+                    Capsule()
+                        .fill(Cinema.ink(configuration.isPressed ? 0.14 : 0.08))
+                }
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(overArtwork ? Color.white.opacity(0.22) : Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+struct IOSResumeCTAStyle: ButtonStyle {
+    var progress: Double
+    var fullWidth: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fill = CinemaResumeButtonStyle.normalizedFillFraction(for: progress)
+        let pressed = configuration.isPressed
+        let baseContent = configuration.label
+            .font(.headline.weight(.semibold))
+            .padding(.horizontal, 22)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(minWidth: fullWidth ? nil : 200, minHeight: 50)
+
+        ZStack {
+            baseContent
+                .foregroundStyle(Color.white.opacity(pressed ? 0.85 : 0.96))
+                .background {
+                    Capsule()
+                        .fill(Color.black.opacity(0.45))
+                        .overlay(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().fill(Color.white.opacity(pressed ? 0.18 : 0.12)))
+                }
+
+            if fill > 0 {
+                baseContent
+                    .foregroundStyle(Cinema.darkCanvas)
+                    .background(Capsule().fill(Color.white.opacity(pressed ? 0.84 : 0.98)))
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle().frame(width: max(geo.size.width * fill, 0))
+                        }
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.26), lineWidth: Cinema.hairlineWidth)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.32), radius: 14, y: 5)
+        .scaleEffect(pressed ? 0.97 : 1.0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: pressed)
+    }
+}
+
+struct IOSGlassCircleButtonStyle: ButtonStyle {
+    var size: CGFloat = 46
+    var overArtwork: Bool = true
+    var active: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let fg: Color = {
+            if active { return overArtwork ? Cinema.darkCanvas : Cinema.primaryText }
+            return overArtwork ? Color.white : Cinema.text
+        }()
+
+        configuration.label
+            .font(.system(size: round(size * 0.37), weight: .semibold))
+            .foregroundStyle(fg)
+            .frame(width: size, height: size)
+            .background {
+                if active {
+                    Circle().fill(overArtwork ? Color.white.opacity(0.96) : Cinema.primaryFill)
+                } else if overArtwork {
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Circle().fill(Color.black.opacity(0.28)))
+                        .overlay(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.22 : 0.10)))
+                } else {
+                    Circle().fill(Cinema.ink(configuration.isPressed ? 0.16 : 0.08))
+                }
+            }
+            .overlay {
+                if !active {
+                    Circle()
+                        .strokeBorder(overArtwork ? Color.white.opacity(0.22) : Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
+                        .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+struct IOSPressScaleStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1.0)
+            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Media Formatters
 
 enum IOSMediaFormatters {
     static func posterSubtitle(for item: JellyfinItem) -> String? {
@@ -102,7 +276,12 @@ enum IOSMediaFormatters {
             }
             return item.episodeLabel
         }
-        return item.productionYear.map(String.init)
+        var parts: [String] = []
+        if let year = item.productionYear { parts.append(String(year)) }
+        if let rating = item.communityRating, rating > 0 {
+            parts.append("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     static func shortEpisodeCode(_ episode: JellyfinItem) -> String? {
@@ -119,12 +298,8 @@ enum IOSMediaFormatters {
         let totalMinutes = max(Int(seconds / 60), 1)
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
-        if hours > 0 && minutes > 0 {
-            return "\(hours) 小时 \(minutes) 分"
-        }
-        if hours > 0 {
-            return "\(hours) 小时"
-        }
+        if hours > 0 && minutes > 0 { return "\(hours) 小时 \(minutes) 分" }
+        if hours > 0 { return "\(hours) 小时" }
         return "\(totalMinutes) 分钟"
     }
 
@@ -138,112 +313,21 @@ enum IOSMediaFormatters {
     }
 
     static func continueSubtitle(for item: JellyfinItem) -> String? {
+        var parts: [String] = []
         if item.type == "Episode", let code = shortEpisodeCode(item) {
-            return code
+            parts.append(code)
         }
         if item.seconds > 0 && item.progress > 0 && item.progress < 0.99 {
             let remaining = max(item.seconds - item.position, 60)
-            return "剩 \(formattedDuration(seconds: remaining))"
+            parts.append("剩 \(formattedDuration(seconds: remaining))")
+        } else if parts.isEmpty, let year = item.productionYear {
+            parts.append(String(year))
         }
-        return item.productionYear.map(String.init)
-    }
-
-    static func preferredSeasonID(seasons: [JellyfinItem], nextUp: JellyfinItem?) -> String? {
-        if let seasonID = nextUp?.seasonId, seasons.contains(where: { $0.id == seasonID }) {
-            return seasonID
-        }
-        if let parentIndex = nextUp?.parentIndexNumber,
-           let matched = seasons.first(where: { $0.indexNumber == parentIndex }) {
-            return matched.id
-        }
-        if let firstRegular = seasons.first(where: { ($0.indexNumber ?? 1) > 0 }) {
-            return firstRegular.id
-        }
-        return seasons.first?.id
-    }
-
-    static func preferredEpisode(in episodes: [JellyfinItem], preferredID: String?) -> JellyfinItem? {
-        if let preferredID, let matched = episodes.first(where: { $0.id == preferredID }) {
-            return matched
-        }
-        if let firstUnwatched = episodes.first(where: { $0.userData?.played != true }) {
-            return firstUnwatched
-        }
-        return episodes.first
-    }
-
-    static func streamTypeLabel(_ type: String?) -> String {
-        switch type {
-        case "Video": "视频"
-        case "Audio": "音轨"
-        case "Subtitle": "字幕"
-        default: type ?? "流"
-        }
-    }
-
-    static func specSummaryTags(for source: MediaSource) -> [String] {
-        var tags: [String] = []
-        if let video = source.mediaStreams?.first(where: { $0.type == "Video" }) {
-            let w = video.width ?? 0
-            let h = video.height ?? 0
-            if w >= 3200 || h >= 1600 { tags.append("4K") }
-            else if w >= 1800 || h >= 900 { tags.append("1080p") }
-            else if h >= 600 { tags.append("720p") }
-
-            if let range = video.videoRangeType?.trimmingCharacters(in: .whitespacesAndNewlines), !range.isEmpty {
-                let upper = range.uppercased()
-                if upper.contains("DOVI") || upper.contains("DOLBY") { tags.append("DV") }
-                else if upper.contains("HDR10+") || upper.contains("HDR10PLUS") { tags.append("HDR10+") }
-                else if upper.contains("HDR") { tags.append("HDR") }
-                else if upper.contains("HLG") { tags.append("HLG") }
-            }
-        }
-        let audioStreams = source.mediaStreams?.filter { $0.type == "Audio" } ?? []
-        if let audio = audioStreams.first(where: { $0.isDefault == true }) ?? audioStreams.first {
-            let combined = [audio.displayTitle, audio.title, audio.profile].compactMap { $0 }.joined(separator: " ")
-            let codec = (audio.codec ?? "").lowercased()
-            if combined.localizedCaseInsensitiveContains("atmos") { tags.append("Atmos") }
-            else if codec == "truehd" { tags.append("TrueHD") }
-            else if codec.contains("dts") { tags.append("DTS") }
-            else if codec == "eac3" { tags.append("DD+") }
-            else if codec == "ac3" { tags.append("DD") }
-            else if codec == "flac" { tags.append("FLAC") }
-        }
-        if tags.isEmpty, let container = source.container, !container.isEmpty {
-            tags.append(container.uppercased())
-        }
-        return tags.isEmpty ? ["规格"] : tags
-    }
-
-    static func deduplicatedPeople(_ people: [JellyfinItem.Person], limit: Int) -> [JellyfinItem.Person] {
-        var seen: Set<String> = []
-        var output: [JellyfinItem.Person] = []
-        for person in people where seen.insert(person.id).inserted {
-            output.append(person)
-            if output.count >= limit { break }
-        }
-        return output
-    }
-
-    static func personSubtitle(_ person: JellyfinItem.Person) -> String? {
-        if let role = person.role?.trimmingCharacters(in: .whitespacesAndNewlines), !role.isEmpty {
-            return role
-        }
-        return localizedPersonRole(type: person.type)
-    }
-
-    static func localizedPersonRole(type: String?) -> String? {
-        switch type {
-        case "Director": "导演"
-        case "Writer": "编剧"
-        case "Producer": "制片"
-        case "Actor": "演员"
-        case "Composer": "配乐"
-        case "GuestStar": "客串"
-        default: type
-        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
+
+// MARK: - Editorial Poster Card
 
 struct IOSPosterCard: View {
     let item: JellyfinItem
@@ -261,8 +345,11 @@ struct IOSPosterCard: View {
 
     var body: some View {
         let shadowSpec = Cinema.cardShadow(isLight: colorScheme == .light, hovered: false)
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 6) {
+        Button {
+            IOSHaptics.light()
+            onSelect()
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
                 MediaArtwork(
                     item: item,
                     client: client,
@@ -270,36 +357,31 @@ struct IOSPosterCard: View {
                     wide: false
                 )
                 .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                .saturation(isWatched ? 0.85 : 1.0)
+                .saturation(isWatched ? 0.88 : 1.0)
                 .background(Cinema.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous)
                         .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .topTrailing) {
                     if isWatched {
-                        ZStack {
-                            Circle()
-                                .fill(Cinema.hud)
-                                .overlay {
-                                    Circle()
-                                        .strokeBorder(Cinema.cardBorder(0.18), lineWidth: Cinema.hairlineWidth)
-                                }
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Color.white) // cinema-dark-surface
-                        }
-                        .frame(width: 20, height: 20)
-                        .padding(7)
-                        .allowsHitTesting(false)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 22, height: 22)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .background(Cinema.hud, in: Circle())
+                            .padding(7)
+                            .allowsHitTesting(false)
                     } else if item.isSeries, let unplayed = item.userData?.unplayedItemCount, unplayed > 0 {
                         Text("\(unplayed)")
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Color.white) // cinema-dark-surface
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: Capsule())
                             .background(Cinema.hud, in: Capsule())
                             .padding(7)
                             .allowsHitTesting(false)
@@ -307,7 +389,7 @@ struct IOSPosterCard: View {
                 }
                 .overlay {
                     if item.progress > 0 && !isWatched {
-                        CardEdgeProgressBar(progress: item.progress)
+                        CardEdgeProgressBar(progress: item.progress, cornerRadius: Cinema.radiusMD, barHeight: 2.5)
                     }
                 }
                 .shadow(
@@ -318,21 +400,25 @@ struct IOSPosterCard: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(Cinema.text)
                         .lineLimit(1)
-                    Text(subtitleText ?? " ")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Cinema.muted)
-                        .lineLimit(1)
-                        .opacity(subtitleText == nil ? 0 : 1)
+                    if let subtitleText {
+                        Text(subtitleText)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(" ")
+                            .font(.caption)
+                            .opacity(0)
+                    }
                 }
                 .padding(.horizontal, 2)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle())
         .accessibilityLabel(item.title)
         .contextMenu {
             if item.type == "BoxSet" {
@@ -352,6 +438,8 @@ struct IOSPosterCard: View {
     }
 }
 
+// MARK: - Apple TV+ Style Continue Watching Card
+
 struct IOSContinueWatchingCard: View {
     let item: JellyfinItem
     let client: JellyfinClient?
@@ -365,12 +453,16 @@ struct IOSContinueWatchingCard: View {
 
     private var isWatched: Bool { item.userData?.played == true }
     private var isFavorite: Bool { item.userData?.isFavorite == true }
+    private var badgeText: String? { IOSMediaFormatters.continueSubtitle(for: item) }
 
     var body: some View {
         let shadowSpec = Cinema.cardShadow(isLight: colorScheme == .light, hovered: false)
-        VStack(alignment: .leading, spacing: 7) {
-            Button(action: onPlay) {
-                ZStack {
+        VStack(alignment: .leading, spacing: 9) {
+            Button {
+                IOSHaptics.medium()
+                onPlay()
+            } label: {
+                ZStack(alignment: .bottomLeading) {
                     MediaArtwork(
                         item: item,
                         client: client,
@@ -379,57 +471,81 @@ struct IOSContinueWatchingCard: View {
                     )
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .background(Cinema.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous))
+
+                    LinearGradient(
+                        colors: [.clear, .clear, Color.black.opacity(0.68)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .allowsHitTesting(false)
+
+                    HStack(alignment: .bottom, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let badgeText {
+                                Text(badgeText)
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.white.opacity(0.92))
+                                    .shadow(color: .black.opacity(0.6), radius: 4, y: 1)
+                                    .lineLimit(1)
+                            }
+                            if item.type == "Episode", let epName = item.name.nilIfEmpty, epName != item.title {
+                                Text(epName)
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.white.opacity(0.75))
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Cinema.darkCanvas)
+                            .offset(x: 1)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.95), in: Circle())
+                            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .allowsHitTesting(false)
 
                     if item.progress > 0 {
-                        CardEdgeProgressBar(progress: item.progress)
+                        CardEdgeProgressBar(progress: item.progress, cornerRadius: Cinema.radiusLG, barHeight: 3, scrimHeight: 16)
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Cinema.cardRadius, style: .continuous)
-                        .strokeBorder(Cinema.cardBorder(0.12), lineWidth: Cinema.hairlineWidth)
-                        .allowsHitTesting(false)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Cinema.darkCanvas)
-                        .offset(x: 1)
-                        .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.92), in: Circle()) // cinema-dark-surface
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                        .padding(10)
+                    RoundedRectangle(cornerRadius: Cinema.radiusLG, style: .continuous)
+                        .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                         .allowsHitTesting(false)
                 }
                 .shadow(
                     color: .black.opacity(shadowSpec.opacity),
-                    radius: shadowSpec.radius,
-                    y: shadowSpec.y
+                    radius: shadowSpec.radius + 2,
+                    y: shadowSpec.y + 1
                 )
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle())
             .accessibilityLabel("继续播放 \(item.title)")
 
-            Button(action: onSelect) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Button {
+                IOSHaptics.light()
+                onSelect()
+            } label: {
+                HStack(spacing: 6) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Cinema.text)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if let badge = IOSMediaFormatters.continueSubtitle(for: item) {
-                        Text(badge)
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(Cinema.secondary)
-                            .lineLimit(1)
-                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Cinema.muted)
                 }
                 .padding(.horizontal, 2)
+                .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel("查看 \(item.title) 详情")
         }
         .contextMenu {
@@ -448,22 +564,30 @@ struct IOSContinueWatchingCard: View {
     }
 }
 
-struct IOSEpisodeCard: View {
+// MARK: - Clean Borderless Episode Row (Apple TV / Infuse Style)
+
+struct IOSEpisodeRow: View {
     let episode: JellyfinItem
     let client: JellyfinClient?
     var cacheServerAddress: URL? = nil
     let isNextUp: Bool
     let canPlay: Bool
+    var isRegular: Bool = false
     let onPlay: () -> Void
     let onRestart: () -> Void
     let onToggleWatched: () -> Void
 
     private var isWatched: Bool { episode.userData?.played == true }
     private var isInProgress: Bool { episode.progress > 0 && !isWatched }
+    private var stillWidth: CGFloat { isRegular ? 184 : 144 }
+    private var stillHeight: CGFloat { isRegular ? 104 : 81 }
 
     var body: some View {
-        Button(action: onPlay) {
-            HStack(alignment: .top, spacing: 12) {
+        Button {
+            IOSHaptics.medium()
+            onPlay()
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
                 ZStack {
                     MediaArtwork(
                         item: episode,
@@ -471,82 +595,83 @@ struct IOSEpisodeCard: View {
                         cacheServerAddress: cacheServerAddress,
                         wide: true
                     )
-                    .frame(width: 128, height: 72)
+                    .frame(width: stillWidth, height: stillHeight)
                     .background(Cinema.raised)
-                    .clipShape(RoundedRectangle(cornerRadius: Cinema.episodeStillRadius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
 
                     if isWatched {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.white) // cinema-dark-surface
-                            .frame(width: 20, height: 20)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 22, height: 22)
+                            .background(.ultraThinMaterial, in: Circle())
                             .background(Cinema.hud, in: Circle())
-                            .padding(5)
+                            .padding(6)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
 
                     if isInProgress {
                         CardEdgeProgressBar(
                             progress: episode.progress,
-                            cornerRadius: Cinema.episodeStillRadius,
-                            barHeight: 2,
+                            cornerRadius: Cinema.radiusMD,
+                            barHeight: 2.5,
                             scrimHeight: 16
                         )
                     }
                 }
-                .frame(width: 128, height: 72)
+                .frame(width: stillWidth, height: stillHeight)
                 .overlay {
-                    RoundedRectangle(cornerRadius: Cinema.episodeStillRadius, style: .continuous)
+                    RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous)
                         .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
                         .allowsHitTesting(false)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         if let code = IOSMediaFormatters.shortEpisodeCode(episode) {
                             Text(code)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
-                                .foregroundStyle(Cinema.muted)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Cinema.secondary)
                         }
                         if isNextUp && !isInProgress {
                             Text("下一集")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Cinema.secondary)
-                                .padding(.horizontal, 6)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Cinema.primaryText)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Cinema.tonalFill, in: Capsule())
+                                .background(Cinema.primaryFill, in: Capsule())
                         }
                         Spacer(minLength: 4)
                         if episode.seconds > 0 {
                             Text("\(max(Int(episode.seconds / 60), 1)) 分")
-                                .font(.system(size: 11).monospacedDigit())
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(Cinema.muted)
                         }
                     }
 
                     Text(episode.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Cinema.text)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
 
                     if let overview = episode.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
                         Text(overview)
-                            .font(.system(size: 12))
+                            .font(.footnote)
                             .foregroundStyle(Cinema.secondary)
                             .lineLimit(2)
                             .lineSpacing(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
-            .modifier(TonalPanel(radius: Cinema.radiusMD, color: Cinema.surface))
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.985))
         .disabled(!canPlay)
-        .opacity(canPlay ? 1 : 0.65)
+        .opacity(canPlay ? 1 : 0.6)
         .accessibilityLabel("播放 \(episode.name)")
         .contextMenu {
             Button("立即播放", systemImage: "play.fill", action: onPlay)
@@ -559,11 +684,13 @@ struct IOSEpisodeCard: View {
     }
 }
 
+// MARK: - Person Avatar & Card
+
 struct IOSPersonAvatar: View {
     let person: JellyfinItem.Person
     let client: JellyfinClient?
     var fallbackURL: URL? = nil
-    var size: CGFloat = 64
+    var size: CGFloat = 76
 
     @State private var loadedImage: (URL, PlatformImage)?
 
@@ -580,16 +707,13 @@ struct IOSPersonAvatar: View {
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(Cinema.raised)
+            Circle().fill(Cinema.raised)
             if let url = imageURL, let client {
                 let resolved = (loadedImage?.0 == url ? loadedImage?.1 : nil)
                     ?? ArtworkCache.shared.cachedImage(for: url)
                 Group {
                     if let image = resolved {
-                        Image(platformImage: image)
-                            .resizable()
-                            .scaledToFill()
+                        Image(platformImage: image).resizable().scaledToFill()
                     } else {
                         monogramView
                     }
@@ -608,9 +732,7 @@ struct IOSPersonAvatar: View {
                     ?? ArtworkCache.shared.cachedImage(for: fallbackURL)
                 Group {
                     if let image = resolved {
-                        Image(platformImage: image)
-                            .resizable()
-                            .scaledToFill()
+                        Image(platformImage: image).resizable().scaledToFill()
                     } else {
                         monogramView
                     }
@@ -642,7 +764,7 @@ struct IOSPersonAvatar: View {
 
     private var monogramView: some View {
         Text(monogram)
-            .font(.system(size: size > 72 ? 26 : 18, weight: .semibold))
+            .font(.system(size: round(size * 0.34), weight: .semibold))
             .foregroundStyle(Cinema.secondary)
     }
 }
@@ -655,33 +777,42 @@ struct IOSPersonCard: View {
     let onSelect: () -> Void
 
     var body: some View {
-        Button(action: onSelect) {
-            VStack(spacing: 7) {
+        Button {
+            IOSHaptics.light()
+            onSelect()
+        } label: {
+            VStack(spacing: 8) {
                 IOSPersonAvatar(
                     person: person,
                     client: client,
                     fallbackURL: fallbackAvatarURL,
-                    size: 64
+                    size: 76
                 )
                 VStack(spacing: 2) {
                     Text(person.name)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(Cinema.text)
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 11))
+                            .font(.caption)
                             .foregroundStyle(Cinema.secondary)
                             .lineLimit(1)
                     }
                 }
             }
-            .frame(width: 82)
+            .frame(width: 90)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle())
         .accessibilityLabel("查看 \(person.name) 的作品")
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 #endif

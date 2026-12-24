@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 2. Subtitles Sheet (Primary, Secondary Bilingual, Style, Position & Bitmap Tuning)
+// MARK: - 1. Unified Subtitles Sheet (Primary, Bilingual, Smart Mode, AI Translation & Search)
 
 struct IOSSubtitlesSheet: View {
     private enum Slot { case primary, secondary }
@@ -12,11 +12,45 @@ struct IOSSubtitlesSheet: View {
     @ObservedObject var overlay: IOSPlayerOverlayState
     @State private var slot: Slot = .primary
 
+    private var canSearchOnline: Bool {
+        (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken || store.builtinPublicSubtitleEnabled) && player.current != nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "字幕") { overlay.activeSheet = nil }
+            IOSSheetHeader(
+                title: "字幕",
+                subtitle: player.smartSubtitleStatus.badgeTitle
+            ) { overlay.activeSheet = nil }
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
+                    if player.smartSubtitleStatus == .manualOverride && player.autoBilingualSubtitles {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(ObsidianPlayer.textSecondary)
+                            Text("已手动覆盖智能字幕")
+                                .font(.footnote)
+                                .foregroundStyle(ObsidianPlayer.textSecondary)
+                            Spacer()
+                            Button("恢复智能") {
+                                IOSHaptics.light()
+                                player.restoreSmartSubtitleMode()
+                                overlay.revealControls(autoHide: true)
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(ObsidianPlayer.background)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .background(Color.white.opacity(0.95), in: Capsule())
+                            .accessibilityLabel("恢复智能字幕")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+                    }
+
                     if player.subtitles.count >= 2 {
                         slotSwitcherBar
                     }
@@ -25,12 +59,12 @@ struct IOSSubtitlesSheet: View {
                         ? "字幕由服务器烧录，随视频显示"
                         : (player.videoReady && player.subtitles.isEmpty ? "当前片源没有可用字幕" : nil)) {
                         Text(message)
-                            .font(.system(size: 12))
+                            .font(.footnote)
                             .foregroundStyle(ObsidianPlayer.textSecondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                     }
 
                     if slot == .primary || player.subtitles.count < 2 {
@@ -39,17 +73,17 @@ struct IOSSubtitlesSheet: View {
                         secondaryTrackList
                     }
 
-                    if player.isBilingualActive {
-                        bilingualLayoutCard
-                    }
-
                     subtitleStyleSection
 
                     IOSDelayControlCard(title: "字幕延迟", value: player.controls.subtitleDelay, step: 0.1, unit: "s") {
                         player.setSubtitleDelay($0)
                     }
 
-                    HStack(spacing: 10) {
+                    if player.canOfferAITranslation || player.aiTranslationState.isRunning {
+                        aiTranslationButton
+                    }
+
+                    HStack(spacing: 12) {
                         Button {
                             overlay.activeSheet = nil
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -57,34 +91,34 @@ struct IOSSubtitlesSheet: View {
                             }
                         } label: {
                             Label("导入本地字幕", systemImage: "folder")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(ObsidianPlayer.textPrimary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 42)
+                                .frame(height: 48)
                                 .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                        .buttonStyle(IOSPressScaleStyle())
                         .accessibilityLabel("导入本地字幕")
 
-                        if player.current != nil {
-                            Button { overlay.activeSheet = .subtitleSearch } label: {
+                        if canSearchOnline {
+                            Button {
+                                IOSHaptics.light()
+                                overlay.activeSheet = .subtitleSearch
+                            } label: {
                                 Label("在线搜索", systemImage: "magnifyingglass")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(ObsidianPlayer.background)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 42)
+                                    .frame(height: 48)
                                     .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
+                            .buttonStyle(IOSPressScaleStyle())
                             .accessibilityLabel("在线搜索字幕")
                         }
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-                .overlayVerticalScrollBar()
+                .padding(.bottom, 28)
             }
         }
     }
@@ -92,35 +126,36 @@ struct IOSSubtitlesSheet: View {
     private var slotSwitcherBar: some View {
         HStack(spacing: 4) {
             slotTabButton(title: "主字幕", active: slot == .primary, hasDot: false) {
+                IOSHaptics.selection()
                 slot = .primary
             }
             slotTabButton(title: "副字幕（双语）", active: slot == .secondary, hasDot: player.isBilingualActive) {
+                IOSHaptics.selection()
                 slot = .secondary
             }
         }
-        .padding(3)
+        .padding(4)
         .background(Color.white.opacity(0.08), in: Capsule())
     }
 
     private func slotTabButton(title: String, active: Bool, hasDot: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 13, weight: active ? .semibold : .medium))
+                    .font(.subheadline.weight(active ? .semibold : .medium))
                 if hasDot {
                     Circle()
-                        .fill(active ? ObsidianPlayer.background : Color.white.opacity(0.90))
-                        .frame(width: 5, height: 5)
+                        .fill(active ? ObsidianPlayer.background : Color.white.opacity(0.92))
+                        .frame(width: 6, height: 6)
                 }
             }
-            .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(0.80))
+            .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(0.84))
             .frame(maxWidth: .infinity)
-            .frame(height: 32)
+            .frame(height: 38)
             .background(active ? Color.white : Color.clear, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
         .accessibilityLabel(title)
     }
 
@@ -131,6 +166,7 @@ struct IOSSubtitlesSheet: View {
                     title: player.hasBurnedInSubtitles ? "关闭额外字幕" : "关闭字幕",
                     selected: !player.subtitles.contains(where: \.selected)
                 ) {
+                    IOSHaptics.selection()
                     player.subtitle("no")
                     overlay.activeSheet = nil
                     overlay.revealControls(autoHide: true)
@@ -139,10 +175,10 @@ struct IOSSubtitlesSheet: View {
             ForEach(player.subtitles) { track in
                 let display = PlayerTrackFormatter.displayTrackTitle(track.title)
                 let baseDetail = track.title == display ? nil : track.title
-                let detail = track.secondarySelected
-                    ? [baseDetail, "当前为副字幕"].compactMap { $0 }.joined(separator: " · ")
-                    : baseDetail
-                IOSSheetOptionRow(title: display, detail: detail, selected: track.selected) {
+                let tag: String? = track.secondarySelected ? "当前为副字幕" : (track.isBitmap ? "PGS 图片字幕" : nil)
+                let detail = [baseDetail, tag].compactMap { $0 }.joined(separator: " · ")
+                IOSSheetOptionRow(title: display, detail: detail.isEmpty ? nil : detail, selected: track.selected) {
+                    IOSHaptics.selection()
                     player.subtitle(track.id)
                     if !track.id.hasPrefix("server-") && !player.isBilingualActive {
                         overlay.activeSheet = nil
@@ -159,6 +195,7 @@ struct IOSSubtitlesSheet: View {
                 title: "关闭副字幕",
                 selected: !player.isBilingualActive
             ) {
+                IOSHaptics.selection()
                 player.secondarySubtitle("no")
                 overlay.revealControls(autoHide: true)
             }
@@ -173,6 +210,7 @@ struct IOSSubtitlesSheet: View {
                 }()
                 IOSSheetOptionRow(title: display, detail: detail, selected: track.secondarySelected) {
                     guard compatible else { return }
+                    IOSHaptics.selection()
                     player.secondarySubtitle(track.id)
                     overlay.revealControls(autoHide: true)
                 }
@@ -182,73 +220,41 @@ struct IOSSubtitlesSheet: View {
         }
     }
 
-    private var bilingualLayoutCard: some View {
-        HStack(spacing: 8) {
-            Text("双语布局").font(.system(size: 13, weight: .medium))
-            Spacer()
-            ForEach(BilingualSubtitleLayout.allCases) { layout in
-                IOSSheetPillChip(
-                    title: layout.title,
-                    selected: player.bilingualSubtitleLayout == layout,
-                    accessibilityPrefix: "双语布局"
-                ) {
-                    player.bilingualSubtitleLayout = layout
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
-    }
-
     @ViewBuilder
     private var subtitleStyleSection: some View {
         switch player.subtitleSizeCapability {
         case .adjustable:
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
-                    Text("字号").font(.system(size: 13, weight: .medium))
+                    Text("字号").font(.subheadline.weight(.medium))
                     Spacer()
                     ForEach([("小", 0.85), ("标准", 1.0), ("大", 1.25)], id: \.0) { label, scale in
                         IOSSheetPillChip(title: label, selected: abs(player.subtitleScale - scale) < 0.05, accessibilityPrefix: "字幕字号") {
+                            IOSHaptics.selection()
                             player.subtitleScale = scale
                         }
                     }
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(SubtitleStylePreset.allCases) { preset in
-                            IOSSheetPillChip(title: preset.title, selected: player.subtitleStylePreset == preset, accessibilityPrefix: "字幕样式") {
-                                player.subtitleStylePreset = preset
-                            }
+
+                HStack(spacing: 8) {
+                    Text("配色").font(.subheadline.weight(.medium))
+                    Spacer()
+                    ForEach(SubtitleStylePreset.allCases) { preset in
+                        IOSSheetPillChip(title: preset.title, selected: player.subtitleStylePreset == preset, accessibilityPrefix: "字幕样式") {
+                            IOSHaptics.selection()
+                            player.subtitleStylePreset = preset
                         }
                     }
-                    .hideHorizontalScrollBar()
                 }
-                .scrollIndicators(.hidden)
-                .fixedSize(horizontal: false, vertical: true)
+
                 subtitleHeightSliderRow
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
-        case .bitmap(let kind):
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("\(kind) 图片字幕").font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    IOSSheetPillChip(title: "柔化去锯齿", selected: player.bitmapSubtitleSoften, accessibilityPrefix: "图片字幕") {
-                        player.bitmapSubtitleSoften.toggle()
-                    }
-                    IOSSheetPillChip(title: "灰度显示", selected: player.bitmapSubtitleGrayscale, accessibilityPrefix: "图片字幕") {
-                        player.bitmapSubtitleGrayscale.toggle()
-                    }
-                }
-                subtitleHeightSliderRow
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+            .padding(16)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+        case .bitmap:
+            subtitleHeightSliderRow
+                .padding(16)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
         case .none:
             EmptyView()
         }
@@ -257,11 +263,10 @@ struct IOSSubtitlesSheet: View {
     private var subtitleHeightSliderRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("字幕高度").font(.system(size: 13, weight: .medium))
+                Text("字幕高度").font(.subheadline.weight(.medium))
                 Spacer()
                 Text(SubtitleRenderConfig.formattedPositionOffset(player.subtitlePosition))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .monospacedDigit()
+                    .font(.footnote.weight(.semibold).monospacedDigit())
                     .foregroundStyle(ObsidianPlayer.textSecondary)
             }
             Slider(
@@ -275,9 +280,56 @@ struct IOSSubtitlesSheet: View {
             .accessibilityLabel("字幕高度滑块")
         }
     }
+
+    private var aiTranslationButton: some View {
+        let running = player.aiTranslationState.isRunning
+        let highlighted = player.shouldHighlightAITranslation && !running
+        let title: String = {
+            if let label = player.aiTranslationState.shortLabel, running {
+                return "\(label)（点击取消）"
+            }
+            if player.aiTranslationState == .completed {
+                return "重新 AI 翻译字幕"
+            }
+            return store.canUseAITranslation ? "AI 翻译字幕" : "AI 翻译字幕（请在设置中配置）"
+        }()
+
+        return Button {
+            IOSHaptics.medium()
+            overlay.activeSheet = nil
+            if running {
+                player.cancelAITranslation()
+                overlay.showToast(icon: "stop.circle", text: "已取消 AI 字幕翻译")
+            } else if store.canUseAITranslation {
+                player.startAITranslationForCurrentSubtitle(
+                    settings: store.aiTranslationSettings,
+                    capabilities: store.capabilities
+                )
+            } else {
+                overlay.showToast(icon: "sparkles", text: "请先在「设置 → 媒体服务」配置 AI 翻译")
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: running ? "stop.circle.fill" : "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                Text(title)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+            }
+            .foregroundStyle(highlighted ? ObsidianPlayer.background : ObsidianPlayer.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(
+                highlighted ? Color.white.opacity(0.96) : Color.white.opacity(0.11),
+                in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous)
+            )
+        }
+        .buttonStyle(IOSPressScaleStyle())
+        .accessibilityLabel(title)
+    }
 }
 
-// MARK: - 3. Online Subtitle Search Sheet (OpenSubtitles + SubtitleCache)
+// MARK: - 2. Online Subtitle Search Sheet
 
 struct IOSSubtitleSearchSheet: View {
     let player: PlaybackSession
@@ -310,34 +362,34 @@ struct IOSSubtitleSearchSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 13))
+                            .font(.subheadline)
                             .foregroundStyle(ObsidianPlayer.textSecondary)
-                        TextField("留空自动匹配，或输入英文原名", text: $search.keyword)
-                            .font(.system(size: 14))
+                        TextField("留空自动匹配，或输入片名", text: $search.keyword)
+                            .font(.body)
                             .foregroundStyle(ObsidianPlayer.textPrimary)
                             .submitLabel(.search)
                             .onSubmit { triggerSearch() }
                             .accessibilityLabel("在线字幕搜索关键词")
                     }
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
                     .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
 
                     Button {
+                        IOSHaptics.light()
                         if search.busy { model.search.cancel() } else { triggerSearch() }
                     } label: {
                         Text(search.busy ? "取消" : "搜索")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(search.busy ? ObsidianPlayer.textPrimary : ObsidianPlayer.background)
-                            .padding(.horizontal, 16)
-                            .frame(height: 40)
-                            .background(search.busy ? Color.white.opacity(0.12) : Color.white.opacity(0.95), in: Capsule())
+                            .padding(.horizontal, 18)
+                            .frame(height: 44)
+                            .background(search.busy ? Color.white.opacity(0.14) : Color.white.opacity(0.95), in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                    .buttonStyle(IOSPressScaleStyle())
                     .accessibilityLabel(search.busy ? "取消搜索" : "执行字幕搜索")
                 }
 
@@ -345,21 +397,20 @@ struct IOSSubtitleSearchSheet: View {
                     HStack(spacing: 8) {
                         ForEach(languageOptions, id: \.1) { label, code in
                             IOSSheetPillChip(title: label, selected: search.languages == code, accessibilityPrefix: "字幕语言 ") {
+                                IOSHaptics.selection()
                                 search.languages = code
                                 triggerSearch()
                             }
                         }
                     }
-                    .hideHorizontalScrollBar()
                 }
-                .scrollIndicators(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
 
                 if let message = search.message {
                     HStack(spacing: 8) {
                         if search.busy { ProgressView().tint(.white).controlSize(.small) }
                         Text(message)
-                            .font(.system(size: 12))
+                            .font(.footnote)
                             .foregroundStyle(search.downloadedTitle != nil ? Cinema.online : ObsidianPlayer.textSecondary)
                     }
                 }
@@ -367,30 +418,26 @@ struct IOSSubtitleSearchSheet: View {
                 if !model.cachedItems.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("已保存（\(model.cachedItems.count)）")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
+                            .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(ObsidianPlayer.textSecondary)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(model.cachedItems) { cachedSubtitleChip($0) }
                             }
-                            .hideHorizontalScrollBar()
                         }
-                        .scrollIndicators(.hidden)
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 10)
+            .padding(.bottom, 12)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(search.results) { subtitleResultRow($0, search: search) }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-                .overlayVerticalScrollBar()
+                .padding(.bottom, 28)
             }
         }
         .task {
@@ -411,23 +458,24 @@ struct IOSSubtitleSearchSheet: View {
         return HStack(spacing: 6) {
             Button {
                 guard let scope = model.scope else { return }
+                IOSHaptics.selection()
                 model.activeFile = cached.file
                 player.mountCachedSubtitle(cached)
                 Task { await player.subtitleCache.setActive(scope: scope, file: cached.file) }
                 overlay.showToast(icon: "captions.bubble.fill", text: "已切换字幕")
             } label: {
                 HStack(spacing: 4) {
-                    if isActive { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
-                    Text(cached.title).font(.system(size: 12, weight: isActive ? .semibold : .medium)).lineLimit(1)
+                    if isActive { Image(systemName: "checkmark").font(.caption2.weight(.bold)) }
+                    Text(cached.title).font(.footnote.weight(isActive ? .semibold : .medium)).lineLimit(1)
                 }
                 .foregroundStyle(isActive ? ObsidianPlayer.background : ObsidianPlayer.textPrimary)
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel("切换使用已保存字幕 \(cached.title)")
 
             Button {
                 guard let scope = model.scope else { return }
+                IOSHaptics.light()
                 Task {
                     await player.removeCachedSubtitle(cached, scope: scope)
                     model.cachedItems = await player.subtitleCache.all(scope: scope)
@@ -436,16 +484,19 @@ struct IOSSubtitleSearchSheet: View {
                 }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption2.weight(.bold))
                     .foregroundStyle(isActive ? ObsidianPlayer.background.opacity(0.70) : ObsidianPlayer.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .focusEffectDisabled()
             .accessibilityLabel("移除已保存字幕 \(cached.title)")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(height: 36)
         .background(isActive ? Color.white : Color.white.opacity(0.10), in: Capsule())
+        .frame(minHeight: 44)
     }
 
     private func subtitleResultRow(_ subtitle: OpenSubtitle, search: OnlineSubtitleSearch) -> some View {
@@ -453,6 +504,7 @@ struct IOSSubtitleSearchSheet: View {
         let cached = model.cachedItems.first { $0.remoteID == subtitle.id || $0.title == subtitle.title }
         return Button {
             guard let scope = model.scope else { return }
+            IOSHaptics.light()
             if let cached {
                 model.activeFile = cached.file
                 player.mountCachedSubtitle(cached)
@@ -471,26 +523,41 @@ struct IOSSubtitleSearchSheet: View {
             }
         } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(subtitle.title).font(.system(size: 13, weight: .medium)).foregroundStyle(ObsidianPlayer.textPrimary).lineLimit(2).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(subtitle.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(ObsidianPlayer.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
-                        Text(subtitle.language.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous))
+                        Text(subtitle.language.uppercased())
+                            .font(.caption2.weight(.semibold).monospaced())
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: Cinema.radiusXS, style: .continuous))
                         if subtitle.filename != subtitle.title {
-                            Text(subtitle.filename).font(.system(size: 11)).foregroundStyle(ObsidianPlayer.textSecondary).lineLimit(1)
+                            Text(subtitle.filename)
+                                .font(.caption)
+                                .foregroundStyle(ObsidianPlayer.textSecondary)
+                                .lineLimit(1)
                         }
                     }
                 }
                 Spacer(minLength: 8)
-                if isDownloading { ProgressView().tint(.white).controlSize(.small) } else {
-                    Image(systemName: cached != nil ? "checkmark.circle.fill" : "arrow.down.circle").font(.system(size: cached != nil ? 16 : 18)).foregroundStyle(cached != nil ? ObsidianPlayer.textPrimary : Color.white.opacity(0.76))
+                if isDownloading {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: cached != nil ? "checkmark.circle.fill" : "arrow.down.circle")
+                        .font(.title3)
+                        .foregroundStyle(cached != nil ? ObsidianPlayer.textPrimary : Color.white.opacity(0.76))
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(cached != nil ? Color.white.opacity(0.12) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 54)
+            .background(cached != nil ? Color.white.opacity(0.14) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.985))
         .accessibilityLabel(cached != nil ? "使用已下载字幕 \(subtitle.title)" : "下载字幕 \(subtitle.title)")
         .disabled(search.busy || model.scope == nil)
     }

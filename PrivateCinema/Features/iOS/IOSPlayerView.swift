@@ -25,6 +25,10 @@ struct IOSPlayerView: View {
         player.item?.type == "Episode" || !player.seasonEpisodes.isEmpty || player.previous != nil || player.next != nil
     }
 
+    private var isWideLayout: Bool {
+        horizontalSizeClass == .regular || orientation.isLandscape
+    }
+
     private var subtitleContentTypes: [UTType] {
         var types: [UTType] = [.plainText, .data]
         for ext in ["srt", "ass", "ssa", "vtt", "sub"] {
@@ -63,29 +67,29 @@ struct IOSPlayerView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .ignoresSafeArea()
 
-                // Edge contrast scrims when HUD is visible
+                // Atmospheric edge contrast scrims (Apple TV / Infuse style, no heavy opaque box)
                 if showHUD && !player.ended && player.failure == nil {
                     VStack(spacing: 0) {
                         LinearGradient(
-                            colors: [.black.opacity(0.72), .black.opacity(0.24), .clear],
+                            colors: [.black.opacity(0.76), .black.opacity(0.28), .clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 124)
+                        .frame(height: 136)
                         Spacer()
                         LinearGradient(
-                            colors: [.clear, .black.opacity(0.32), .black.opacity(0.82)],
+                            colors: [.clear, .black.opacity(0.42), .black.opacity(0.86)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: 180)
+                        .frame(height: 196)
                     }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }
 
-                // Gesture visual feedback HUDs (speed boost, seek ripples, brightness/volume, horizontal scrub, toast)
+                // Gesture feedback HUDs
                 IOSPlayerGestureHUDLayer(player: player, overlay: overlay)
 
                 // Buffering spinner
@@ -93,7 +97,7 @@ struct IOSPlayerView: View {
                     ProgressView()
                         .controlSize(.large)
                         .tint(.white)
-                        .padding(20)
+                        .padding(22)
                         .background(.ultraThinMaterial, in: Circle())
                         .background(ObsidianPlayer.hudFill, in: Circle())
                         .accessibilityLabel("正在缓冲")
@@ -108,7 +112,7 @@ struct IOSPlayerView: View {
                         .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                // Skip Intro / Skip Outro floating pill (visible even when HUD is hidden)
+                // Skip Intro / Skip Outro floating pill
                 if let segment = player.activeSkipSegment, !player.ended, player.failure == nil, !overlay.isScreenLocked {
                     VStack {
                         Spacer()
@@ -116,13 +120,13 @@ struct IOSPlayerView: View {
                             Spacer()
                             skipSegmentPill(segment)
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, showHUD ? 132 : 28)
+                        .padding(.horizontal, isWideLayout ? 32 : 20)
+                        .padding(.bottom, showHUD ? 124 : 30)
                     }
                     .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                // Real-time technical stats HUD overlay
+                // Real-time technical stats overlay
                 if overlay.showDiagnostics && !overlay.isScreenLocked && player.title != nil {
                     VStack(alignment: .leading, spacing: 0) {
                         IOSPlayerDiagnosticsCard(
@@ -131,27 +135,38 @@ struct IOSPlayerView: View {
                             onCopy: copyDiagnostics,
                             onClose: { overlay.showDiagnostics = false }
                         )
-                        .padding(.top, 64)
-                        .padding(.horizontal, 16)
+                        .padding(.top, 68)
+                        .padding(.horizontal, isWideLayout ? 32 : 16)
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .transition(reduceMotion ? .identity : .opacity)
                 }
 
-                // Main auto-hiding HUD controls
+                // Main minimalist auto-hiding HUD controls
                 if showHUD && !player.ended && player.failure == nil {
-                    VStack(spacing: 0) {
-                        topBar
-                        Spacer(minLength: 0)
-                        if !player.loading {
-                            centerTransportControls
+                    ZStack {
+                        VStack(spacing: 0) {
+                            topBar
+                            Spacer(minLength: 0)
+                            if !player.loading {
+                                centerTransportControls
+                            }
+                            Spacer(minLength: 0)
+                            bottomControls
                         }
-                        Spacer(minLength: 0)
-                        bottomControls
+
+                        // Ergonomic left-edge screen lock button (never clutters top bar)
+                        HStack {
+                            hudCircleButton("lock.open", label: "锁定屏幕") {
+                                IOSHaptics.light()
+                                overlay.lockScreen()
+                            }
+                            Spacer()
+                        }
                     }
-                    .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
-                    .padding(.top, 8)
+                    .padding(.horizontal, isWideLayout ? 32 : 16)
+                    .padding(.top, 10)
                     .padding(.bottom, 12)
                     .transition(reduceMotion ? .identity : .opacity)
                 }
@@ -162,33 +177,33 @@ struct IOSPlayerView: View {
                         Spacer()
                         HStack {
                             Button {
+                                IOSHaptics.medium()
                                 overlay.unlockScreen()
                             } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "lock.fill")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.subheadline.weight(.semibold))
                                     Text("点击解锁屏幕")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.subheadline.weight(.semibold))
                                 }
                                 .foregroundStyle(ObsidianPlayer.background)
-                                .padding(.horizontal, 16)
-                                .frame(height: 40)
-                                .background(Color.white.opacity(0.95), in: Capsule())
+                                .padding(.horizontal, 18)
+                                .frame(height: 44)
+                                .background(Color.white.opacity(0.96), in: Capsule())
                                 .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
+                            .buttonStyle(IOSPressScaleStyle())
                             .accessibilityLabel("解锁屏幕")
                             Spacer()
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 32)
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 34)
                     }
                     .transition(reduceMotion ? .identity : .opacity)
                 }
             }
             .foregroundStyle(ObsidianPlayer.textPrimary)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showHUD)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showHUD)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: player.videoReady)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: overlay.showDiagnostics)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: overlay.unlockButtonVisible)
@@ -265,11 +280,12 @@ struct IOSPlayerView: View {
         }
     }
 
-    // MARK: - Top Bar
+    // MARK: - Minimalist Top Bar (2 Trailing Actions Only)
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             hudCircleButton("chevron.down", label: "收起为迷你播放器") {
+                IOSHaptics.light()
                 orientation.restoreDefaultOrientations()
                 player.minimize()
             }
@@ -277,43 +293,30 @@ struct IOSPlayerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let title = player.title {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
                         .lineLimit(1)
                         .shadow(color: .black.opacity(0.65), radius: 6, y: 1)
                 }
                 if let subtitle = topBarSubtitle {
                     Text(subtitle)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.white.opacity(0.72))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Color.white.opacity(0.76))
                         .lineLimit(1)
                         .shadow(color: .black.opacity(0.65), radius: 5, y: 1)
                 }
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 10)
 
-            hudCircleButton("lock.open", label: "锁定屏幕") {
-                overlay.lockScreen()
-            }
-
-            hudCircleButton("rotate.right", label: orientation.isLandscape ? "切换竖屏" : "切换横屏") {
-                orientation.toggleOrientation()
-                overlay.scheduleAutoHide()
-            }
-
-            hudCircleButton("waveform.path.ecg", label: "技术统计", active: overlay.showDiagnostics) {
-                overlay.showDiagnostics.toggle()
-                if !overlay.showDiagnostics { overlay.scheduleAutoHide() }
-            }
-
-            hudCircleButton("ellipsis", label: "更多设置") {
+            hudCircleButton("ellipsis", label: "画面、片源与更多设置", active: overlay.showDiagnostics) {
+                IOSHaptics.light()
                 overlay.cancelAutoHide()
                 overlay.activeSheet = .more
             }
 
             hudCircleButton("xmark", label: "退出播放") {
+                IOSHaptics.light()
                 orientation.restoreDefaultOrientations()
                 player.close()
             }
@@ -338,89 +341,88 @@ struct IOSPlayerView: View {
     // MARK: - Center Transport Controls
 
     private var centerTransportControls: some View {
-        let wideLayout = horizontalSizeClass == .regular || orientation.isLandscape
-        return HStack(spacing: wideLayout ? 36 : 26) {
-            if isEpisodic && wideLayout {
+        HStack(spacing: isWideLayout ? 40 : 28) {
+            if isEpisodic && isWideLayout {
                 Button {
+                    IOSHaptics.light()
                     player.playPrevious(store: store)
                     overlay.revealControls(autoHide: true)
                 } label: {
                     Image(systemName: "backward.end.fill")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .frame(width: 48, height: 48)
+                        .frame(width: 50, height: 50)
                         .background(.ultraThinMaterial, in: Circle())
                         .background(ObsidianPlayer.pillFill, in: Circle())
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
+                .buttonStyle(IOSPressScaleStyle(scale: 0.92))
                 .accessibilityLabel("上一集")
                 .disabled(player.previous == nil)
                 .opacity(player.previous == nil ? 0.30 : 1)
             }
 
             Button {
+                IOSHaptics.light()
                 player.skip(-10)
                 overlay.showToast(icon: "gobackward.10", text: "−10 秒", durationMs: 650)
                 overlay.scheduleAutoHide()
             } label: {
                 Image(systemName: "gobackward.10")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(ObsidianPlayer.textPrimary)
-                    .frame(width: 54, height: 54)
+                    .frame(width: 56, height: 56)
                     .background(.ultraThinMaterial, in: Circle())
                     .background(ObsidianPlayer.pillFill, in: Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle(scale: 0.92))
             .accessibilityLabel("后退 10 秒")
 
             Button {
+                IOSHaptics.medium()
                 player.toggle()
                 overlay.revealControls(autoHide: !player.paused)
             } label: {
                 Image(systemName: player.paused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 26, weight: .semibold))
+                    .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(ObsidianPlayer.background)
                     .offset(x: player.paused ? 2 : 0)
-                    .frame(width: 66, height: 66)
+                    .frame(width: 72, height: 72)
                     .background(Color.white.opacity(0.96), in: Circle())
-                    .shadow(color: .black.opacity(0.45), radius: 14, y: 4)
+                    .shadow(color: .black.opacity(0.45), radius: 16, y: 5)
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle(scale: 0.92))
             .accessibilityLabel(player.paused ? "播放" : "暂停")
 
             Button {
+                IOSHaptics.light()
                 player.skip(10)
                 overlay.showToast(icon: "goforward.10", text: "+10 秒", durationMs: 650)
                 overlay.scheduleAutoHide()
             } label: {
                 Image(systemName: "goforward.10")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(ObsidianPlayer.textPrimary)
-                    .frame(width: 54, height: 54)
+                    .frame(width: 56, height: 56)
                     .background(.ultraThinMaterial, in: Circle())
                     .background(ObsidianPlayer.pillFill, in: Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle(scale: 0.92))
             .accessibilityLabel("快进 10 秒")
 
-            if isEpisodic && wideLayout {
+            if isEpisodic && isWideLayout {
                 Button {
+                    IOSHaptics.light()
                     player.playNext(store: store)
                     overlay.revealControls(autoHide: true)
                 } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .frame(width: 48, height: 48)
+                        .frame(width: 50, height: 50)
                         .background(.ultraThinMaterial, in: Circle())
                         .background(ObsidianPlayer.pillFill, in: Circle())
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
+                .buttonStyle(IOSPressScaleStyle(scale: 0.92))
                 .accessibilityLabel("下一集")
                 .disabled(player.next == nil)
                 .opacity(player.next == nil ? 0.30 : 1)
@@ -428,144 +430,189 @@ struct IOSPlayerView: View {
         }
     }
 
-    // MARK: - Bottom Timeline & Quick Pills
+    // MARK: - Airy Borderless Bottom Controls (Apple TV / Infuse Style)
 
     private var bottomControls: some View {
-        VStack(spacing: 12) {
+        let hasActiveSub = player.subtitles.contains(where: \.selected)
+        let isCustomSpeed = player.playbackSpeed != "1"
+
+        return VStack(spacing: 8) {
             IOSTouchTimeline(player: player, overlay: overlay, reduceMotion: reduceMotion)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    let isCustomSpeed = player.playbackSpeed != "1"
-                    quickPill(
-                        symbol: "gauge.with.dots.needle.67percent",
-                        title: player.playbackSpeed == "1" ? "倍速" : "\(player.playbackSpeed)×",
-                        highlighted: isCustomSpeed
-                    ) {
-                        overlay.cancelAutoHide()
-                        overlay.activeSheet = .speed
-                    }
-
-                    quickPill(symbol: "headphones", title: "音轨") {
-                        overlay.cancelAutoHide()
-                        overlay.activeSheet = .audio
-                    }
-
-                    let hasActiveSub = player.subtitles.contains(where: \.selected)
-                    quickPill(
-                        symbol: hasActiveSub ? "captions.bubble.fill" : "captions.bubble",
-                        title: "字幕",
-                        highlighted: hasActiveSub
-                    ) {
-                        overlay.cancelAutoHide()
-                        overlay.activeSheet = .subtitles
-                    }
-
-                    quickPill(symbol: "sparkles.tv", title: player.method ?? "片源") {
-                        overlay.cancelAutoHide()
-                        overlay.activeSheet = .more
-                    }
-
-                    if isEpisodic {
-                        quickPill(symbol: "list.bullet", title: "选集") {
-                            overlay.cancelAutoHide()
-                            overlay.activeSheet = .episodes
-                        }
-                    }
-
-                    quickPill(
-                        symbol: overlay.aspectMode.symbol,
-                        title: overlay.aspectMode.shortTitle,
-                        highlighted: overlay.aspectMode != .fit
-                    ) {
-                        overlay.toggleAspectFitFill(player: player)
-                        overlay.scheduleAutoHide()
-                    }
+            HStack(spacing: isWideLayout ? 14 : 6) {
+                // Leading primary track controls
+                bottomActionButton(
+                    symbol: hasActiveSub ? "captions.bubble.fill" : "captions.bubble",
+                    title: isWideLayout ? "字幕" : nil,
+                    highlighted: hasActiveSub || player.aiTranslationState.isRunning,
+                    badgeDot: player.isBilingualActive || player.aiTranslationState.isRunning
+                ) {
+                    IOSHaptics.light()
+                    overlay.cancelAutoHide()
+                    overlay.activeSheet = .subtitles
                 }
-                .hideHorizontalScrollBar()
+                .accessibilityLabel("字幕")
+
+                bottomActionButton(
+                    symbol: "headphones",
+                    title: isWideLayout ? "音轨" : nil
+                ) {
+                    IOSHaptics.light()
+                    overlay.cancelAutoHide()
+                    overlay.activeSheet = .audio
+                }
+                .accessibilityLabel("音轨")
+
+                bottomActionButton(
+                    symbol: nil,
+                    title: isCustomSpeed ? "\(player.playbackSpeed)×" : "1.0×",
+                    highlighted: isCustomSpeed
+                ) {
+                    IOSHaptics.light()
+                    overlay.cancelAutoHide()
+                    overlay.activeSheet = .speed
+                }
+                .accessibilityLabel("播放倍速")
+
+                Spacer(minLength: 4)
+
+                // Trailing viewport & episode controls
+                if isEpisodic {
+                    bottomActionButton(
+                        symbol: "list.bullet",
+                        title: isWideLayout ? "选集" : nil
+                    ) {
+                        IOSHaptics.light()
+                        overlay.cancelAutoHide()
+                        overlay.activeSheet = .episodes
+                    }
+                    .accessibilityLabel("选集")
+                }
+
+                bottomActionButton(
+                    symbol: overlay.aspectMode.symbol,
+                    title: isWideLayout ? overlay.aspectMode.shortTitle : nil,
+                    highlighted: overlay.aspectMode != .fit
+                ) {
+                    IOSHaptics.light()
+                    overlay.toggleAspectFitFill(player: player)
+                    overlay.scheduleAutoHide()
+                }
+                .accessibilityLabel("切换画面比例")
+
+                bottomActionButton(
+                    symbol: "rotate.right",
+                    title: nil
+                ) {
+                    IOSHaptics.light()
+                    orientation.toggleOrientation()
+                    overlay.scheduleAutoHide()
+                }
+                .accessibilityLabel(orientation.isLandscape ? "切换竖屏" : "切换横屏")
             }
-            .scrollIndicators(.hidden)
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
-        .background(ObsidianPlayer.capsuleFill, in: RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
-        .overlay(specularBorder(radius: Cinema.radiusXL, opacity: 0.14))
-        .shadow(color: .black.opacity(0.55), radius: 22, y: 8)
     }
 
-    private func quickPill(symbol: String, title: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+    private func bottomActionButton(
+        symbol: String?,
+        title: String?,
+        highlighted: Bool = false,
+        badgeDot: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: highlighted ? .semibold : .medium))
-                    .monospacedDigit()
+            HStack(spacing: 6) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .semibold))
+                }
+                if let title {
+                    Text(title)
+                        .font(.subheadline.weight(highlighted ? .semibold : .medium).monospacedDigit())
+                }
+                if badgeDot {
+                    Circle()
+                        .fill(highlighted ? ObsidianPlayer.background : Color.white)
+                        .frame(width: 5, height: 5)
+                }
             }
-            .foregroundStyle(highlighted ? ObsidianPlayer.background : Color.white.opacity(0.90))
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(highlighted ? Color.white.opacity(0.95) : Color.white.opacity(0.11), in: Capsule())
+            .foregroundStyle(highlighted ? ObsidianPlayer.background : Color.white.opacity(0.94))
+            .padding(.horizontal, title != nil ? 14 : 0)
+            .frame(minWidth: 44, minHeight: 40)
+            .background {
+                if highlighted {
+                    Capsule().fill(Color.white.opacity(0.95))
+                } else {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Color.white.opacity(0.10)))
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .accessibilityLabel(title)
+        .buttonStyle(IOSPressScaleStyle(scale: 0.94))
     }
 
     private func hudCircleButton(_ symbol: String, label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(0.92))
-                .frame(width: 36, height: 36)
-                .background(.ultraThinMaterial, in: Circle())
-                .background(active ? Color.white.opacity(0.96) : ObsidianPlayer.pillFill, in: Circle())
-                .overlay(
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(active ? ObsidianPlayer.background : Color.white.opacity(0.95))
+                .frame(width: 44, height: 44)
+                .background {
+                    if active {
+                        Circle().fill(Color.white.opacity(0.96))
+                    } else {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .overlay(Circle().fill(ObsidianPlayer.pillFill))
+                    }
+                }
+                .overlay {
                     Circle()
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: Cinema.hairlineWidth)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: Cinema.hairlineWidth)
                         .allowsHitTesting(false)
-                )
+                }
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .focusEffectDisabled()
+        .buttonStyle(IOSPressScaleStyle(scale: 0.92))
         .accessibilityLabel(label)
     }
 
-    // MARK: - Skip Segment Pill, Error Overlay & Next Episode End Card
+    // MARK: - Skip Segment, Error Overlay & Next Episode End Card
 
     private func skipSegmentPill(_ segment: PlaybackLogic.SkipSegment) -> some View {
         HStack(spacing: 8) {
             Button {
+                IOSHaptics.medium()
                 player.skipActiveSegment()
                 overlay.revealControls(autoHide: true)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "forward.end.fill").font(.system(size: 12, weight: .semibold))
-                    Text(segment.label).font(.system(size: 13, weight: .semibold))
+                    Image(systemName: "forward.end.fill").font(.footnote.weight(.semibold))
+                    Text(segment.label).font(.subheadline.weight(.semibold))
                 }
                 .foregroundStyle(ObsidianPlayer.background)
-                .padding(.horizontal, 16)
-                .frame(height: 38)
+                .padding(.horizontal, 18)
+                .frame(height: 44)
                 .background(Color.white.opacity(0.96), in: Capsule())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle())
             .accessibilityLabel(segment.label)
 
             Button {
+                IOSHaptics.light()
                 player.dismissActiveSegment()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.82))
-                    .frame(width: 34, height: 34)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.86))
+                    .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial, in: Circle())
                     .background(ObsidianPlayer.hudFill, in: Circle())
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
+            .buttonStyle(IOSPressScaleStyle())
             .accessibilityLabel("忽略跳过提示")
         }
         .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
@@ -573,15 +620,15 @@ struct IOSPlayerView: View {
 
     private func errorOverlay(_ failure: String) -> some View {
         ZStack {
-            Color.black.opacity(0.76).ignoresSafeArea()
-            VStack(spacing: 14) {
+            Color.black.opacity(0.78).ignoresSafeArea()
+            VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 34, weight: .light))
+                    .font(.system(size: 38, weight: .light))
                     .foregroundStyle(ObsidianPlayer.textPrimary)
                 Text("无法播放")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.title3.weight(.semibold))
                 Text(failure)
-                    .font(.system(size: 13))
+                    .font(.subheadline)
                     .foregroundStyle(ObsidianPlayer.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
@@ -592,14 +639,8 @@ struct IOSPlayerView: View {
                         player.close()
                     } label: {
                         Text("关闭")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(ObsidianPlayer.textPrimary)
-                            .padding(.horizontal, 20)
-                            .frame(height: 40)
-                            .background(Color.white.opacity(0.12), in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                    .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
                     .accessibilityLabel("关闭播放器")
 
                     Button {
@@ -607,22 +648,16 @@ struct IOSPlayerView: View {
                         overlay.revealControls(autoHide: true)
                     } label: {
                         Label("重试", systemImage: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ObsidianPlayer.background)
-                            .padding(.horizontal, 22)
-                            .frame(height: 40)
-                            .background(Color.white, in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
+                    .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
                     .accessibilityLabel("重试播放")
                 }
                 .padding(.top, 4)
             }
-            .padding(26)
+            .padding(28)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
             .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
-            .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
+            .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.16))
             .shadow(color: .black.opacity(0.75), radius: 28, y: 14)
             .padding(24)
         }
@@ -630,45 +665,43 @@ struct IOSPlayerView: View {
 
     private var nextEpisodeEndCard: some View {
         ZStack {
-            Color.black.opacity(0.78).ignoresSafeArea()
+            Color.black.opacity(0.80).ignoresSafeArea()
             if let next = player.next {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 18) {
                     HStack {
                         Text("本集播放完毕")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(ObsidianPlayer.textSecondary)
                         Spacer()
                         if let remaining = player.nextEpisodeCountdown {
                             HStack(spacing: 6) {
                                 Circle().fill(Color.white.opacity(0.92)).frame(width: 6, height: 6)
                                 Text("\(remaining) 秒后自动播放")
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                    .monospacedDigit()
+                                    .font(.caption.weight(.semibold).monospacedDigit())
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
                             .background(Color.white.opacity(0.12), in: Capsule())
                         }
                     }
 
                     HStack(spacing: 14) {
                         MediaArtwork(item: next, client: store.client, wide: true)
-                            .frame(width: 128, height: 72)
+                            .frame(width: 136, height: 76)
                             .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                             .overlay(specularBorder(radius: Cinema.radiusMD, opacity: 0.14))
 
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: 5) {
                             Text("下一集 · \(next.episodeLabel)")
-                                .font(.system(size: 11, weight: .semibold))
-                                .monospacedDigit()
+                                .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(ObsidianPlayer.textSecondary)
                             Text(next.name)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.headline.weight(.semibold))
                                 .foregroundStyle(ObsidianPlayer.textPrimary)
                                 .lineLimit(2)
                             if let series = next.seriesName, !series.isEmpty {
                                 Text(series)
-                                    .font(.system(size: 12))
+                                    .font(.footnote)
                                     .foregroundStyle(ObsidianPlayer.textSecondary)
                                     .lineLimit(1)
                             }
@@ -682,44 +715,22 @@ struct IOSPlayerView: View {
                             overlay.revealControls(autoHide: true)
                         } label: {
                             Label("重播", systemImage: "arrow.counterclockwise")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(ObsidianPlayer.textPrimary)
-                                .padding(.horizontal, 14)
-                                .frame(height: 38)
-                                .background(Color.white.opacity(0.10), in: Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
                         .accessibilityLabel("重播本集")
 
                         if player.nextEpisodeCountdown != nil {
-                            Button {
+                            Button("取消自动") {
                                 player.cancelNextEpisodeCountdown()
-                            } label: {
-                                Text("取消自动")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.84))
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 38)
-                                    .background(Color.white.opacity(0.08), in: Capsule())
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
+                            .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
                             .accessibilityLabel("取消自动播放下一集")
                         } else {
-                            Button {
+                            Button("关闭") {
                                 orientation.restoreDefaultOrientations()
                                 player.close()
-                            } label: {
-                                Text("关闭")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.84))
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 38)
-                                    .background(Color.white.opacity(0.08), in: Capsule())
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
+                            .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
                             .accessibilityLabel("关闭播放器")
                         }
 
@@ -730,22 +741,16 @@ struct IOSPlayerView: View {
                             Task { _ = await player.open(next, store: store) }
                         } label: {
                             Label("立即播放", systemImage: "play.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(ObsidianPlayer.background)
-                                .padding(.horizontal, 16)
-                                .frame(height: 38)
-                                .background(Color.white, in: Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
+                        .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
                         .accessibilityLabel("立即播放下一集")
                     }
                 }
-                .padding(22)
-                .frame(maxWidth: 480)
+                .padding(24)
+                .frame(maxWidth: 500)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
                 .background(ObsidianPlayer.endCardFill, in: RoundedRectangle(cornerRadius: Cinema.radiusModal, style: .continuous))
-                .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.14))
+                .overlay(specularBorder(radius: Cinema.radiusModal, opacity: 0.16))
                 .shadow(color: .black.opacity(0.80), radius: 32, y: 16)
                 .padding(20)
             }

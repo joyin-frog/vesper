@@ -323,9 +323,21 @@ struct MediaLogo: View {
     let item: JellyfinItem
     var client: JellyfinClient?
     var showTitleFallback: Bool = false
+    var alignment: Alignment = .leading
+    var maxWidth: CGFloat = 360
+    var maxHeight: CGFloat = 72
+    var titleSize: CGFloat = 34
     @ObservedObject private var enrichment = EnrichmentCoordinator.shared
 
-    private var loaded = State<(URL, PlatformImage)?>(wrappedValue: nil)
+    @State private var loaded: (URL, PlatformImage)?
+
+    private var textAlignment: TextAlignment {
+        switch alignment {
+        case .center, .top, .bottom: .center
+        case .trailing, .topTrailing, .bottomTrailing: .trailing
+        default: .leading
+        }
+    }
 
     private var jellyfinLogoURL: URL? {
         guard let client else { return nil }
@@ -357,33 +369,35 @@ struct MediaLogo: View {
     }
 
     private func logoImage(url: URL, loader: @escaping () async -> PlatformImage?) -> some View {
-        let resolved = (loaded.wrappedValue?.0 == url ? loaded.wrappedValue?.1 : nil) ?? ArtworkCache.shared.cachedImage(for: url)
+        let resolved = (loaded?.0 == url ? loaded?.1 : nil) ?? ArtworkCache.shared.cachedImage(for: url)
         return Group {
             if let image = resolved {
                 Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: 360, maxHeight: 72, alignment: .leading)
+                    .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
             } else if showTitleFallback {
                 titleFallback
             }
         }
         .task(id: url) {
             if let cached = ArtworkCache.shared.cachedImage(for: url) {
-                loaded.wrappedValue = (url, cached)
+                loaded = (url, cached)
                 return
             }
             guard let image = await loader(), !Task.isCancelled else { return }
-            loaded.wrappedValue = (url, image)
+            loaded = (url, image)
         }
     }
 
     private var titleFallback: some View {
         Text(item.title)
-            .font(.system(size: 34, weight: .bold))
+            .font(.system(size: titleSize, weight: .bold))
             .foregroundStyle(Color.white)
             .shadow(color: .black.opacity(0.55), radius: 12, y: 2)
+            .multilineTextAlignment(textAlignment)
             .lineLimit(2)
+            .minimumScaleFactor(0.8)
     }
 }
 
