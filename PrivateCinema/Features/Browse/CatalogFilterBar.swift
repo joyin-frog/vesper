@@ -19,8 +19,10 @@ struct CatalogFilterBar: View {
                         Text(genre).tag(genre)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
+                .accessibilityLabel("类型")
                 .onChange(of: model.genre) { _, _ in onChanged() }
             }
 
@@ -30,8 +32,10 @@ struct CatalogFilterBar: View {
                         Text(option.label).tag(option)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
+                .accessibilityLabel("年份")
                 .onChange(of: model.yearFilter) { _, _ in onChanged() }
             }
 

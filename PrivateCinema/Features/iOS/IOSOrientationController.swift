@@ -13,9 +13,9 @@ enum IOSVideoAspectMode: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .fit: "适应画面"
-        case .fill: "铺满全屏"
-        case .stretch: "拉伸填充"
+        case .fit: "适应"
+        case .fill: "铺满"
+        case .stretch: "拉伸"
         case .ratio16x9: "16:9"
         case .ratio4x3: "4:3"
         }

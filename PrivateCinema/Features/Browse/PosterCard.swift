@@ -173,7 +173,7 @@ struct PosterCard: View {
     }
 
     var subtitleText: String? {
-        if item.type == "BoxSet" { return "合集" }
+        if item.type == "BoxSet" { return nil }
         if item.type == "Episode" { return item.episodeLabel }
         return item.productionYear.map(String.init)
     }

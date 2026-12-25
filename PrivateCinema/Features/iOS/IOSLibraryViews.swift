@@ -33,7 +33,6 @@ struct IOSLibrariesHubView: View {
                                 let sample = sampleItem(forLibraryID: library.id)
                                 visualLibraryCard(
                                     title: library.name,
-                                    subtitle: librarySubtitle(for: library),
                                     symbol: LibraryIconResolver.symbol(for: library),
                                     sampleItem: sample
                                 ) {
@@ -45,9 +44,7 @@ struct IOSLibrariesHubView: View {
                     }
                 } else if !store.connected && !store.demo {
                     ContentUnavailableView {
-                        Label("尚未连接媒体库", systemImage: "server.rack")
-                    } description: {
-                        Text("连接 Jellyfin 服务器以浏览电影、剧集与合集。")
+                        Label("尚未连接", systemImage: "server.rack")
                     } actions: {
                         Button("连接服务器", action: onConnect)
                             .buttonStyle(IOSPrimaryCTAStyle())
@@ -56,15 +53,14 @@ struct IOSLibrariesHubView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("精选与工具")
+                    Text("更多")
                         .font(.title3.weight(.bold))
                         .foregroundStyle(Cinema.text)
 
                     LazyVGrid(columns: bentoColumns, spacing: 14) {
                         let favoriteSample = store.indexedLibraryItems.first(where: { $0.userData?.isFavorite == true })
                         visualLibraryCard(
-                            title: "我的收藏",
-                            subtitle: "随时重温挚爱影片",
+                            title: "收藏",
                             symbol: "heart.fill",
                             sampleItem: favoriteSample
                         ) {
@@ -75,7 +71,7 @@ struct IOSLibrariesHubView: View {
                         if !store.collections.isEmpty {
                             visualLibraryCard(
                                 title: "合集",
-                                subtitle: "\(store.collections.count) 个系列专题",
+                                count: store.collections.count,
                                 symbol: "square.stack.3d.up.fill",
                                 sampleItem: store.collections.first
                             ) {
@@ -85,8 +81,7 @@ struct IOSLibrariesHubView: View {
                         }
 
                         visualLibraryCard(
-                            title: "年度观影回顾",
-                            subtitle: "海报墙与观影统计",
+                            title: "年度回顾",
                             symbol: "sparkles.rectangle.stack",
                             sampleItem: store.shelves.first?.items.first
                         ) {
@@ -96,7 +91,6 @@ struct IOSLibrariesHubView: View {
 
                         visualLibraryCard(
                             title: "本地视频",
-                            subtitle: "直接播放设备文件",
                             symbol: "folder.fill",
                             sampleItem: nil
                         ) {
@@ -124,7 +118,7 @@ struct IOSLibrariesHubView: View {
 
     private func visualLibraryCard(
         title: String,
-        subtitle: String,
+        count: Int? = nil,
         symbol: String,
         sampleItem: JellyfinItem?,
         action: @escaping () -> Void
@@ -159,23 +153,27 @@ struct IOSLibrariesHubView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: symbol)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(sampleItem != nil ? Color.white.opacity(0.92) : Cinema.text)
+                    HStack(alignment: .center) {
+                        Image(systemName: symbol)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(sampleItem != nil ? Color.white.opacity(0.92) : Cinema.text)
+                        Spacer(minLength: 4)
+                        if let count {
+                            Text("\(count)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(sampleItem != nil ? Color.white.opacity(0.82) : Cinema.secondary)
+                        }
+                    }
                     Spacer(minLength: 8)
                     Text(title)
                         .font(.headline.weight(.bold))
                         .foregroundStyle(sampleItem != nil ? Color.white : Cinema.text)
                         .lineLimit(1)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(sampleItem != nil ? Color.white.opacity(0.76) : Cinema.secondary)
-                        .lineLimit(1)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
-            .frame(height: 124)
+            .frame(height: 112)
             .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Cinema.radiusXL, style: .continuous)
@@ -190,17 +188,6 @@ struct IOSLibrariesHubView: View {
 
     private func sampleItem(forLibraryID id: String) -> JellyfinItem? {
         store.shelves.first(where: { $0.libraryID == id })?.items.first
-    }
-
-    private func librarySubtitle(for library: JellyfinItem) -> String {
-        if let shelf = store.shelves.first(where: { $0.libraryID == library.id }), !shelf.items.isEmpty {
-            return "最近更新 \(shelf.items.count)+ 部"
-        }
-        switch (library.collectionType ?? "").lowercased() {
-        case "movies": return "电影片库"
-        case "tvshows": return "剧集片库"
-        default: return "媒体库"
-        }
     }
 }
 
@@ -305,7 +292,7 @@ struct IOSCatalogView: View {
                         } else if let pagingError = model.pagingError {
                             VStack(spacing: 10) {
                                 Text(pagingError).font(.footnote).foregroundStyle(Cinema.amber)
-                                Button("重试载入更多") { Task { await load(append: true) } }
+                                Button("重试") { Task { await load(append: true) } }
                                     .buttonStyle(IOSSecondaryCTAStyle())
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 16)
@@ -522,7 +509,7 @@ struct IOSCatalogView: View {
 
         if case .collection(let colID, _) = route {
             guard let client = store.client else {
-                if cachedEntry == nil { model.error = "离线状态下无法载入合集详情。" }; return
+                if cachedEntry == nil { model.error = "无离线缓存" }; return
             }
             do {
                 let raw = try await client.collectionItems(id: colID)
@@ -545,7 +532,7 @@ struct IOSCatalogView: View {
         }
 
         guard let client = store.client else {
-            if store.showingOfflineCache && cachedEntry == nil { model.error = "离线模式下仅支持浏览已缓存内容。" }
+            if store.showingOfflineCache && cachedEntry == nil { model.error = "无离线缓存" }
             return
         }
 
@@ -725,7 +712,7 @@ struct IOSPersonView: View {
         guard !Task.isCancelled else { return }
         if let cached { items = cached.items; bio = cached.bio }
         guard let client = store.client else {
-            if cached == nil { error = "请先连接 Jellyfin 服务器。" }; return
+            if cached == nil { error = "未连接服务器" }; return
         }
         if !forceRefresh, let cached, MetadataCache.isFresh(cached.cachedAt, ttl: MetadataCache.personTTL) { return }
         loading = items.isEmpty

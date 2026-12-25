@@ -17,6 +17,7 @@ struct IOSSettingsView: View {
     @State private var alternateLatency: Int?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var statusDotColor: Color {
         if store.demo { return Cinema.secondary }
@@ -57,12 +58,12 @@ struct IOSSettingsView: View {
         IOSSettingsScrollPage {
             serverCard
 
-            IOSSettingsCard(title: "观影与智能") {
+            IOSSettingsCard {
                 NavigationLink {
                     IOSPlaybackSettingsView(store: store, player: player)
                 } label: {
                     IOSSettingsNavRow(
-                        title: "播放与画质",
+                        title: "播放",
                         symbol: "play.rectangle",
                         trailing: store.policy.title
                     )
@@ -75,7 +76,7 @@ struct IOSSettingsView: View {
                     IOSSubtitleSettingsView(player: player)
                 } label: {
                     IOSSettingsNavRow(
-                        title: "字幕与智能双语",
+                        title: "字幕",
                         symbol: "captions.bubble",
                         trailing: subtitleSummary
                     )
@@ -88,7 +89,7 @@ struct IOSSettingsView: View {
                     IOSMediaServicesSettingsView(store: store)
                 } label: {
                     IOSSettingsNavRow(
-                        title: "媒体服务与 AI 翻译",
+                        title: "媒体服务",
                         symbol: "sparkles",
                         trailing: activeServicesSummary
                     )
@@ -101,34 +102,36 @@ struct IOSSettingsView: View {
                     .padding(12)
             }
 
-            IOSSettingsCard(title: "发现与本地") {
-                Button(action: onOpenYearReview) {
-                    IOSSettingsNavRow(
-                        title: "年度观影回顾",
-                        symbol: "sparkles.rectangle.stack"
-                    )
-                }
-                .buttonStyle(IOSSettingsRowButtonStyle())
-                .disabled(!store.connected && !store.demo)
-                .opacity((store.connected || store.demo) ? 1 : 0.45)
+            if horizontalSizeClass != .regular {
+                IOSSettingsCard {
+                    Button(action: onOpenYearReview) {
+                        IOSSettingsNavRow(
+                            title: "年度回顾",
+                            symbol: "sparkles.rectangle.stack"
+                        )
+                    }
+                    .buttonStyle(IOSSettingsRowButtonStyle())
+                    .disabled(!store.connected && !store.demo)
+                    .opacity((store.connected || store.demo) ? 1 : 0.45)
 
-                IOSSettingsCardDivider(insetLeading: 58)
+                    IOSSettingsCardDivider(insetLeading: 58)
 
-                Button(action: onOpenLocal) {
-                    IOSSettingsNavRow(
-                        title: "打开本地视频文件",
-                        symbol: "folder"
-                    )
+                    Button(action: onOpenLocal) {
+                        IOSSettingsNavRow(
+                            title: "本地视频",
+                            symbol: "folder"
+                        )
+                    }
+                    .buttonStyle(IOSSettingsRowButtonStyle())
                 }
-                .buttonStyle(IOSSettingsRowButtonStyle())
             }
 
-            IOSSettingsCard(title: "维护与关于") {
+            IOSSettingsCard(title: "维护") {
                 NavigationLink {
                     IOSMaintenanceSettingsView(store: store, player: player)
                 } label: {
                     IOSSettingsNavRow(
-                        title: "缓存与诊断日志",
+                        title: "缓存与诊断",
                         symbol: "internaldrive",
                         trailing: cacheSummary
                     )
@@ -157,7 +160,7 @@ struct IOSSettingsView: View {
             IOSConnectionSheet(store: store)
         }
         .confirmationDialog(
-            "断开当前 Jellyfin 服务器？",
+            "断开 Jellyfin？",
             isPresented: $confirmDisconnect,
             titleVisibility: .visible
         ) {
@@ -168,7 +171,7 @@ struct IOSSettingsView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将停止当前播放，并清除此账户在本机的登录凭证与缓存。")
+            Text("将清除本机登录凭证与缓存。")
         }
         .task(id: store.session?.userID) {
             await store.refreshCacheMetadata()
@@ -179,7 +182,7 @@ struct IOSSettingsView: View {
     // MARK: - Server Hero Card
 
     private var serverCard: some View {
-        IOSSettingsCard(title: "服务器与账户") {
+        IOSSettingsCard(title: "服务器") {
             if let session = store.session {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 12) {
@@ -331,14 +334,9 @@ struct IOSSettingsView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Cinema.primaryText)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("连接 Jellyfin 服务器")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Cinema.text)
-                            Text("登录私人媒体库，同步播放进度与片源")
-                                .font(.caption)
-                                .foregroundStyle(Cinema.secondary)
-                        }
+                        Text("连接 Jellyfin 服务器")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Cinema.text)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
@@ -354,7 +352,7 @@ struct IOSSettingsView: View {
             IOSSettingsCardDivider(insetLeading: 58)
 
             IOSSettingsToggleRow(
-                title: "预览片库模式",
+                title: "预览片库",
                 symbol: "film.stack",
                 isOn: Binding(
                     get: { store.demo },
@@ -436,7 +434,7 @@ private struct IOSPlaybackSettingsView: View {
 
     var body: some View {
         IOSSettingsScrollPage {
-            IOSSettingsCard(title: "视频与串流") {
+            IOSSettingsCard(title: "画质") {
                 IOSSettingsPickerRow(title: "播放策略", selection: $store.policy) {
                     ForEach(PlaybackPolicy.allCases) { policy in
                         Text(policy.title).tag(policy)
@@ -445,11 +443,11 @@ private struct IOSPlaybackSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsToggleRow(title: "HDR 直出（硬件加速）", isOn: $player.hdrPassthrough)
+                IOSSettingsToggleRow(title: "HDR 直通", isOn: $player.hdrPassthrough)
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsPickerRow(title: "杜比视界解码", selection: $player.dolbyVisionMode) {
+                IOSSettingsPickerRow(title: "杜比视界", selection: $player.dolbyVisionMode) {
                     ForEach(ColorPipeline.DolbyVisionMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
@@ -457,25 +455,25 @@ private struct IOSPlaybackSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsPickerRow(title: "网络缓存大小", selection: $player.playbackBufferMB) {
+                IOSSettingsPickerRow(title: "网络缓冲", selection: $player.playbackBufferMB) {
                     ForEach(PlaybackSession.bufferPresetsMB, id: \.self) { mb in
                         Text("\(mb) MB").tag(mb)
                     }
                 }
             }
 
-            IOSSettingsCard(title: "观影自动化") {
+            IOSSettingsCard(title: "自动") {
                 IOSSettingsToggleRow(title: "自动跳过片头", isOn: $player.autoSkipIntro)
                 IOSSettingsCardDivider()
                 IOSSettingsToggleRow(title: "片尾自动切下一集", isOn: $player.skipOutroToNext)
                 IOSSettingsCardDivider()
-                IOSSettingsToggleRow(title: "播完自动连播下一集", isOn: $player.autoPlayNextEpisode)
+                IOSSettingsToggleRow(title: "自动连播下一集", isOn: $player.autoPlayNextEpisode)
                 IOSSettingsCardDivider()
-                IOSSettingsToggleRow(title: "拔出耳机 / 切换音频自动暂停", isOn: $player.pauseOnAudioOutputChange)
+                IOSSettingsToggleRow(title: "切换音频设备时暂停", isOn: $player.pauseOnAudioOutputChange)
             }
 
-            IOSSettingsCard(title: "默认语言偏好") {
-                IOSSettingsPickerRow(title: "偏好音轨语言", selection: $audioLanguage) {
+            IOSSettingsCard(title: "默认语言") {
+                IOSSettingsPickerRow(title: "音轨", selection: $audioLanguage) {
                     Text("原声优先").tag("auto")
                     Text("中文").tag("zho")
                     Text("英语").tag("eng")
@@ -488,7 +486,7 @@ private struct IOSPlaybackSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsPickerRow(title: "偏好字幕语言", selection: $subtitleLanguage) {
+                IOSSettingsPickerRow(title: "字幕", selection: $subtitleLanguage) {
                     Text("中文优先").tag("chi")
                     Text("英语").tag("eng")
                     Text("日语").tag("jpn")
@@ -499,7 +497,7 @@ private struct IOSPlaybackSettingsView: View {
                 }
             }
         }
-        .navigationTitle("播放与画质")
+        .navigationTitle("播放")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -511,31 +509,59 @@ private struct IOSSubtitleSettingsView: View {
     @State private var resetNotice = false
 
     var body: some View {
-        IOSSettingsScrollPage {
-            IOSSettingsCard(
-                title: "智能匹配",
-                footer: "自动识别单语、内嵌双语与特效字幕；外语片自动补齐对照副字幕，中文电影与已含双语的字幕不重复叠加。"
-            ) {
+        let previewFontSize = CGFloat(14 * player.subtitleScale)
+        let preset = player.subtitleStylePreset
+        let bottomOffset = max(8, 12 + (100 - player.subtitlePosition) * 0.55)
+
+        return IOSSettingsScrollPage {
+            ZStack(alignment: .bottom) {
+                LinearGradient(
+                    colors: [Cinema.darkCanvas.opacity(0.72), Cinema.darkCanvas.opacity(0.94), Cinema.darkCanvas],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color.white.opacity(0.14), .clear], // cinema-dark-surface
+                    center: .topTrailing,
+                    startRadius: 8,
+                    endRadius: 210
+                )
+                VStack(spacing: 2) {
+                    Text("愿你的刀锋折断。")
+                        .font(.custom(player.subtitleFont, size: previewFontSize).weight(.semibold))
+                        .foregroundStyle(preset.previewTextColor) // cinema-dark-surface
+                        .shadow(color: .black.opacity(0.78), radius: 3, y: 1)
+                    Text("May thy knife chip and shatter.")
+                        .font(.custom(preset.mpvSpec.secondaryFontName, size: max(previewFontSize * preset.mpvSpec.secondaryScaleRatio, 10)).weight(.regular))
+                        .tracking(0.3)
+                        .foregroundStyle(preset.previewSecondaryTextColor) // cinema-dark-surface
+                        .shadow(color: .black.opacity(0.78), radius: 3, y: 1)
+                }
+                .padding(.bottom, bottomOffset)
+                .padding(.horizontal, 16)
+            }
+            .frame(height: 112)
+            .clipShape(RoundedRectangle(cornerRadius: Cinema.radiusOverlay, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Cinema.radiusOverlay, style: .continuous)
+                    .strokeBorder(Cinema.cardBorder(0.10), lineWidth: Cinema.hairlineWidth)
+                    .allowsHitTesting(false)
+            }
+
+            IOSSettingsCard {
                 IOSSettingsToggleRow(title: "智能双语字幕", isOn: $player.autoBilingualSubtitles)
             }
 
-            IOSSettingsCard(title: "字幕样式与排版") {
-                IOSSettingsPickerRow(title: "字幕配色", selection: $player.subtitleStylePreset) {
+            IOSSettingsCard {
+                IOSSettingsPickerRow(title: "配色", selection: $player.subtitleStylePreset) {
                     ForEach(SubtitleStylePreset.allCases) { preset in
                         Text(preset.title).tag(preset)
                     }
                 }
 
-                Text(player.subtitleStylePreset.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(Cinema.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-
                 IOSSettingsCardDivider()
 
-                IOSSettingsPickerRow(title: "字幕字号", selection: $player.subtitleScale) {
+                IOSSettingsPickerRow(title: "字号", selection: $player.subtitleScale) {
                     Text("小").tag(0.85)
                     Text("标准").tag(1.0)
                     Text("大").tag(1.25)
@@ -543,7 +569,7 @@ private struct IOSSubtitleSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsPickerRow(title: "字幕字体", selection: $player.subtitleFont) {
+                IOSSettingsPickerRow(title: "字体", selection: $player.subtitleFont) {
                     ForEach(PlaybackSession.subtitleFonts, id: \.1) { label, name in
                         Text(label).tag(name)
                     }
@@ -553,7 +579,7 @@ private struct IOSSubtitleSettingsView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("字幕高度")
+                        Text("高度")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Cinema.text)
                         Spacer()
@@ -576,7 +602,7 @@ private struct IOSSubtitleSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsToggleRow(title: "宽屏允许落入下黑边", isOn: $player.subtitleUseMargins)
+                IOSSettingsToggleRow(title: "字幕落入下黑边", isOn: $player.subtitleUseMargins)
             }
 
             IOSSettingsCard {
@@ -586,7 +612,7 @@ private struct IOSSubtitleSettingsView: View {
                     resetNotice = true
                 } label: {
                     HStack {
-                        Text("恢复默认字幕外观")
+                        Text("恢复默认")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Cinema.text)
                         Spacer()
@@ -603,7 +629,7 @@ private struct IOSSubtitleSettingsView: View {
                 .buttonStyle(IOSSettingsRowButtonStyle())
             }
         }
-        .navigationTitle("字幕与智能双语")
+        .navigationTitle("字幕")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -708,7 +734,7 @@ private struct IOSMediaServicesSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSKeychainRow(title: "伪射手 Token", placeholder: "粘贴伪射手 Token", model: assrtModel) { hasKey in
+                IOSKeychainRow(title: "伪射手 Token", placeholder: "Token", model: assrtModel) { hasKey in
                     store.hasAssrtToken = hasKey
                     if hasKey { store.onlineSubtitleSearchEnabled = true }
                     store.syncAutomationCoordinators()
@@ -718,7 +744,7 @@ private struct IOSMediaServicesSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSKeychainRow(title: "OpenSubtitles Key", placeholder: "粘贴 OpenSubtitles API Key", model: openSubtitlesModel) { hasKey in
+                IOSKeychainRow(title: "OpenSubtitles Key", placeholder: "API Key", model: openSubtitlesModel) { hasKey in
                     store.hasOpenSubtitlesAPIKey = hasKey
                     if hasKey { store.onlineSubtitleSearchEnabled = true }
                     store.syncAutomationCoordinators()
@@ -746,10 +772,7 @@ private struct IOSMediaServicesSettingsView: View {
             }
 
             // 2. AI Subtitle Translation (BYOK OpenAI Compatible)
-            IOSSettingsCard(
-                title: "AI 字幕翻译（OpenAI 兼容）",
-                footer: "所有 API Key 仅加密存于系统钥匙串，不会写入导出配置。译文按字幕内容哈希本地缓存。"
-            ) {
+            IOSSettingsCard(title: "AI 字幕翻译") {
                 IOSSettingsToggleRow(
                     title: "启用 AI 字幕翻译",
                     isOn: Binding(
@@ -761,7 +784,7 @@ private struct IOSMediaServicesSettingsView: View {
                 IOSSettingsCardDivider()
 
                 IOSSettingsToggleRow(
-                    title: "无中文字幕时自动触发",
+                    title: "无中文字幕时自动翻译",
                     isOn: Binding(
                         get: { store.aiTranslationSettings.autoFallbackWhenMissingChinese },
                         set: { store.aiTranslationSettings.autoFallbackWhenMissingChinese = $0 }
@@ -840,7 +863,7 @@ private struct IOSMediaServicesSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSKeychainRow(title: "AI API Key", placeholder: "输入 OpenAI 兼容 API Key", model: aiKeyModel) { hasKey in
+                IOSKeychainRow(title: "API Key", placeholder: "API Key", model: aiKeyModel) { hasKey in
                     store.hasAITranslationAPIKey = hasKey
                     aiVerifyMessage = nil
                     aiVerifySuccess = nil
@@ -850,11 +873,13 @@ private struct IOSMediaServicesSettingsView: View {
 
                 IOSSettingsCardDivider()
 
+                let canVerifyAI = store.aiTranslationSettings.resolvedBaseURL != nil
+                    && (!store.aiTranslationSettings.preset.requiresAPIKey || store.hasAITranslationAPIKey)
                 Button {
                     verifyAI()
                 } label: {
                     HStack {
-                        Text(verifyingAI ? "正在测试连接…" : "测试 AI 模型连接")
+                        Text(verifyingAI ? "测试中…" : "测试连接")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Cinema.text)
                         Spacer()
@@ -874,7 +899,8 @@ private struct IOSMediaServicesSettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(IOSSettingsRowButtonStyle())
-                .disabled(verifyingAI || store.aiTranslationSettings.resolvedBaseURL == nil)
+                .disabled(verifyingAI || !canVerifyAI)
+                .opacity(canVerifyAI ? 1 : 0.45)
 
                 if let msg = aiVerifyMessage {
                     Text(msg)
@@ -917,12 +943,12 @@ private struct IOSMediaServicesSettingsView: View {
             }
 
             // 3. Metadata & Ratings
-            IOSSettingsCard(title: "元数据刮削与外部评分") {
-                IOSSettingsToggleRow(title: "TMDB 自动补齐封面与简介", isOn: $store.tmdbAutoEnrichmentEnabled)
+            IOSSettingsCard(title: "元数据与评分") {
+                IOSSettingsToggleRow(title: "TMDB 元数据补齐", isOn: $store.tmdbAutoEnrichmentEnabled)
 
                 IOSSettingsCardDivider()
 
-                IOSKeychainRow(title: "TMDB API Key", placeholder: "输入 TMDB API Key / Token", model: tmdbModel) { hasKey in
+                IOSKeychainRow(title: "TMDB Key", placeholder: "API Key / Token", model: tmdbModel) { hasKey in
                     store.hasTMDBCredential = hasKey
                     store.syncAutomationCoordinators()
                 }
@@ -931,11 +957,11 @@ private struct IOSMediaServicesSettingsView: View {
 
                 IOSSettingsCardDivider()
 
-                IOSSettingsToggleRow(title: "外部多平台评分（IMDb / 烂番茄）", isOn: $store.externalRatingsEnabled)
+                IOSSettingsToggleRow(title: "外部评分", isOn: $store.externalRatingsEnabled)
 
                 IOSSettingsCardDivider()
 
-                IOSKeychainRow(title: "MDBList API Key", placeholder: "输入 MDBList API Key", model: mdblistModel) { hasKey in
+                IOSKeychainRow(title: "MDBList Key", placeholder: "API Key", model: mdblistModel) { hasKey in
                     store.hasMDBListAPIKey = hasKey
                     store.syncAutomationCoordinators()
                 }
@@ -956,43 +982,26 @@ private struct IOSMediaServicesSettingsView: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 48)
 
-                if personalRatings.activeRecordCount > 0 {
+                if personalRatings.activeRecordCount > 0, let url = ratingsBackupURL {
                     IOSSettingsCardDivider()
-                    if let url = ratingsBackupURL {
-                        ShareLink(item: url) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.subheadline.weight(.medium))
-                                Text("导出个人影评（Markdown）")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                            }
-                            .foregroundStyle(Cinema.text)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
+                    ShareLink(item: url) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.subheadline.weight(.medium))
+                            Text("导出个人影评")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
                         }
-                        .buttonStyle(IOSSettingsRowButtonStyle())
-                    } else {
-                        Button {
-                            prepareRatingsExport()
-                        } label: {
-                            HStack {
-                                Text("准备导出个人影评")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Cinema.text)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(IOSSettingsRowButtonStyle())
+                        .foregroundStyle(Cinema.text)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(IOSSettingsRowButtonStyle())
                 }
             }
         }
-        .navigationTitle("媒体服务与 AI")
+        .navigationTitle("媒体服务")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await assrtModel.refresh()
@@ -1001,6 +1010,9 @@ private struct IOSMediaServicesSettingsView: View {
             await mdblistModel.refresh()
             await aiKeyModel.refresh()
             await store.refreshAITranslationCredentialStatus()
+            if personalRatings.activeRecordCount > 0 {
+                prepareRatingsExport()
+            }
         }
     }
 
@@ -1029,16 +1041,16 @@ private struct IOSMediaServicesSettingsView: View {
             switch health {
             case .ready:
                 aiVerifySuccess = true
-                aiVerifyMessage = "连通性正常（\(settings.summaryLabel)）"
+                aiVerifyMessage = nil
             case .unconfigured:
                 aiVerifySuccess = false
-                aiVerifyMessage = "请先填写有效的 API Key 与接口地址。"
+                aiVerifyMessage = "未配置"
             case .coolingDown:
                 aiVerifySuccess = true
-                aiVerifyMessage = "连接正常（当前受限流冷却中）"
+                aiVerifyMessage = "限流冷却中"
             case .failing(let reason):
                 aiVerifySuccess = false
-                aiVerifyMessage = reason.isEmpty ? "无法连接到目标模型端点。" : reason
+                aiVerifyMessage = reason.isEmpty ? "连接失败" : reason
             }
         }
     }
@@ -1061,16 +1073,14 @@ private struct IOSMaintenanceSettingsView: View {
 
     @State private var clearingCache = false
     @State private var diagnosticsFileURL: URL?
-    @State private var notice: String?
 
     var body: some View {
         IOSSettingsScrollPage {
-            IOSSettingsCard(title: "缓存与记录") {
+            IOSSettingsCard(title: "缓存") {
                 if !store.hiddenContinueWatchingIDs.isEmpty {
                     Button {
                         Task {
                             await store.restoreHiddenContinueWatching()
-                            notice = "已恢复所有隐藏续看项。"
                         }
                     } label: {
                         HStack {
@@ -1095,7 +1105,7 @@ private struct IOSMaintenanceSettingsView: View {
                     clearCache()
                 } label: {
                     HStack {
-                        Text(clearingCache ? "清除缓存中…" : "清除本地缓存")
+                        Text(clearingCache ? "清除中…" : "清除本地缓存")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(Cinema.text)
                         Spacer()
@@ -1118,7 +1128,7 @@ private struct IOSMaintenanceSettingsView: View {
                     ShareLink(item: logURL) {
                         HStack(spacing: 10) {
                             IOSSettingsIconTile(symbol: "doc.text")
-                            Text("导出脱敏诊断日志")
+                            Text("导出诊断日志")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Cinema.text)
                             Spacer()
@@ -1148,14 +1158,6 @@ private struct IOSMaintenanceSettingsView: View {
                     .buttonStyle(IOSSettingsRowButtonStyle())
                 }
             }
-
-            if let notice {
-                Text(notice)
-                    .font(.footnote)
-                    .foregroundStyle(Cinema.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-            }
         }
         .navigationTitle("缓存与诊断")
         .navigationBarTitleDisplayMode(.inline)
@@ -1170,7 +1172,6 @@ private struct IOSMaintenanceSettingsView: View {
         Task {
             await store.clearCaches()
             clearingCache = false
-            notice = "已清除本地图片、元数据与字幕缓存。"
         }
     }
 
@@ -1209,7 +1210,6 @@ private struct IOSSettingsScrollPage<Content: View>: View {
 
 private struct IOSSettingsCard<Content: View>: View {
     var title: String? = nil
-    var footer: String? = nil
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1237,14 +1237,6 @@ private struct IOSSettingsCard<Content: View>: View {
                 radius: isLight ? 10 : 0,
                 y: isLight ? 2 : 0
             )
-
-            if let footer {
-                Text(footer)
-                    .font(.caption)
-                    .foregroundStyle(Cinema.muted)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 6)
-            }
         }
     }
 }
@@ -1504,7 +1496,7 @@ struct IOSConnectionSheet: View {
                         }
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("请在 Jellyfin 控制台确认授权…")
+                            Text("等待授权…")
                                 .font(.footnote)
                                 .foregroundStyle(Cinema.secondary)
                         }
@@ -1538,7 +1530,7 @@ struct IOSConnectionSheet: View {
                     }
                     .disabled(loading || address.isEmpty || username.isEmpty)
 
-                    Button("使用 Quick Connect 授权登录") {
+                    Button("Quick Connect") {
                         startQuickConnect()
                     }
                     .disabled(loading || address.isEmpty)
@@ -1616,7 +1608,7 @@ struct IOSConnectionSheet: View {
                         return
                     }
                 }
-                error = "授权等待超时，请重试。"
+                error = "授权超时"
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }

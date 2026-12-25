@@ -63,16 +63,12 @@ struct IOSHomeView: View {
                             BrowseScrollOffsetReader(coordinateSpaceName: "iosHomeScroll")
                         )
                     } else if store.loading {
-                        VStack(spacing: 14) {
-                            ProgressView()
-                                .controlSize(.large)
-                                .tint(Cinema.text)
-                            Text("正在载入媒体库…")
-                                .font(.subheadline)
-                                .foregroundStyle(Cinema.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, topInset + 140)
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(Cinema.text)
+                            .accessibilityLabel("正在载入")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, topInset + 140)
                     } else {
                         ContentUnavailableView {
                             Label("媒体库暂无内容", systemImage: "film.stack")
@@ -171,13 +167,16 @@ struct IOSHomeView: View {
         Button {
             if store.demo { onConnect() } else { Task { await store.restore() } }
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Circle()
                     .fill(store.demo ? Cinema.secondary : Cinema.amber)
                     .frame(width: 6, height: 6)
-                Text(store.demo ? "预览模式 · 点击连接" : "离线缓存 · 点击重连")
+                Text(store.demo ? "预览" : "离线")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.white.opacity(0.92))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
             .padding(.horizontal, 12)
             .frame(height: 30)
@@ -644,7 +643,7 @@ struct IOSHomeView: View {
                     ContentUnavailableView("暂无可推荐影片", systemImage: "dice")
                 }
 
-                Toggle("仅推荐未观看影片", isOn: $randomUnwatchedOnly)
+                Toggle("仅未观看", isOn: $randomUnwatchedOnly)
                     .font(.subheadline)
                     .onChange(of: randomUnwatchedOnly) { _, _ in
                         Task { await pickRandom() }

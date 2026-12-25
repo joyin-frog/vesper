@@ -91,16 +91,16 @@ extension PlayerView {
                 VStack(alignment: .leading, spacing: 18) {
                     // Header + live countdown badge
                     HStack(alignment: .center, spacing: 10) {
-                        Text("本集播放完毕")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        Text("下一集")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.60))
                         Spacer()
                         if let remaining = player.nextEpisodeCountdown {
                             HStack(spacing: 6) {
                                 Circle()
                                     .fill(Color.white.opacity(0.9))
                                     .frame(width: 6, height: 6)
-                                Text("\(remaining) 秒后自动播放")
+                                Text("\(remaining)s")
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .monospacedDigit()
                                     .foregroundStyle(ObsidianPlayer.textPrimary)
@@ -134,18 +134,6 @@ extension PlayerView {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(ObsidianPlayer.textPrimary)
                                 .lineLimit(2)
-
-                            if let overview = next.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
-                                Text(overview)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color.white.opacity(0.62))
-                                    .lineLimit(2)
-                            } else if let series = next.seriesName, !series.isEmpty {
-                                Text(series)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color.white.opacity(0.62))
-                                    .lineLimit(1)
-                            }
                         }
                         Spacer(minLength: 0)
                     }
@@ -173,7 +161,7 @@ extension PlayerView {
                                 player.cancelNextEpisodeCountdown()
                                 overlay.reveal()
                             } label: {
-                                Text("取消自动播放")
+                                Text("取消")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.82))
                                     .padding(.horizontal, 14)
@@ -193,7 +181,7 @@ extension PlayerView {
                             player.cancelNextEpisodeCountdown()
                             Task { await player.open(next, store: store) }
                         } label: {
-                            Label("立即播放下一集", systemImage: "play.fill")
+                            Label("播放", systemImage: "play.fill")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(ObsidianPlayer.background)
                                 .padding(.horizontal, 18)
@@ -220,11 +208,11 @@ extension PlayerView {
         if let season = next.parentIndexNumber, let episode = next.indexNumber {
             let code = String(format: "S%dE%02d", season, episode)
             if let series = next.seriesName, !series.isEmpty {
-                return "下一集 · \(code) · \(series)"
+                return "\(code) · \(series)"
             }
-            return "下一集 · \(code)"
+            return code
         }
-        return "下一集 · \(next.episodeLabel)"
+        return next.episodeLabel
     }
 
     func transientHUDView(_ hud: PlayerOverlay.TransientHUD) -> some View {

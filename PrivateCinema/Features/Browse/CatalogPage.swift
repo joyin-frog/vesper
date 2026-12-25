@@ -77,7 +77,7 @@ struct CatalogPage: View {
                             } else if let pagingError = model.pagingError {
                                 VStack(spacing: 8) {
                                     Text(pagingError).font(.caption).foregroundStyle(Cinema.amber)
-                                    Button("重试载入更多") { Task { await load(append: true) } }
+                                    Button("重试") { Task { await load(append: true) } }
                                         .buttonStyle(CinemaButtonStyle())
                                 }
                                 .frame(maxWidth: .infinity)
@@ -145,7 +145,7 @@ struct CatalogPage: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Cinema.secondary)
-                    TextField("搜索电影、剧集或单集", text: $model.query)
+                    TextField("搜索", text: $model.query)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
                         .focused($searchFocused)
@@ -176,8 +176,10 @@ struct CatalogPage: View {
                             Text(library.name).tag(library.id)
                         }
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
                     .fixedSize()
+                    .accessibilityLabel("搜索范围")
                 }
             }
         } else if route == .collections {
@@ -223,8 +225,10 @@ struct CatalogPage: View {
                         Text("评分").tag("CommunityRating")
                         Text("出品年份").tag("ProductionYear")
                     }
+                    .labelsHidden()
                     .pickerStyle(.menu)
                     .fixedSize()
+                    .accessibilityLabel("排序")
 
                     if model.selecting {
                         Button {
@@ -359,7 +363,7 @@ struct CatalogPage: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .help(model.filterBarExpanded ? "收起筛选" : "展开筛选（观看状态 / 类型 / 年份 / 4K）")
+        .help(model.filterBarExpanded ? "收起筛选" : "筛选")
         .accessibilityLabel("筛选")
     }
 
@@ -684,7 +688,7 @@ struct CatalogPage: View {
         }
         if case .collection(let collectionID, _) = route {
             guard let client = store.client else {
-                model.error = store.showingOfflineCache ? "离线状态下无法载入合集详情。" : nil
+                model.error = store.showingOfflineCache ? "当前离线" : nil
                 model.completedKey = key
                 return
             }
@@ -735,7 +739,7 @@ struct CatalogPage: View {
         }
         guard let client = store.client else {
             if store.showingOfflineCache {
-                model.error = "离线模式下仅支持浏览已缓存内容，恢复连接后可查看完整媒体库。"
+                model.error = "无离线缓存"
                 model.completedKey = key
             }
             return

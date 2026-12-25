@@ -85,7 +85,7 @@ struct PlayerTimeline: View {
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .fixedSize()
-            .help(overlay.showRemainingTime ? "点击切换为总片长" : "点击切换为剩余时间")
+            .help(overlay.showRemainingTime ? "总时长" : "剩余时间")
         }
         .font(.system(size: 11, weight: .medium))
         .monospacedDigit()
@@ -126,8 +126,8 @@ struct PlayerDiagnosticsCard: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help(copied ? "已复制诊断信息" : "复制诊断信息")
-                .accessibilityLabel(copied ? "已复制诊断信息" : "复制诊断信息")
+                .help(copied ? "已复制" : "复制诊断信息")
+                .accessibilityLabel(copied ? "已复制" : "复制诊断信息")
             }
             Divider().overlay(Color.white.opacity(0.08))
             diagRow("渲染", d.renderBackend)
@@ -141,7 +141,7 @@ struct PlayerDiagnosticsCard: View {
             if d.syncPending {
                 HStack(spacing: 5) {
                     Circle().fill(Cinema.amber).frame(width: 6, height: 6)
-                    Text("观看进度待补偿同步")
+                    Text("进度待同步")
                 }
                 .foregroundStyle(Cinema.amber)
                 .padding(.top, 2)

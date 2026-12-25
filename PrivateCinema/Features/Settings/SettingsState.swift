@@ -36,5 +36,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     @Published var clearingCache = false
     @Published var probing = false
     @Published var alternateLatency: Int?
+    @Published var alternateUnreachable = false
     @Published var message: String?
 }

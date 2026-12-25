@@ -101,26 +101,22 @@ struct EpisodeListRow: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 7) {
+                        if showNextUpBadge {
+                            Circle()
+                                .fill(Cinema.text)
+                                .frame(width: 6, height: 6)
+                                .accessibilityLabel("下一集")
+                        }
                         if let code = episodeCode {
                             Text(code)
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Cinema.muted)
+                                .foregroundStyle(showNextUpBadge ? Cinema.text : Cinema.muted)
                                 .fixedSize()
                         }
                         Text(episode.name)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Cinema.text)
                             .lineLimit(1)
-                        if showNextUpBadge {
-                            Text("下一集")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Cinema.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Cinema.tonalFill, in: Capsule())
-                        }
                     }
 
                     if let overview = episode.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {

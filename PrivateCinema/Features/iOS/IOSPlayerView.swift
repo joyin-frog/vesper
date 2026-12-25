@@ -180,14 +180,14 @@ struct IOSPlayerView: View {
                                 IOSHaptics.medium()
                                 overlay.unlockScreen()
                             } label: {
-                                HStack(spacing: 8) {
+                                HStack(spacing: 6) {
                                     Image(systemName: "lock.fill")
                                         .font(.subheadline.weight(.semibold))
-                                    Text("点击解锁屏幕")
+                                    Text("解锁")
                                         .font(.subheadline.weight(.semibold))
                                 }
                                 .foregroundStyle(ObsidianPlayer.background)
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, 16)
                                 .frame(height: 44)
                                 .background(Color.white.opacity(0.96), in: Capsule())
                                 .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
@@ -309,7 +309,7 @@ struct IOSPlayerView: View {
 
             Spacer(minLength: 10)
 
-            hudCircleButton("ellipsis", label: "画面、片源与更多设置", active: overlay.showDiagnostics) {
+            hudCircleButton("ellipsis", label: "更多", active: overlay.showDiagnostics) {
                 IOSHaptics.light()
                 overlay.cancelAutoHide()
                 overlay.activeSheet = .more
@@ -324,17 +324,10 @@ struct IOSPlayerView: View {
     }
 
     private var topBarSubtitle: String? {
-        guard let item = player.item else { return player.method == nil ? "本地文件" : nil }
+        guard let item = player.item, item.type == "Episode" else { return nil }
         var parts: [String] = []
-        if item.type == "Episode" {
-            if let code = DetailLogic.shortEpisodeCode(item), !code.isEmpty { parts.append(code) }
-            if let series = item.seriesName, !series.isEmpty { parts.append(series) }
-        } else {
-            if let year = item.productionYear { parts.append(String(year)) }
-            if let genres = item.genres, !genres.isEmpty {
-                parts.append(genres.prefix(2).joined(separator: " / "))
-            }
-        }
+        if let code = DetailLogic.shortEpisodeCode(item), !code.isEmpty { parts.append(code) }
+        if let series = item.seriesName, !series.isEmpty { parts.append(series) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -441,7 +434,7 @@ struct IOSPlayerView: View {
                 // Leading primary track controls
                 bottomActionButton(
                     symbol: hasActiveSub ? "captions.bubble.fill" : "captions.bubble",
-                    title: isWideLayout ? "字幕" : nil,
+                    title: nil,
                     highlighted: hasActiveSub || player.aiTranslationState.isRunning,
                     badgeDot: player.isBilingualActive || player.aiTranslationState.isRunning
                 ) {
@@ -453,7 +446,7 @@ struct IOSPlayerView: View {
 
                 bottomActionButton(
                     symbol: "headphones",
-                    title: isWideLayout ? "音轨" : nil
+                    title: nil
                 ) {
                     IOSHaptics.light()
                     overlay.cancelAutoHide()
@@ -478,7 +471,7 @@ struct IOSPlayerView: View {
                 if isEpisodic {
                     bottomActionButton(
                         symbol: "list.bullet",
-                        title: isWideLayout ? "选集" : nil
+                        title: nil
                     ) {
                         IOSHaptics.light()
                         overlay.cancelAutoHide()
@@ -489,7 +482,7 @@ struct IOSPlayerView: View {
 
                 bottomActionButton(
                     symbol: overlay.aspectMode.symbol,
-                    title: isWideLayout ? overlay.aspectMode.shortTitle : nil,
+                    title: nil,
                     highlighted: overlay.aspectMode != .fit
                 ) {
                     IOSHaptics.light()
@@ -611,7 +604,7 @@ struct IOSPlayerView: View {
                     .background(ObsidianPlayer.hudFill, in: Circle())
             }
             .buttonStyle(IOSPressScaleStyle())
-            .accessibilityLabel("忽略跳过提示")
+            .accessibilityLabel("关闭")
         }
         .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
     }
@@ -667,14 +660,14 @@ struct IOSPlayerView: View {
             if let next = player.next {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
-                        Text("本集播放完毕")
+                        Text("下一集")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(ObsidianPlayer.textSecondary)
                         Spacer()
                         if let remaining = player.nextEpisodeCountdown {
                             HStack(spacing: 6) {
                                 Circle().fill(Color.white.opacity(0.92)).frame(width: 6, height: 6)
-                                Text("\(remaining) 秒后自动播放")
+                                Text("\(remaining)s")
                                     .font(.caption.weight(.semibold).monospacedDigit())
                             }
                             .padding(.horizontal, 12)
@@ -690,7 +683,7 @@ struct IOSPlayerView: View {
                             .overlay(specularBorder(radius: Cinema.radiusMD, opacity: 0.14))
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("下一集 · \(next.episodeLabel)")
+                            Text(next.episodeLabel)
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(ObsidianPlayer.textSecondary)
                             Text(next.name)
@@ -718,7 +711,7 @@ struct IOSPlayerView: View {
                         .accessibilityLabel("重播本集")
 
                         if player.nextEpisodeCountdown != nil {
-                            Button("取消自动") {
+                            Button("取消") {
                                 player.cancelNextEpisodeCountdown()
                             }
                             .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
@@ -738,10 +731,10 @@ struct IOSPlayerView: View {
                             player.cancelNextEpisodeCountdown()
                             Task { _ = await player.open(next, store: store) }
                         } label: {
-                            Label("立即播放", systemImage: "play.fill")
+                            Label("播放", systemImage: "play.fill")
                         }
                         .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true))
-                        .accessibilityLabel("立即播放下一集")
+                        .accessibilityLabel("播放下一集")
                     }
                 }
                 .padding(24)
@@ -780,7 +773,7 @@ struct IOSPlayerView: View {
             try FileManager.default.copyItem(at: picked, to: dest)
             player.addSubtitle(dest)
         } catch {
-            overlay.showToast(icon: "exclamationmark.triangle", text: "无法读取所选字幕文件")
+            overlay.showToast(icon: "exclamationmark.triangle", text: "字幕加载失败")
         }
     }
 }

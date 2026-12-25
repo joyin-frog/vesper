@@ -304,12 +304,12 @@ struct IOSRootView: View {
                         .tag(IOSSidebarSelection.home)
                     Label("搜索", systemImage: "magnifyingglass")
                         .tag(IOSSidebarSelection.search)
-                    Label("我的收藏", systemImage: "heart")
+                    Label("收藏", systemImage: "heart")
                         .tag(IOSSidebarSelection.favorites)
                 }
 
                 if !store.libraries.isEmpty || !store.collections.isEmpty {
-                    Section("媒体库") {
+                    Section {
                         ForEach(store.libraries) { library in
                             Label(library.name, systemImage: LibraryIconResolver.symbol(for: library))
                                 .tag(IOSSidebarSelection.library(id: library.id, name: library.name))
@@ -321,14 +321,14 @@ struct IOSRootView: View {
                     }
                 }
 
-                Section("更多") {
+                Section {
                     Label("年度回顾", systemImage: "sparkles.rectangle.stack")
                         .tag(IOSSidebarSelection.yearReview)
 
                     Button {
                         showingFileImporter = true
                     } label: {
-                        Label("打开本地视频", systemImage: "folder")
+                        Label("本地视频", systemImage: "folder")
                             .foregroundStyle(Cinema.text)
                     }
 
@@ -513,15 +513,11 @@ struct IOSRootView: View {
     // MARK: - Onboarding & Pending Restore
 
     private var pendingRestoreView: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .controlSize(.large)
-                .tint(Cinema.text)
-            Text("正在连接 \(store.session?.serverName ?? "Jellyfin")…")
-                .font(.subheadline)
-                .foregroundStyle(Cinema.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ProgressView()
+            .controlSize(.large)
+            .tint(Cinema.text)
+            .accessibilityLabel("正在连接")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var onboardingView: some View {
@@ -536,15 +532,9 @@ struct IOSRootView: View {
                     .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
                     .accessibilityHidden(true)
 
-                VStack(spacing: 8) {
-                    Text("Vesper")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(Cinema.text)
-                    Text("连接你的 Jellyfin 私人影院")
-                        .font(.subheadline)
-                        .foregroundStyle(Cinema.secondary)
-                        .multilineTextAlignment(.center)
-                }
+                Text("Vesper")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(Cinema.text)
             }
 
             Spacer(minLength: 40)
@@ -559,13 +549,13 @@ struct IOSRootView: View {
                 .buttonStyle(IOSPrimaryCTAStyle(fullWidth: true))
 
                 HStack(spacing: 12) {
-                    Button("体验预览片库") {
+                    Button("预览片库") {
                         IOSHaptics.light()
                         store.setDemo(true)
                     }
                     .buttonStyle(IOSSecondaryCTAStyle(fullWidth: true))
 
-                    Button("打开本地视频") {
+                    Button("本地视频") {
                         IOSHaptics.light()
                         showingFileImporter = true
                     }

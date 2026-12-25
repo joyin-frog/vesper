@@ -37,7 +37,7 @@ private struct IOSAudioTracksSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "音轨与音频") { overlay.activeSheet = nil }
+            IOSSheetHeader(title: "音频") { overlay.activeSheet = nil }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if !player.audioTracks.isEmpty {
@@ -53,7 +53,7 @@ private struct IOSAudioTracksSheet: View {
                             }
                         }
                     } else {
-                        Text("当前片源没有可选音轨")
+                        Text("无可选音轨")
                             .font(.subheadline)
                             .foregroundStyle(ObsidianPlayer.textSecondary)
                             .padding(.vertical, 12)
@@ -65,10 +65,10 @@ private struct IOSAudioTracksSheet: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("播放器音量")
+                            Text("音量")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
-                            Text(player.muted ? "已静音" : "\(Int(player.volumeLevel.rounded()))%")
+                            Text(player.muted ? "0%" : "\(Int(player.volumeLevel.rounded()))%")
                                 .font(.footnote.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(ObsidianPlayer.textSecondary)
                         }
@@ -117,7 +117,7 @@ private struct IOSSpeedSheet: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(presets, id: \.self) { speed in
-                        IOSSheetOptionRow(title: speed == "1" ? "1.0× · 正常" : "\(speed)×", selected: player.playbackSpeed == speed) {
+                        IOSSheetOptionRow(title: speed == "1" ? "1.0×" : "\(speed)×", selected: player.playbackSpeed == speed) {
                             IOSHaptics.selection()
                             player.speed(speed)
                             overlay.activeSheet = nil
@@ -147,7 +147,7 @@ private struct IOSPlayerMoreSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "画面与更多") { overlay.activeSheet = nil }
+            IOSSheetHeader(title: "更多") { overlay.activeSheet = nil }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 10) {
@@ -225,10 +225,7 @@ private struct IOSPlayerMoreSheet: View {
                             }
                         }
                     } else if loading {
-                        HStack(spacing: 8) {
-                            ProgressView().tint(.white).controlSize(.small)
-                            Text("正在读取片源版本…").font(.footnote).foregroundStyle(ObsidianPlayer.textSecondary)
-                        }
+                        ProgressView().tint(.white).controlSize(.small)
                     }
 
                     VStack(spacing: 0) {
@@ -236,7 +233,7 @@ private struct IOSPlayerMoreSheet: View {
                         Divider().overlay(Color.white.opacity(0.08))
                         toggleRow("自动连播下一集", isOn: Binding(get: { player.autoPlayNextEpisode }, set: { player.autoPlayNextEpisode = $0 }))
                         Divider().overlay(Color.white.opacity(0.08))
-                        toggleRow("HDR 直通输出", isOn: Binding(get: { player.hdrPassthrough }, set: { player.hdrPassthrough = $0 }))
+                        toggleRow("HDR 直通", isOn: Binding(get: { player.hdrPassthrough }, set: { player.hdrPassthrough = $0 }))
                     }
                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
                 }
@@ -258,16 +255,16 @@ private struct IOSPlayerMoreSheet: View {
         player.takeScreenshot { _, image in
             guard let image else {
                 savingScreenshot = false
-                overlay.showToast(icon: "exclamationmark.triangle", text: "截图失败，请稍后重试")
+                overlay.showToast(icon: "exclamationmark.triangle", text: "截图失败")
                 return
             }
             IOSPhotoLibrarySaver.save(image) { error in
                 savingScreenshot = false
                 overlay.activeSheet = nil
                 if error == nil {
-                    overlay.showToast(icon: "checkmark.circle", text: "已保存截图到相册并复制")
+                    overlay.showToast(icon: "checkmark.circle", text: "已保存截图")
                 } else {
-                    overlay.showToast(icon: "exclamationmark.triangle", text: "已复制截图，但无法写入系统相册")
+                    overlay.showToast(icon: "exclamationmark.triangle", text: "已复制，相册写入失败")
                 }
             }
         }
@@ -319,8 +316,8 @@ private struct IOSEpisodesSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             IOSSheetHeader(
-                title: player.item?.seriesName ?? "剧集列表",
-                subtitle: player.seasonEpisodes.isEmpty ? nil : "共 \(player.seasonEpisodes.count) 集"
+                title: player.item?.seriesName ?? "剧集",
+                subtitle: player.seasonEpisodes.isEmpty ? nil : "\(player.seasonEpisodes.count) 集"
             ) { overlay.activeSheet = nil }
 
             if player.seriesSeasons.count > 1 {
@@ -343,7 +340,7 @@ private struct IOSEpisodesSheet: View {
                 Spacer(); ProgressView().tint(.white); Spacer()
             } else if player.seasonEpisodes.isEmpty {
                 Spacer()
-                Text("暂无分集列表").font(.subheadline).foregroundStyle(ObsidianPlayer.textSecondary)
+                Text("暂无剧集").font(.subheadline).foregroundStyle(ObsidianPlayer.textSecondary)
                 Spacer()
             } else {
                 ScrollViewReader { proxy in
@@ -402,9 +399,7 @@ private struct IOSEpisodesSheet: View {
                         .foregroundStyle(isCurrent ? ObsidianPlayer.textPrimary : Color.white.opacity(0.88))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    if isCurrent {
-                        Text("正在播放").font(.caption).foregroundStyle(Color.white.opacity(0.88))
-                    } else if let mins = durationMinutes {
+                    if let mins = durationMinutes {
                         Text("\(mins) 分钟").font(.caption.monospacedDigit()).foregroundStyle(ObsidianPlayer.textSecondary)
                     }
                 }

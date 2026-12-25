@@ -20,7 +20,7 @@ struct CommandSearchOverlay: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Cinema.ink(0.75))
 
-                    TextField("搜索片名、拼音首字母、导演或类型…", text: $model.query)
+                    TextField("搜索…", text: $model.query)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
                         .foregroundStyle(Cinema.text)
@@ -60,13 +60,7 @@ struct CommandSearchOverlay: View {
                                     .padding(.vertical, 24)
                             } else if model.results.isEmpty {
                                 let trimmed = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if model.loading && !trimmed.isEmpty {
-                                    Text("正在搜索「\(trimmed)」…")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(Cinema.secondary)
-                                        .frame(maxWidth: .infinity, alignment: .center)
-                                        .padding(.vertical, 28)
-                                } else if !trimmed.isEmpty {
+                                if !model.loading && !trimmed.isEmpty {
                                     Text("无匹配结果")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Cinema.muted)
@@ -223,10 +217,12 @@ struct CommandSearchOverlay: View {
                         }
                     }
 
-                    Text(metaLine(for: item))
-                        .font(.system(size: 11))
-                        .foregroundStyle(Cinema.secondary)
-                        .lineLimit(1)
+                    if let meta = metaLine(for: item) {
+                        Text(meta)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
+                    }
                 }
 
                 Spacer(minLength: 8)
@@ -244,7 +240,7 @@ struct CommandSearchOverlay: View {
         .focusEffectDisabled()
     }
 
-    private func metaLine(for item: JellyfinItem) -> String {
+    private func metaLine(for item: JellyfinItem) -> String? {
         var parts: [String] = []
         if item.type == "Episode" {
             parts.append(item.episodeLabel)
@@ -254,9 +250,9 @@ struct CommandSearchOverlay: View {
             parts.append(genres)
         }
         if let rating = item.communityRating {
-            parts.append("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
+            parts.append("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
         }
-        return parts.isEmpty ? typeLabel(for: item) : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func typeLabel(for item: JellyfinItem) -> String {

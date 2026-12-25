@@ -171,8 +171,8 @@ struct PersonPage: View {
                     }
                 }
 
-                if !model.items.isEmpty {
-                    Text(workSummaryText)
+                if !model.items.isEmpty && !showTypeTabs {
+                    Text("\(model.items.count) 部")
                         .font(.system(size: 13).monospacedDigit())
                         .foregroundStyle(Cinema.secondary)
                 }
@@ -188,7 +188,7 @@ struct PersonPage: View {
                             .frame(maxWidth: 680, alignment: .leading)
 
                         if bio.count > 120 {
-                            Button(model.bioExpanded ? "收起简介" : "展开全部") {
+                            Button(model.bioExpanded ? "收起" : "展开") {
                                 model.bioExpanded.toggle()
                             }
                             .buttonStyle(.plain)
@@ -203,13 +203,6 @@ struct PersonPage: View {
         }
         .padding(22)
         .modifier(TonalPanel(radius: Cinema.radiusXL, color: Cinema.surface))
-    }
-
-    private var workSummaryText: String {
-        var parts: [String] = ["媒体库共 \(model.items.count) 部作品"]
-        if movieCount > 0 { parts.append("\(movieCount) 部电影") }
-        if seriesCount > 0 { parts.append("\(seriesCount) 部剧集") }
-        return parts.joined(separator: " · ")
     }
 
     private var filterBar: some View {
@@ -261,7 +254,7 @@ struct PersonPage: View {
 
         guard let client = store.client else {
             if cached == nil {
-                model.error = "请先连接 Jellyfin 服务器以查看演职员作品。"
+                model.error = "未连接服务器"
             }
             model.loading = false
             return

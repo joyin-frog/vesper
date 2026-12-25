@@ -99,9 +99,6 @@ struct PlayerView: View {
                         Image(systemName: "film.stack")
                             .font(.system(size: 30, weight: .light))
                             .foregroundStyle(ObsidianPlayer.textSecondary)
-                        Text("拖入本地视频或字幕文件，或选择影片播放")
-                            .font(.system(size: 13))
-                            .foregroundStyle(ObsidianPlayer.textSecondary)
                         Button {
                             if let url = FilePicker.video() {
                                 player.openLocal(url)

@@ -27,13 +27,13 @@ struct MiniPlayerSubtitle: View {
     }
 
     var text: String {
-        if player.failure != nil { return "播放失败 · 点击展开重试" }
-        if let seconds = player.nextEpisodeCountdown { return "\(seconds) 秒后自动播放下一集" }
+        if player.failure != nil { return "播放失败" }
+        if let seconds = player.nextEpisodeCountdown { return "下一集 · \(seconds)s" }
         if player.ended {
             if let next = player.next { return "下一集 · \(next.episodeLabel)" }
             return "播放结束"
         }
-        if player.syncPending { return "观看进度待同步" }
+        if player.syncPending { return "待同步" }
         if player.duration > 0 {
             let remaining = max(Int((player.duration - player.position) / 60), 0)
             if remaining >= 60 {
@@ -52,7 +52,7 @@ enum DiscoverFacet: Hashable {
 
     var title: String {
         switch self {
-        case .genre(let name): "类型 · \(name)"
+        case .genre(let name): name
         case .year(let year): "\(year) 年"
         }
     }

@@ -141,7 +141,25 @@ struct ProviderManagementSheet: View {
 
     private var subtitleProvidersSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("字幕源与优先级")
+            HStack {
+                sectionTitle("字幕源与优先级")
+                Spacer()
+                if subtitleQueue.assrtCooldownUntil != nil || subtitleQueue.openSubtitlesCooldownUntil != nil {
+                    Button {
+                        Task { await subtitleQueue.resetCooldownsAndNegativeCache() }
+                    } label: {
+                        Text("重置冷却")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Cinema.text)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(Cinema.ink(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityLabel("重置字幕源冷却状态")
+                }
+            }
 
             sheetCard {
                 ForEach(Array(store.subtitleProviderOrder.enumerated()), id: \.element.id) { index, kind in
@@ -184,7 +202,7 @@ struct ProviderManagementSheet: View {
 
                 ServiceKeyRow(
                     title: "伪射手 Token",
-                    placeholder: "粘贴伪射手（Assrt）Token",
+                    placeholder: "Token",
                     model: assrtModel
                 ) { hasKey in
                     store.hasAssrtToken = hasKey
@@ -198,7 +216,7 @@ struct ProviderManagementSheet: View {
 
                 ServiceKeyRow(
                     title: "OpenSubtitles Key",
-                    placeholder: "粘贴 OpenSubtitles API Key",
+                    placeholder: "API Key",
                     model: openSubtitlesModel
                 ) { hasKey in
                     store.hasOpenSubtitlesAPIKey = hasKey
@@ -207,31 +225,6 @@ struct ProviderManagementSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-
-                if subtitleQueue.assrtCooldownUntil != nil || subtitleQueue.openSubtitlesCooldownUntil != nil {
-                    cardDivider
-                    HStack {
-                        Text("部分来源处于限流冷却中")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Cinema.amber)
-                        Spacer()
-                        Button {
-                            Task { await subtitleQueue.resetCooldownsAndNegativeCache() }
-                        } label: {
-                            Text("重置冷却")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Cinema.text)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Cinema.ink(0.08), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .focusEffectDisabled()
-                        .accessibilityLabel("重置字幕源冷却状态")
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                }
             }
         }
     }
@@ -241,41 +234,38 @@ struct ProviderManagementSheet: View {
     private var aiTranslationSection: some View {
         let presets = AITranslationPreset.availablePresets(for: store.capabilities)
         let currentSettings = store.aiTranslationSettings
+        let canVerifyAI = !verifyingAI
+            && currentSettings.resolvedBaseURL != nil
+            && (!currentSettings.preset.requiresAPIKey || store.hasAITranslationAPIKey)
         return VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("AI 字幕翻译（OpenAI Compatible）")
+            sectionTitle("AI 字幕翻译")
 
             sheetCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("服务预设")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Cinema.secondary)
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(presets) { preset in
-                            let selected = currentSettings.preset == preset
-                            Button {
-                                var updated = store.aiTranslationSettings
-                                updated.preset = preset
-                                if preset != .custom {
-                                    updated.customBaseURL = ""
-                                }
-                                updated.model = preset.defaultModel
-                                store.aiTranslationSettings = updated
-                                aiVerifyMessage = nil
-                                aiVerifySuccess = nil
-                            } label: {
-                                Text(preset.displayName)
-                                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                    .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.78))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(presets) { preset in
+                        let selected = currentSettings.preset == preset
+                        Button {
+                            var updated = store.aiTranslationSettings
+                            updated.preset = preset
+                            if preset != .custom {
+                                updated.customBaseURL = ""
                             }
-                            .buttonStyle(.plain)
-                            .focusEffectDisabled()
-                            .accessibilityLabel("选择预设 \(preset.displayName)")
+                            updated.model = preset.defaultModel
+                            store.aiTranslationSettings = updated
+                            aiVerifyMessage = nil
+                            aiVerifySuccess = nil
+                        } label: {
+                            Text(preset.displayName)
+                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Cinema.primaryText : Cinema.ink(0.78))
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(selected ? Cinema.primaryFill : Cinema.tonalFill, in: Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .accessibilityLabel("选择预设 \(preset.displayName)")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -284,7 +274,7 @@ struct ProviderManagementSheet: View {
                 cardDivider
 
                 HStack(spacing: 10) {
-                    Text("模型名称")
+                    Text("模型")
                         .font(.system(size: 12, weight: .medium))
                         .frame(width: 74, alignment: .leading)
                     TextField(
@@ -355,7 +345,7 @@ struct ProviderManagementSheet: View {
                     cardDivider
                     ServiceKeyRow(
                         title: "API Key",
-                        placeholder: "粘贴 \(currentSettings.preset.displayName) API Key",
+                        placeholder: "API Key",
                         model: aiKeyModel
                     ) { hasKey in
                         store.hasAITranslationAPIKey = hasKey
@@ -367,11 +357,11 @@ struct ProviderManagementSheet: View {
                 cardDivider
 
                 HStack(spacing: 10) {
-                    Text("缺失中文时允许 AI 自动翻译")
+                    Text("缺失中文时自动翻译")
                         .font(.system(size: 12, weight: .medium))
                     Spacer()
                     compactToggle(
-                        label: "缺失中文时允许 AI 自动翻译",
+                        label: "缺失中文时自动翻译",
                         isOn: Binding(
                             get: { store.aiTranslationSettings.autoFallbackWhenMissingChinese },
                             set: { store.aiTranslationSettings.autoFallbackWhenMissingChinese = $0 }
@@ -395,7 +385,7 @@ struct ProviderManagementSheet: View {
                                 .lineLimit(1)
                         }
                     } else {
-                        Text("缓存：\(store.aiTranslationCacheLabel)")
+                        Text("缓存 \(store.aiTranslationCacheLabel)")
                             .font(.system(size: 11))
                             .monospacedDigit()
                             .foregroundStyle(Cinema.secondary)
@@ -413,7 +403,8 @@ struct ProviderManagementSheet: View {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
-                    .disabled(verifyingAI)
+                    .disabled(!canVerifyAI)
+                    .opacity(canVerifyAI ? 1 : 0.40)
                     .accessibilityLabel("测试 AI 翻译连通性")
                 }
                 .padding(.horizontal, 14)
@@ -431,7 +422,7 @@ struct ProviderManagementSheet: View {
             sheetCard {
                 ServiceKeyRow(
                     title: "TMDB",
-                    placeholder: "粘贴 TMDB API Key 或 Read Access Token",
+                    placeholder: "API Key / Token",
                     model: tmdbModel
                 ) { hasKey in
                     store.hasTMDBCredential = hasKey
@@ -444,7 +435,7 @@ struct ProviderManagementSheet: View {
 
                 ServiceKeyRow(
                     title: "MDBList",
-                    placeholder: "粘贴 MDBList API Key",
+                    placeholder: "API Key",
                     model: mdblistModel
                 ) { hasKey in
                     store.hasMDBListAPIKey = hasKey
@@ -470,13 +461,13 @@ struct ProviderManagementSheet: View {
             switch health {
             case .ready:
                 aiVerifySuccess = true
-                aiVerifyMessage = "连通性正常（\(settings.summaryLabel)）"
+                aiVerifyMessage = "连接正常"
             case .unconfigured:
                 aiVerifySuccess = false
-                aiVerifyMessage = "请先填写 API Key"
+                aiVerifyMessage = "未配置 API Key"
             case .coolingDown:
                 aiVerifySuccess = true
-                aiVerifyMessage = "连接正常（当前受限）"
+                aiVerifyMessage = "已连接 · 限流中"
             case .failing(let reason):
                 aiVerifySuccess = false
                 aiVerifyMessage = reason

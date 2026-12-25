@@ -517,7 +517,7 @@ struct IOSPlayerGestureHUDLayer: View {
                         verticalMeterCapsule(
                             icon: volumeSymbol(for: level, muted: muted),
                             level: muted ? 0 : level,
-                            label: muted ? "静音" : "\(Int((level * 100).rounded()))%"
+                            label: muted ? "0%" : "\(Int((level * 100).rounded()))%"
                         )
                         .padding(.trailing, 28)
                     }
@@ -548,7 +548,7 @@ struct IOSPlayerGestureHUDLayer: View {
             Image(systemName: "forward.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white)
-            Text("\(speedLabel)× 快进中")
+            Text("\(speedLabel)×")
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(ObsidianPlayer.textPrimary)

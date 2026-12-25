@@ -98,16 +98,10 @@ struct ExternalRatingsPopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("外部评分")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Cinema.text)
-                Spacer()
-                Text("MDBList")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Cinema.muted)
-            }
-            .padding(.bottom, 10)
+            Text("外部评分")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Cinema.text)
+                .padding(.bottom, 10)
 
             Divider().opacity(0.25)
 
@@ -218,8 +212,8 @@ struct PersonalStarRatingStrip: View {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help(hasNote ? "查看或编辑观影感想" : "记一句观影感想")
-            .accessibilityLabel(hasNote ? "编辑观影感想" : "添加观影感想")
+            .help(hasNote ? "编辑感想" : "添加感想")
+            .accessibilityLabel(hasNote ? "编辑感想" : "添加感想")
         }
         .padding(.horizontal, compact ? 10 : 12)
         .frame(height: compact ? 28 : 34)
@@ -324,6 +318,7 @@ struct PersonalNotePopoverView: View {
     let title: String
     let rating10: Int?
     let initialNote: String
+    let showHeader: Bool
     let onSave: (String) -> Void
     let onClear: () -> Void
     let onCancel: () -> Void
@@ -338,6 +333,7 @@ struct PersonalNotePopoverView: View {
         title: String,
         rating10: Int?,
         initialNote: String,
+        showHeader: Bool = true,
         onSave: @escaping (String) -> Void,
         onClear: @escaping () -> Void,
         onCancel: @escaping () -> Void
@@ -345,6 +341,7 @@ struct PersonalNotePopoverView: View {
         self.title = title
         self.rating10 = rating10
         self.initialNote = initialNote
+        self.showHeader = showHeader
         self.onSave = onSave
         self.onClear = onClear
         self.onCancel = onCancel
@@ -353,41 +350,32 @@ struct PersonalNotePopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Cinema.text)
-                Spacer()
-                if let rating10, (1...10).contains(rating10) {
-                    Text(String(format: "★ %.1f", Double(rating10) / 2.0))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(RatingPalette.starActive)
+            if showHeader {
+                HStack {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Cinema.text)
+                    Spacer()
+                    if let rating10, (1...10).contains(rating10) {
+                        Text(String(format: "★ %.1f", Double(rating10) / 2.0))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(RatingPalette.starActive)
+                    }
                 }
             }
 
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: draftState.projectedValue)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Cinema.text)
-                    .scrollContentBackground(.hidden)
-                    .frame(height: 84)
-                    .padding(6)
-                    .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
-                            .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
-                            .allowsHitTesting(false)
-                    }
-
-                if draft.isEmpty {
-                    Text("随手记一句感想或印象最深的瞬间…")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Cinema.muted)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 10)
+            TextEditor(text: draftState.projectedValue)
+                .font(.system(size: 12))
+                .foregroundStyle(Cinema.text)
+                .scrollContentBackground(.hidden)
+                .frame(height: 84)
+                .padding(6)
+                .background(Cinema.tonalFill, in: RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Cinema.radiusSM, style: .continuous)
+                        .strokeBorder(Cinema.cardBorder(0.14), lineWidth: Cinema.hairlineWidth)
                         .allowsHitTesting(false)
                 }
-            }
 
             HStack {
                 if !initialNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

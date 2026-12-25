@@ -80,10 +80,8 @@ extension VesperSettings {
         Task {
             defer { state.reconnecting = false }
             await store.restore()
-            if store.connected {
-                state.message = "已重新连接服务器。"
-            } else if store.showingOfflineCache {
-                state.message = "服务器当前不可达，已保持离线缓存模式。"
+            if !store.connected && store.showingOfflineCache {
+                state.message = "服务器不可达"
             }
         }
     }
@@ -98,13 +96,13 @@ extension VesperSettings {
     func probeAlternate(_ address: URL) {
         state.probing = true
         state.alternateLatency = nil
+        state.alternateUnreachable = false
         Task {
             defer { state.probing = false }
             if let ms = await store.probeLatency(for: address) {
                 state.alternateLatency = ms
-                state.message = "备用节点测速正常：\(ms) ms。"
             } else {
-                state.message = "备用节点当前不可达。"
+                state.alternateUnreachable = true
             }
         }
     }
@@ -116,7 +114,6 @@ extension VesperSettings {
             defer { state.clearingCache = false }
             player.cachedSubtitleTask?.cancel()
             await store.clearCaches()
-            state.message = "已清除封面、详情、演职员、离线目录与字幕缓存。"
         }
     }
 
@@ -214,7 +211,6 @@ extension VesperSettings {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             do {
                 try text.write(to: url, atomically: true, encoding: .utf8)
-                state.message = "已导出脱敏日志。"
             } catch { state.message = error.localizedDescription }
         }
     }

@@ -273,7 +273,7 @@ struct IOSPressScaleStyle: ButtonStyle {
 
 enum IOSMediaFormatters {
     static func posterSubtitle(for item: JellyfinItem) -> String? {
-        if item.type == "BoxSet" { return "合集" }
+        if item.type == "BoxSet" { return nil }
         if item.type == "Episode" {
             if let s = item.parentIndexNumber, let e = item.indexNumber {
                 return "S\(s) E\(e)"
@@ -569,21 +569,6 @@ struct IOSContinueWatchingCard: View {
                     .allowsHitTesting(false)
 
                     HStack(alignment: .bottom, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if let badgeText {
-                                Text(badgeText)
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(Color.white.opacity(0.92))
-                                    .shadow(color: .black.opacity(0.6), radius: 4, y: 1)
-                                    .lineLimit(1)
-                            }
-                            if item.type == "Episode", let epName = item.name.nilIfEmpty, epName != item.title {
-                                Text(epName)
-                                    .font(.caption2)
-                                    .foregroundStyle(Color.white.opacity(0.75))
-                                    .lineLimit(1)
-                            }
-                        }
                         Spacer(minLength: 8)
                         Image(systemName: "play.fill")
                             .font(.system(size: 13, weight: .bold))
@@ -627,10 +612,11 @@ struct IOSContinueWatchingCard: View {
                         .shadow(color: floatingOnHero ? .black.opacity(0.55) : .clear, radius: 5, y: 1)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    if !floatingOnHero, let badgeText {
+                    if let badgeText {
                         Text(badgeText)
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(Cinema.secondary)
+                            .foregroundStyle(floatingOnHero ? Color.white.opacity(0.76) : Cinema.secondary)
+                            .shadow(color: floatingOnHero ? .black.opacity(0.55) : .clear, radius: 4, y: 1)
                             .lineLimit(1)
                     }
                 }
@@ -721,18 +707,16 @@ struct IOSEpisodeRow: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
+                        if isNextUp && !isInProgress {
+                            Circle()
+                                .fill(Cinema.text)
+                                .frame(width: 6, height: 6)
+                                .accessibilityLabel("下一集")
+                        }
                         if let code = IOSMediaFormatters.shortEpisodeCode(episode) {
                             Text(code)
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(Cinema.secondary)
-                        }
-                        if isNextUp && !isInProgress {
-                            Text("下一集")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Cinema.primaryText)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Cinema.primaryFill, in: Capsule())
+                                .foregroundStyle(isNextUp && !isInProgress ? Cinema.text : Cinema.secondary)
                         }
                         Spacer(minLength: 4)
                         if episode.seconds > 0 {

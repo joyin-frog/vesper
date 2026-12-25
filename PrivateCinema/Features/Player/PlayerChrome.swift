@@ -18,21 +18,12 @@ extension PlayerView {
             .help("收起为迷你播控 (Esc)")
             .accessibilityLabel("收起为迷你播控")
 
-            VStack(alignment: .leading, spacing: 1) {
-                if let title = player.title {
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ObsidianPlayer.textPrimary)
-                        .lineLimit(1)
-                        .shadow(color: .black.opacity(0.65), radius: 6, y: 1)
-                }
-                if let subtitle = topBarSubtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.white.opacity(0.70))
-                        .lineLimit(1)
-                        .shadow(color: .black.opacity(0.65), radius: 5, y: 1)
-                }
+            if let title = player.title {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(ObsidianPlayer.textPrimary)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.65), radius: 6, y: 1)
             }
 
             WindowDragArea()
@@ -54,16 +45,6 @@ extension PlayerView {
         .frame(height: Cinema.toolbarHeight)
         .padding(.leading, overlay.isFullScreen ? 20 : 90)
         .padding(.trailing, 20)
-    }
-
-    var topBarSubtitle: String? {
-        guard let item = player.item else { return nil }
-        var parts: [String] = []
-        if let year = item.productionYear { parts.append(String(year)) }
-        if let genres = item.genres, !genres.isEmpty {
-            parts.append(genres.prefix(2).joined(separator: " / "))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     func copyDiagnostics() {
@@ -224,12 +205,6 @@ extension PlayerView {
                         .font(.system(size: 11, weight: .semibold))
                     Text(segment.label)
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Tab")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(ObsidianPlayer.background.opacity(0.70))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(ObsidianPlayer.background.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 .foregroundStyle(ObsidianPlayer.background)
                 .padding(.horizontal, 14)
@@ -238,6 +213,7 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
+            .help("\(segment.label) (Tab)")
 
             Button {
                 player.dismissActiveSegment()
@@ -256,8 +232,8 @@ extension PlayerView {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help("忽略提示")
-            .accessibilityLabel("忽略跳过提示")
+            .help("关闭")
+            .accessibilityLabel("关闭")
         }
         .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
     }
