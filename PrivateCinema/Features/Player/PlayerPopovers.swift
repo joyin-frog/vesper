@@ -29,10 +29,10 @@ extension PlayerView {
         VStack(alignment: .leading, spacing: 4) {
             switch kind {
             case .speed:
-                popoverHeader("播放倍速")
+                popoverHeader("倍速")
                 ForEach(["0.75", "1", "1.25", "1.5", "2"], id: \.self) { speed in
                     popoverOptionRow(
-                        title: speed == "1" ? "1.0× · 正常" : "\(speed)×",
+                        title: speed == "1" ? "1.0×" : "\(speed)×",
                         selected: player.playbackSpeed == speed
                     ) {
                         player.speed(speed)
@@ -66,8 +66,8 @@ extension PlayerView {
                 audioAdjustments
             case .subtitles:
                 subtitlePopoverHeader
-                if let message = player.subtitleNotice ?? (player.hasBurnedInSubtitles ? "字幕由服务器烧录，随视频显示"
-                    : player.videoReady && player.subtitles.isEmpty ? "当前片源没有可用字幕" : nil) {
+                if let message = player.subtitleNotice ?? (player.hasBurnedInSubtitles ? "内嵌烧录字幕"
+                    : player.videoReady && player.subtitles.isEmpty ? "无可用字幕" : nil) {
                     Text(message)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.white.opacity(0.62))
@@ -78,7 +78,7 @@ extension PlayerView {
                 adaptiveTrackList(count: subtitleRowCount) {
                     if !player.hasBurnedInSubtitles || !player.subtitles.isEmpty {
                         popoverOptionRow(
-                            title: player.hasBurnedInSubtitles ? "关闭额外字幕" : "关闭字幕",
+                            title: player.hasBurnedInSubtitles ? "关闭外挂" : "关闭",
                             selected: !player.subtitles.contains(where: \.selected)
                         ) {
                             player.subtitle("no")
@@ -159,7 +159,7 @@ extension PlayerView {
     var subtitleFooterActions: some View {
         let canSearchOnline = (store.hasOpenSubtitlesAPIKey || store.hasAssrtToken || store.builtinPublicSubtitleEnabled) && player.current != nil
         VStack(spacing: 6) {
-            if player.canOfferAITranslation || player.aiTranslationState.isRunning {
+            if (player.canOfferAITranslation && store.canUseAITranslation) || player.aiTranslationState.isRunning {
                 aiTranslationFooterButton
             }
             if canSearchOnline {
@@ -180,7 +180,7 @@ extension PlayerView {
                 }
                 .padding(.horizontal, 2)
             } else {
-                PopoverFooterButton(symbol: "folder", title: "加载本地字幕", fullWidthLeftAligned: true) {
+                PopoverFooterButton(symbol: "folder", title: "本地字幕", fullWidthLeftAligned: true) {
                     overlay.activePopover = nil
                     if let url = FilePicker.subtitle() {
                         player.addSubtitle(url)
@@ -197,27 +197,24 @@ extension PlayerView {
         let highlighted = player.shouldHighlightAITranslation && !running
         let title: String = {
             if let label = player.aiTranslationState.shortLabel, running {
-                return "\(label)（点击取消）"
+                return label
             }
             if player.aiTranslationState == .completed {
-                return "重新 AI 翻译字幕"
+                return "重新翻译"
             }
-            return store.canUseAITranslation ? "AI 翻译字幕" : "AI 翻译字幕（去配置）"
+            return "AI 翻译"
         }()
 
         Button {
             overlay.activePopover = nil
             if running {
                 player.cancelAITranslation()
-                player.showControlNotice("已取消 AI 字幕翻译")
+                player.showControlNotice("已取消翻译")
             } else if store.canUseAITranslation {
                 player.startAITranslationForCurrentSubtitle(
                     settings: store.aiTranslationSettings,
                     capabilities: store.capabilities
                 )
-            } else {
-                store.settingsTab = .servers
-                player.showControlNotice("请先在「设置 → 媒体」启用并配置 AI 翻译模型")
             }
             overlay.reveal()
         } label: {
@@ -252,7 +249,7 @@ extension PlayerView {
     @ViewBuilder
     var episodesPopoverContent: some View {
         HStack {
-            Text(player.item?.seriesName ?? "剧集列表")
+            Text(player.item?.seriesName ?? "剧集")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.60))
                 .lineLimit(1)
@@ -305,7 +302,7 @@ extension PlayerView {
                 Spacer()
             }
         } else if player.seasonEpisodes.isEmpty {
-            Text("暂无分集列表")
+            Text("暂无剧集")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.white.opacity(0.45))
                 .padding(.horizontal, 10)
@@ -380,16 +377,11 @@ extension PlayerView {
                         .foregroundStyle(isCurrent ? ObsidianPlayer.textPrimary : Color.white.opacity(0.84))
                         .lineLimit(1)
 
-                    HStack(spacing: 6) {
-                        if isCurrent {
-                            Text("正在播放")
-                                .foregroundStyle(Color.white.opacity(0.85))
-                        } else if let mins = durationMinutes {
-                            Text("\(mins) 分钟")
-                                .foregroundStyle(Color.white.opacity(0.46))
-                        }
+                    if let mins = durationMinutes {
+                        Text("\(mins) 分钟")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.white.opacity(isCurrent ? 0.65 : 0.46))
                     }
-                    .font(.system(size: 11))
                 }
 
                 Spacer(minLength: 4)
@@ -439,7 +431,7 @@ extension PlayerView {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .accessibilityLabel("恢复智能字幕")
-                .help("恢复自动智能匹配与双语字幕")
+                .help("恢复智能字幕")
             } else if let badge = player.smartSubtitleStatus.badgeTitle {
                 HStack(spacing: 4) {
                     if player.smartSubtitleStatus == .smartBilingual {
@@ -587,7 +579,7 @@ extension PlayerView {
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .accessibilityLabel("切换字幕样式")
-                    .help("切换字幕样式（当前：\(player.subtitleStylePreset.title)）")
+                    .help("字幕样式：\(player.subtitleStylePreset.title)")
                 }
             }
 
@@ -596,7 +588,7 @@ extension PlayerView {
                 value: player.controls.subtitleDelay,
                 step: 0.1,
                 unit: "s",
-                hint: "快捷键 Z / X",
+                hint: "Z / X",
                 change: player.setSubtitleDelay
             )
         }
@@ -672,7 +664,7 @@ struct CompactDelayRow: View {
                 }
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
-                .help("归零\(hint.map { " · \($0)" } ?? "")")
+                .help("归零\(hint.map { " (\($0))" } ?? "")")
                 .accessibilityLabel("\(title)归零")
             }
 
@@ -698,7 +690,7 @@ struct CompactDelayRow: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .disabled(isZero)
-                .help(isZero ? (hint ?? "\(title)正常") : "点击归零\(hint.map { " · \($0)" } ?? "")")
+                .help(isZero ? (hint ?? title) : "归零\(hint.map { " (\($0))" } ?? "")")
                 .accessibilityLabel("\(title)当前值 \(formattedValue)")
 
                 stepperButton("chevron.right", label: "延后\(title)") {

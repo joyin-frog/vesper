@@ -155,6 +155,7 @@ struct IntegrationsOverviewView: View {
                     ) {
                         store.scheduleAutoSubtitleQueue(forceResetNegative: true)
                     }
+                    manageSourcesButton(label: "来源", section: .subtitles)
                 } else {
                     manageSourcesButton(label: hasAnySubtitleProvider ? "来源" : "配置", section: .subtitles)
                 }
@@ -163,19 +164,15 @@ struct IntegrationsOverviewView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
 
-            if store.autoDownloadSubtitlesEnabled {
+            if store.autoDownloadSubtitlesEnabled, let stats = subtitleStatsLine {
                 dividerLine
-                HStack(spacing: 8) {
-                    Text(subtitleStatsLine)
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(Cinema.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    manageSourcesButton(label: "管理来源", section: .subtitles)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                Text(stats)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(Cinema.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
             }
         }
     }
@@ -183,7 +180,8 @@ struct IntegrationsOverviewView: View {
     // MARK: - Card 4: AI Subtitle Translation
 
     private var aiTranslationCard: some View {
-        overviewCard {
+        let needsAIKey = store.aiTranslationSettings.preset.requiresAPIKey && !store.hasAITranslationAPIKey
+        return overviewCard {
             HStack(spacing: 10) {
                 statusDot(color: aiStatusColor, tooltip: aiStatusTooltip)
                 VStack(alignment: .leading, spacing: 2) {
@@ -202,7 +200,7 @@ struct IntegrationsOverviewView: View {
                         Task { await store.clearAITranslationCache() }
                     }
                 }
-                manageSourcesButton(label: "模型", section: .aiTranslation)
+                manageSourcesButton(label: needsAIKey ? "配置" : "模型", section: .aiTranslation)
                 obsidianToggle(
                     label: "AI 字幕翻译",
                     isOn: Binding(
@@ -228,22 +226,22 @@ struct IntegrationsOverviewView: View {
     }
 
     private var metadataStatusTooltip: String {
-        store.hasTMDBCredential ? "TMDB 已配置" : "未配置 TMDB 凭证"
+        store.hasTMDBCredential ? "TMDB 已配置" : "TMDB 未配置"
     }
 
     private var metadataSummary: String {
-        guard store.hasTMDBCredential else { return "TMDB · 未配置凭证" }
+        guard store.hasTMDBCredential else { return "TMDB · 未配置" }
         switch enrichment.status {
         case .scanning:
             return "TMDB · 补全中 \(enrichment.scannedCount)/\(max(enrichment.totalMissingCount, 1))"
         case .rateLimited:
-            return "TMDB · 请求受限冷却中"
+            return "TMDB · 冷却中"
         case .failed(let reason):
             return "TMDB · \(reason)"
         default:
             return enrichment.enrichedCount > 0
                 ? "TMDB · 已补全 \(enrichment.enrichedCount) 部"
-                : "TMDB · 就绪"
+                : "TMDB"
         }
     }
 
@@ -257,22 +255,22 @@ struct IntegrationsOverviewView: View {
     }
 
     private var ratingsStatusTooltip: String {
-        store.hasMDBListAPIKey ? "MDBList 已配置" : "未配置 MDBList API Key"
+        store.hasMDBListAPIKey ? "MDBList 已配置" : "MDBList 未配置"
     }
 
     private var ratingsSummary: String {
-        guard store.hasMDBListAPIKey else { return "MDBList · 未配置密钥" }
+        guard store.hasMDBListAPIKey else { return "MDBList · 未配置" }
         switch ratings.status {
         case .scanning:
             return "MDBList · 同步中 \(ratings.scannedCount)/\(max(ratings.totalPendingCount, 1))"
         case .rateLimited:
-            return "MDBList · 配额冷却中"
+            return "MDBList · 冷却中"
         case .failed(let reason):
             return "MDBList · \(reason)"
         default:
             return ratings.cachedCount > 0
                 ? "MDBList · 已缓存 \(ratings.cachedCount) 部"
-                : "MDBList · 就绪"
+                : "MDBList"
         }
     }
 
@@ -290,7 +288,7 @@ struct IntegrationsOverviewView: View {
     }
 
     private var subtitleStatusTooltip: String {
-        hasAnySubtitleProvider ? "字幕源已就绪" : "尚未配置字幕源"
+        hasAnySubtitleProvider ? "字幕源已配置" : "未配置字幕源"
     }
 
     private var subtitleSourceSummary: String {
@@ -304,12 +302,12 @@ struct IntegrationsOverviewView: View {
             }
         }
         if active.isEmpty {
-            return "未配置字幕源（点击配置伪射手 / OpenSubtitles）"
+            return "未配置"
         }
         return active.joined(separator: " → ")
     }
 
-    private var subtitleStatsLine: String {
+    private var subtitleStatsLine: String? {
         switch subtitleQueue.state {
         case .running:
             return "扫描 \(subtitleQueue.scannedCount)/\(max(subtitleQueue.totalQueuedCount, 1)) · \(subtitleQueue.stats.compactSummary)"
@@ -317,14 +315,14 @@ struct IntegrationsOverviewView: View {
             return "播放中暂停 · \(subtitleQueue.stats.compactSummary)"
         case .quotaCooldown(let until):
             let formatted = until.formatted(date: .omitted, time: .shortened)
-            return "全部受限冷却至 \(formatted) · \(subtitleQueue.stats.compactSummary)"
+            return "冷却至 \(formatted) · \(subtitleQueue.stats.compactSummary)"
         case .missingCredentials:
-            return "请先在「管理来源」配置字幕密钥或开启公共源"
+            return nil
         case .idle:
             if subtitleQueue.stats.totalProcessed > 0 {
                 return subtitleQueue.stats.compactSummary
             }
-            return "就绪 · 播放影片优先补齐缺失字幕"
+            return nil
         }
     }
 
@@ -338,14 +336,17 @@ struct IntegrationsOverviewView: View {
     }
 
     private var aiStatusTooltip: String {
-        store.canUseAITranslation ? "AI 翻译已就绪" : "AI 翻译未启用或未配置密钥"
+        store.canUseAITranslation ? "AI 翻译已就绪" : "AI 翻译未配置"
     }
 
     private var aiSummary: String {
         let settings = store.aiTranslationSettings
-        let keyNote = (settings.preset.requiresAPIKey && !store.hasAITranslationAPIKey) ? "未配置密钥" : "已就绪"
+        let needsKey = settings.preset.requiresAPIKey && !store.hasAITranslationAPIKey
+        if needsKey {
+            return "\(settings.summaryLabel) · 未配置"
+        }
         let cacheNote = store.aiTranslationCacheBytes > 0 ? " · 缓存 \(store.aiTranslationCacheLabel)" : ""
-        return "\(settings.summaryLabel) · \(keyNote)\(cacheNote)"
+        return "\(settings.summaryLabel)\(cacheNote)"
     }
 
     // MARK: - Shared Card Building Blocks

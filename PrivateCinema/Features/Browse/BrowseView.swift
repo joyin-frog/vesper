@@ -376,13 +376,6 @@ struct BrowseView: View {
 
                     if !store.libraries.isEmpty || !store.collections.isEmpty {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("媒体库")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Cinema.ink(0.38))
-                                .padding(.horizontal, 10)
-                                .padding(.top, 2)
-                                .padding(.bottom, 3)
-
                             ForEach(store.libraries) { library in
                                 navRow(.library(library.id, library.name), LibraryIconResolver.symbol(for: library))
                             }
@@ -490,15 +483,11 @@ struct BrowseView: View {
                     }
                 )
             } else if store.hasPendingSessionRestore {
-                VStack(spacing: 14) {
-                    ProgressView()
-                        .controlSize(.regular)
-                        .tint(Cinema.text)
-                    Text("正在连接 \(store.session?.serverName ?? "Jellyfin")…")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Cinema.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(Cinema.text)
+                    .accessibilityLabel("正在连接")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 18) {
                     Image("BrandMark")
@@ -506,15 +495,15 @@ struct BrowseView: View {
                         .scaledToFit()
                         .frame(width: 72, height: 72)
                         .accessibilityHidden(true)
-                    Text("连接你的私人影院")
+                    Text("Vesper")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Cinema.text)
                     HStack(spacing: 10) {
                         Button("连接 Jellyfin") { navigation.connecting = true }
                             .buttonStyle(CinemaButtonStyle(primary: true))
-                        Button("看预览片库") { store.setDemo(true) }
+                        Button("预览片库") { store.setDemo(true) }
                             .buttonStyle(CinemaButtonStyle())
-                        Button("打开本地文件", action: openLocal)
+                        Button("本地文件", action: openLocal)
                             .buttonStyle(CinemaButtonStyle())
                     }
                     .padding(.top, 4)

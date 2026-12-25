@@ -36,16 +36,10 @@ struct YearReviewPage: View {
                 }
 
                 if model.loading && model.summary == nil {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                            .controlSize(.regular)
-                            .tint(.white)
-                        Text("正在读取 Jellyfin 观影记录…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Cinema.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 96)
+                    ProgressView()
+                        .controlSize(.regular)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 96)
                 } else if let error = model.error {
                     ContentUnavailableView {
                         Label("无法载入年度回顾", systemImage: "exclamationmark.circle")
@@ -66,7 +60,7 @@ struct YearReviewPage: View {
                 } else if let summary = model.summary {
                     if summary.isEmpty {
                         ContentUnavailableView {
-                            Label("\(String(summary.year)) 年暂无已看记录", systemImage: "sparkles.rectangle.stack")
+                            Label("暂无观影记录", systemImage: "sparkles.rectangle.stack")
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 72)
@@ -105,7 +99,7 @@ struct YearReviewPage: View {
 
     private var headerRow: some View {
         HStack(alignment: .bottom, spacing: 14) {
-            Text("\(String(model.selectedYear)) 年度观影回顾")
+            Text("\(String(model.selectedYear)) 年度回顾")
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Cinema.text)
 
@@ -117,6 +111,8 @@ struct YearReviewPage: View {
                         Text("\(String(year)) 年").tag(year)
                     }
                 }
+                .labelsHidden()
+                .accessibilityLabel("年份")
                 .pickerStyle(.menu)
                 .fixedSize()
             }
@@ -145,10 +141,10 @@ struct YearReviewPage: View {
         let topGenreText = summary.topGenres.first?.name ?? "暂无"
         let secondaryGenres = summary.topGenres.dropFirst().map(\.name).joined(separator: " / ")
         return HStack(spacing: 12) {
-            statCard(title: "看过电影", value: "\(summary.movies.count)", detail: "部")
-            statCard(title: "看过剧集", value: "\(summary.series.count)", detail: "部")
-            statCard(title: "累计单集", value: "\(summary.totalEpisodesWatched)", detail: "集")
-            statCard(title: "偏爱类型", value: topGenreText, detail: secondaryGenres.isEmpty ? "年度 Top" : secondaryGenres)
+            statCard(title: "电影", value: "\(summary.movies.count)", detail: "部")
+            statCard(title: "剧集", value: "\(summary.series.count)", detail: "部")
+            statCard(title: "单集", value: "\(summary.totalEpisodesWatched)", detail: "集")
+            statCard(title: "偏爱类型", value: topGenreText, detail: secondaryGenres)
         }
     }
 
@@ -162,10 +158,12 @@ struct YearReviewPage: View {
                     .font(.system(size: 24, weight: .bold, design: .monospaced))
                     .foregroundStyle(Cinema.text)
                     .lineLimit(1)
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Cinema.secondary)
-                    .lineLimit(1)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Cinema.secondary)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -176,7 +174,7 @@ struct YearReviewPage: View {
 
     private func topRatedSection(_ entries: [YearReviewEntry], hasPersonal: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(hasPersonal ? "年度挚爱" : "年度高分精选")
+            Text(hasPersonal ? "挚爱" : "高分")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
 
@@ -205,7 +203,7 @@ struct YearReviewPage: View {
                                         .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(RatingPalette.starActive)
                                 } else if let rating = entry.item.communityRating {
-                                    Text("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
+                                    Text("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
                                         .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(Cinema.ink(0.84))
                                 }
@@ -237,7 +235,7 @@ struct YearReviewPage: View {
 
     private func personalNotesSection(_ notes: [PersonalRatingRecord]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("年度影评摘录")
+            Text("影评")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
 
@@ -282,10 +280,6 @@ struct YearReviewPage: View {
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Text("年度海报墙")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Cinema.text)
-
                 HStack(spacing: 6) {
                     ForEach(FilterKind.allCases, id: \.self) { kind in
                         let active = model.filter == kind
@@ -386,7 +380,7 @@ struct YearReviewPage: View {
         }
 
         guard let client = store.client else {
-            model.error = "请先连接 Jellyfin 服务器以读取年度观影记录。"
+            model.error = "未连接服务器"
             return
         }
 
@@ -492,7 +486,7 @@ private struct YearReviewPosterTile: View {
 
     private static let dateFormatter: DateFormatter = {
         let df = DateFormatter()
-        df.dateFormat = "M 月 d 日看过"
+        df.dateFormat = "M 月 d 日"
         return df
     }()
 }

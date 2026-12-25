@@ -70,14 +70,10 @@ struct IOSSearchView: View {
                         .padding(.top, 48)
                     } else if filteredResults.isEmpty {
                         if loading {
-                            HStack(spacing: 12) {
-                                ProgressView()
-                                Text("正在搜索「\(trimmedQuery)」…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Cinema.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 56)
+                            ProgressView()
+                                .accessibilityLabel("正在搜索")
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 56)
                         } else {
                             ContentUnavailableView.search(text: trimmedQuery)
                                 .padding(.top, 48)
@@ -96,7 +92,7 @@ struct IOSSearchView: View {
         .searchable(
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "片名、拼音首字母、导演或类型"
+            prompt: "搜索"
         )
         .onSubmit(of: .search) {
             if !trimmedQuery.isEmpty {
@@ -349,10 +345,12 @@ struct IOSSearchView: View {
                             .lineLimit(1)
                     }
 
-                    Text(metaLine(for: item))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(Cinema.secondary)
-                        .lineLimit(1)
+                    if let meta = metaLine(for: item) {
+                        Text(meta)
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(Cinema.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -380,7 +378,7 @@ struct IOSSearchView: View {
         onNavigate(IOSDestination.forItem(item))
     }
 
-    private func metaLine(for item: JellyfinItem) -> String {
+    private func metaLine(for item: JellyfinItem) -> String? {
         var parts: [String] = []
         if item.type == "Episode", let code = IOSMediaFormatters.shortEpisodeCode(item) {
             parts.append("\(code) · \(item.name)")
@@ -392,17 +390,7 @@ struct IOSSearchView: View {
         if let rating = item.communityRating {
             parts.append("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
         }
-        return parts.isEmpty ? typeLabel(for: item) : parts.joined(separator: " · ")
-    }
-
-    private func typeLabel(for item: JellyfinItem) -> String {
-        switch item.type {
-        case "Series": "剧集"
-        case "Episode": "单集"
-        case "BoxSet": "合集"
-        case "Person": "演职员"
-        default: "电影"
-        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func performSearch() async {

@@ -213,7 +213,7 @@ import UniformTypeIdentifiers
         let fraction: Double
         if muted || pct <= 0 {
             icon = "speaker.slash.fill"
-            text = "已静音"
+            text = "0%"
             fraction = 0
         } else {
             icon = pct < 50 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
@@ -243,7 +243,7 @@ import UniformTypeIdentifiers
             self.seekAccumulator.reset()
             self.hud = TransientHUD(
                 icon: "forward.fill",
-                text: "\(player.playbackSpeed)× 快进中",
+                text: "\(player.playbackSpeed)×",
                 progress: nil,
                 persistent: true
             )

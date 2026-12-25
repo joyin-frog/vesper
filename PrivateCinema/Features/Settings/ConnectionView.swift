@@ -24,8 +24,8 @@ struct ConnectionView: View {
             VStack(spacing: 12) {
                 obsidianField("服务器地址", placeholder: "https://jellyfin.example.com", text: $form.address)
                 obsidianField("备用地址", placeholder: "可选", text: $form.alternate)
-                obsidianField("用户名", placeholder: "用户名", text: $form.username)
-                obsidianSecureField("密码", placeholder: "密码", text: $form.password)
+                obsidianField("用户名", placeholder: "", text: $form.username)
+                obsidianSecureField("密码", placeholder: "", text: $form.password)
             }
             .disabled(form.loading)
             .opacity(form.loading ? 0.6 : 1)
@@ -50,7 +50,7 @@ struct ConnectionView: View {
                         .padding(.vertical, 5)
                         .background(Cinema.ink(0.09), in: Capsule())
 
-                        Button("取消等待") {
+                        Button("取消") {
                             cancelQuickConnect()
                         }
                         .buttonStyle(.plain)
@@ -65,7 +65,7 @@ struct ConnectionView: View {
                         ProgressView()
                             .controlSize(.small)
                             .scaleEffect(0.75)
-                        Text("等待客户端确认…")
+                        Text("等待确认…")
                             .font(.system(size: 11))
                             .foregroundStyle(Cinema.secondary)
                     }
@@ -217,7 +217,7 @@ struct ConnectionView: View {
                         return
                     }
                 }
-                form.error = "授权等待超时，请重新发起 Quick Connect。"
+                form.error = "授权超时，请重试"
             } catch {
                 if !Task.isCancelled { form.error = error.localizedDescription }
             }

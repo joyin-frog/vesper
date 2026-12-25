@@ -277,7 +277,7 @@ final class V1FeaturesTests: XCTestCase {
     func testDiscoverAndYearReviewRoutesNavigateCleanly() {
         let nav = BrowseNavigation()
         nav.go(.discover(.genre("科幻")))
-        XCTAssertEqual(nav.route.title, "类型 · 科幻")
+        XCTAssertEqual(nav.route.title, "科幻")
         nav.go(.discover(.year(2024)))
         XCTAssertEqual(nav.route.title, "2024 年")
         nav.go(.yearReview)

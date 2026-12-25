@@ -47,16 +47,12 @@ struct HomePage: View {
                         heroCarouselStage(active: active, items: heroItems, height: heroHeight)
                             .id("stage")
                     } else if store.loading {
-                        VStack(spacing: 12) {
-                            ProgressView()
-                                .controlSize(.regular)
-                                .tint(Cinema.text)
-                            Text("正在载入媒体库…")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Cinema.secondary)
-                        }
-                        .padding(.top, 140)
-                        .frame(maxWidth: .infinity)
+                        ProgressView()
+                            .controlSize(.regular)
+                            .tint(Cinema.text)
+                            .accessibilityLabel("正在载入")
+                            .padding(.top, 140)
+                            .frame(maxWidth: .infinity)
                     } else {
                         ContentUnavailableView {
                             Label("媒体库暂无内容", systemImage: "film.stack")

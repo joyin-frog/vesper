@@ -28,17 +28,9 @@ struct PlayerSubtitleSearchModal: View {
         @Bindable var search = state.search
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("在线搜索字幕")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Cinema.text)
-                    if let title = player.title {
-                        Text(title)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Cinema.secondary)
-                            .lineLimit(1)
-                    }
-                }
+                Text("搜索字幕")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Cinema.text)
                 Spacer(minLength: 8)
                 Button {
                     state.search.cancel()
@@ -60,12 +52,12 @@ struct PlayerSubtitleSearchModal: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.45))
-                    TextField("留空自动匹配影片，或输入英文原名关键词", text: $search.keyword)
+                    TextField("片名 / 关键词", text: $search.keyword)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .foregroundStyle(Cinema.text)
                         .onSubmit { triggerSearch() }
-                        .accessibilityLabel("在线字幕搜索关键词")
+                        .accessibilityLabel("搜索字幕")
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
@@ -326,7 +318,7 @@ struct PlayerSubtitleSearchModal: View {
                 .buttonStyle(.plain)
                 .focusEffectDisabled()
                 .disabled(search.busy)
-                .help("移除此条已下载字幕")
+                .help("移除")
                 .accessibilityLabel("移除已下载字幕 \(subtitle.title)")
             }
         }

@@ -50,7 +50,6 @@ struct IOSDetailView: View {
                         .background(BrowseScrollOffsetReader(coordinateSpaceName: "iosDetailScroll"))
 
                     VStack(alignment: .leading, spacing: 28) {
-                        if !canPlay { offlineBanner }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.circle")
                                 .font(.footnote)
@@ -120,8 +119,8 @@ struct IOSDetailView: View {
         }
         .sheet(isPresented: $model.showingItemNote) {
             personalRatingSheet(
-                navTitle: "我的评分与感想",
-                noteTitle: item.isSeries ? "整剧观影感想" : "观影感想",
+                navTitle: "评分与感想",
+                noteTitle: "感想",
                 target: item,
                 parentSeries: nil
             ) { model.showingItemNote = false }
@@ -129,8 +128,8 @@ struct IOSDetailView: View {
         .sheet(isPresented: $model.showingSeasonNote) {
             if let activeSeason = model.seasons.first(where: { $0.id == model.seasonID }) {
                 personalRatingSheet(
-                    navTitle: "\(activeSeason.name) 评分",
-                    noteTitle: "\(activeSeason.name) 感想",
+                    navTitle: activeSeason.name,
+                    noteTitle: "感想",
                     target: activeSeason,
                     parentSeries: item
                 ) { model.showingSeasonNote = false }
@@ -198,48 +197,76 @@ struct IOSDetailView: View {
 
             primaryPlayButton(canResume: canResume, fullWidth: true)
 
-            HStack(spacing: 0) {
-                compactActionButton(
-                    symbol: isFavorite ? "heart.fill" : "heart",
-                    label: isFavorite ? "已收藏" : "收藏",
-                    tint: isFavorite ? Color.red.opacity(0.95) : Color.white,
-                    disabled: !canPlay
-                ) {
+            HStack(spacing: 12) {
+                Button {
                     IOSHaptics.light()
                     Task { model.item = await store.mark(item, favorite: !isFavorite) ?? item }
+                } label: {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(isFavorite ? Color.red.opacity(0.95) : Color.white)
                 }
+                .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
+                .disabled(!canPlay).opacity(canPlay ? 1 : 0.4)
+                .accessibilityLabel(isFavorite ? "取消收藏" : "收藏")
 
-                compactActionButton(
-                    symbol: isWatched ? "checkmark.circle.fill" : "eye",
-                    label: isWatched ? "已看过" : "标已看",
-                    tint: Color.white,
-                    disabled: !canPlay
-                ) {
+                Button {
                     IOSHaptics.light()
                     Task { model.item = await store.mark(item, watched: !isWatched) ?? item }
+                } label: {
+                    Image(systemName: isWatched ? "checkmark" : "eye")
                 }
+                .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
+                .disabled(!canPlay).opacity(canPlay ? 1 : 0.4)
+                .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
 
                 if item.type != "BoxSet" {
-                    compactActionButton(
-                        symbol: (myRecord?.rating10 ?? 0) > 0 ? "star.fill" : "star",
-                        label: myRecord?.formattedStars ?? "评分",
-                        tint: (myRecord?.rating10 ?? 0) > 0 ? RatingPalette.starActive : Color.white,
-                        disabled: false
-                    ) {
-                        IOSHaptics.light()
-                        model.showingItemNote = true
+                    if let stars = myRecord?.formattedStars {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingItemNote = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(RatingPalette.starActive)
+                                Text(stars).monospacedDigit()
+                            }
+                        }
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
+                        .accessibilityLabel("评分 \(stars)")
+                    } else {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingItemNote = true
+                        } label: {
+                            Image(systemName: "star")
+                        }
+                        .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
+                        .accessibilityLabel("评分")
                     }
                 }
 
                 if activeSource != nil {
-                    compactActionButton(
-                        symbol: "film.stack",
-                        label: model.sources.count > 1 ? "版本 (\(model.sources.count))" : "规格",
-                        tint: Color.white,
-                        disabled: false
-                    ) {
-                        IOSHaptics.light()
-                        model.showingSpecs = true
+                    if model.sources.count > 1 {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingSpecs = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "film.stack")
+                                Text("\(model.sources.count)").monospacedDigit()
+                            }
+                        }
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
+                        .accessibilityLabel("版本与规格")
+                    } else {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingSpecs = true
+                        } label: {
+                            Image(systemName: "film.stack")
+                        }
+                        .buttonStyle(IOSGlassCircleButtonStyle(size: 46, overArtwork: true))
+                        .accessibilityLabel("媒体规格")
                     }
                 }
             }
@@ -295,31 +322,54 @@ struct IOSDetailView: View {
                 .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
 
                 if item.type != "BoxSet" {
-                    Button {
-                        IOSHaptics.light()
-                        model.showingItemNote = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: (myRecord?.rating10 ?? 0) > 0 ? "star.fill" : "star")
-                                .foregroundStyle((myRecord?.rating10 ?? 0) > 0 ? RatingPalette.starActive : Color.white)
-                            if let stars = myRecord?.formattedStars {
+                    if let stars = myRecord?.formattedStars {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingItemNote = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(RatingPalette.starActive)
                                 Text(stars).monospacedDigit()
                             }
                         }
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
+                        .accessibilityLabel("评分 \(stars)")
+                    } else {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingItemNote = true
+                        } label: {
+                            Image(systemName: "star")
+                        }
+                        .buttonStyle(IOSGlassCircleButtonStyle(size: 50, overArtwork: true))
+                        .accessibilityLabel("评分")
                     }
-                    .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
-                    .accessibilityLabel("个人评分与观影感想")
                 }
 
                 if activeSource != nil {
-                    Button {
-                        IOSHaptics.light()
-                        model.showingSpecs = true
-                    } label: {
-                        Label(model.sources.count > 1 ? "版本 (\(model.sources.count))" : "规格", systemImage: "film.stack")
+                    if model.sources.count > 1 {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingSpecs = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "film.stack")
+                                Text("\(model.sources.count)").monospacedDigit()
+                            }
+                        }
+                        .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
+                        .accessibilityLabel("版本与规格")
+                    } else {
+                        Button {
+                            IOSHaptics.light()
+                            model.showingSpecs = true
+                        } label: {
+                            Image(systemName: "film.stack")
+                        }
+                        .buttonStyle(IOSGlassCircleButtonStyle(size: 50, overArtwork: true))
+                        .accessibilityLabel("媒体规格")
                     }
-                    .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true))
-                    .accessibilityLabel("查看媒体规格与片源")
                 }
             }
             .padding(.top, 2)
@@ -332,7 +382,14 @@ struct IOSDetailView: View {
 
     @ViewBuilder
     private func primaryPlayButton(canResume: Bool, fullWidth: Bool) -> some View {
-        if canResume {
+        if !canPlay {
+            Button {} label: {
+                Label("离线", systemImage: "wifi.slash")
+            }
+            .buttonStyle(IOSSecondaryCTAStyle(overArtwork: true, fullWidth: fullWidth))
+            .disabled(true)
+            .opacity(0.65)
+        } else if canResume {
             Button {
                 IOSHaptics.medium()
                 onPlay(primaryPlayTarget, selectedSourceID, false)
@@ -347,8 +404,6 @@ struct IOSDetailView: View {
                 }
             }
             .buttonStyle(IOSResumeCTAStyle(progress: primaryPlayTarget.progress, fullWidth: fullWidth))
-            .disabled(!canPlay)
-            .opacity(canPlay ? 1 : 0.45)
         } else {
             Button {
                 IOSHaptics.medium()
@@ -357,37 +412,7 @@ struct IOSDetailView: View {
                 Label(primaryPlayLabel(canResume: false), systemImage: "play.fill")
             }
             .buttonStyle(IOSPrimaryCTAStyle(overArtwork: true, fullWidth: fullWidth))
-            .disabled(!canPlay)
-            .opacity(canPlay ? 1 : 0.45)
         }
-    }
-
-    private func compactActionButton(
-        symbol: String,
-        label: String,
-        tint: Color,
-        disabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(height: 24)
-                Text(label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.84))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(IOSPressScaleStyle(scale: 0.94))
-        .disabled(disabled)
-        .opacity(disabled ? 0.4 : 1)
-        .accessibilityLabel(label)
     }
 
     private func metadataStrip(centered: Bool) -> some View {
@@ -468,24 +493,10 @@ struct IOSDetailView: View {
         Text("·").foregroundStyle(Color.white.opacity(0.45))
     }
 
-    private var offlineBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "wifi.slash").font(.subheadline.weight(.medium)).foregroundStyle(Cinema.secondary)
-            Text("离线模式 · 连接服务器后可播放").font(.footnote).foregroundStyle(Cinema.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(Cinema.surface, in: RoundedRectangle(cornerRadius: Cinema.radiusMD, style: .continuous))
-    }
-
     // MARK: - Editorial Sections
 
     private func overviewSection(_ overview: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("剧情简介")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Cinema.text)
-
             Text(overview)
                 .font(.callout)
                 .foregroundStyle(Cinema.secondary)
@@ -498,7 +509,7 @@ struct IOSDetailView: View {
                 }
 
             if overview.count > 100 {
-                Button(overviewExpanded ? "收起" : "展开全部") {
+                Button(overviewExpanded ? "收起" : "展开") {
                     withAnimation(.easeOut(duration: 0.2)) { overviewExpanded.toggle() }
                 }
                 .font(.subheadline.weight(.medium))
@@ -534,7 +545,7 @@ struct IOSDetailView: View {
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
-                Text("分季与分集")
+                Text("剧集")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Cinema.text)
                 Spacer(minLength: 8)
@@ -599,10 +610,16 @@ struct IOSDetailView: View {
             }
 
             if model.episodes.isEmpty {
-                Text(model.loadingEpisodes ? "正在载入剧集…" : "本季暂无剧集")
-                    .font(.subheadline)
-                    .foregroundStyle(Cinema.secondary)
-                    .padding(.vertical, 12)
+                if model.loadingEpisodes {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                } else {
+                    Text("暂无剧集")
+                        .font(.subheadline)
+                        .foregroundStyle(Cinema.secondary)
+                        .padding(.vertical, 12)
+                }
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(model.episodes.enumerated()), id: \.element.id) { idx, episode in
@@ -723,6 +740,7 @@ struct IOSDetailView: View {
                     title: noteTitle,
                     rating10: record?.rating10,
                     initialNote: record?.note ?? "",
+                    showHeader: false,
                     onSave: {
                         personalRatings.setNote($0, for: target, parentSeries: parentSeries)
                         onDismiss()
@@ -749,8 +767,8 @@ struct IOSDetailView: View {
         NavigationStack {
             List {
                 if model.sources.count > 1 {
-                    Section("片源版本") {
-                        versionRow(title: "自动选择", tag: "")
+                    Section("版本") {
+                        versionRow(title: "自动", tag: "")
                         ForEach(model.sources) { source in
                             versionRow(title: source.name ?? source.container?.uppercased() ?? "媒体源", tag: source.id)
                         }
@@ -759,7 +777,7 @@ struct IOSDetailView: View {
                 }
 
                 if let source = activeSource {
-                    Section(source.container.map { "\(item.isSeries ? "当前剧集规格" : "媒体规格") · \($0.uppercased())" } ?? "媒体规格") {
+                    Section(source.container?.uppercased() ?? "流") {
                         ForEach(source.mediaStreams ?? [], id: \.index) { stream in
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
                                 Text(DetailLogic.streamTypeLabel(stream.type))
@@ -778,7 +796,7 @@ struct IOSDetailView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Cinema.background.ignoresSafeArea())
-            .navigationTitle("媒体规格与版本")
+            .navigationTitle("媒体规格")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { model.showingSpecs = false } } }
         }

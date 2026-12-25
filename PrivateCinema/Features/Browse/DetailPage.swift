@@ -44,9 +44,6 @@ struct DetailPage: View {
                 VStack(alignment: .leading, spacing: 26) {
                     header(height: headerHeight)
                     VStack(alignment: .leading, spacing: 26) {
-                        if !canPlay {
-                            offlineBanner
-                        }
                         if let error = model.error {
                             Label(error, systemImage: "exclamationmark.circle")
                                 .foregroundStyle(Cinema.amber)
@@ -136,7 +133,7 @@ struct DetailPage: View {
                     .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
 
                 HStack(spacing: 10) {
-                    if canResume {
+                    if canPlay && canResume {
                         let pct = Int((primaryPlayTarget.progress * 100).rounded())
                         Button {
                             play(primaryPlayTarget, selectedSourceID, false)
@@ -155,18 +152,20 @@ struct DetailPage: View {
                             }
                         }
                         .buttonStyle(CinemaResumeButtonStyle(progress: primaryPlayTarget.progress))
-                        .disabled(!canPlay)
-                        .opacity(canPlay ? 1 : 0.45)
                         .help("已观看 \(pct)%")
                         .accessibilityValue("已观看 \(pct)%")
                     } else {
                         Button {
                             play(primaryPlayTarget, selectedSourceID, false)
                         } label: {
-                            Label(primaryPlayLabel(canResume: false), systemImage: "play.fill")
+                            Label(
+                                primaryPlayLabel(canResume: false),
+                                systemImage: canPlay ? "play.fill" : "wifi.slash"
+                            )
                         }
                         .buttonStyle(CinemaButtonStyle(primary: true, overArtwork: true))
                         .disabled(!canPlay)
+                        .opacity(canPlay ? 1 : 0.55)
                     }
 
                     Button {
@@ -190,7 +189,7 @@ struct DetailPage: View {
                     .buttonStyle(CinemaButtonStyle(iconOnly: true, overArtwork: true))
                     .disabled(!canPlay)
                     .opacity(canPlay ? 1 : 0.35)
-                    .help(isWatched ? "已看（点击标为未看）" : "标为已看")
+                    .help(isWatched ? "标为未看" : "标为已看")
                     .accessibilityLabel(isWatched ? "标为未看" : "标为已看")
 
                     if item.type != "BoxSet" {
@@ -210,7 +209,7 @@ struct DetailPage: View {
                         )
                         .popover(isPresented: $model.showingItemNote, arrowEdge: .bottom) {
                             PersonalNotePopoverView(
-                                title: item.isSeries ? "整剧观影感想" : "观影感想",
+                                title: "感想",
                                 rating10: currentRecord?.rating10,
                                 initialNote: currentRecord?.note ?? "",
                                 onSave: { text in
@@ -356,6 +355,7 @@ struct DetailPage: View {
     }
 
     func primaryPlayLabel(canResume: Bool) -> String {
+        if !canPlay { return "离线" }
         if canResume {
             if item.isSeries, let code = Self.shortEpisodeCode(primaryPlayTarget) {
                 return "继续观看 \(code)"
@@ -377,21 +377,6 @@ struct DetailPage: View {
               primaryPlayTarget.progress < 0.99 else { return nil }
         let remainingSeconds = max(primaryPlayTarget.seconds - primaryPlayTarget.position, 60)
         return "剩 \(StageTimeFormatter.formatMinutes(Int(remainingSeconds / 60)))"
-    }
-
-    var offlineBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "wifi.slash")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Cinema.secondary)
-            Text("离线模式 · 连接服务器后可播放")
-                .font(.system(size: 12))
-                .foregroundStyle(Cinema.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .modifier(TonalPanel(radius: 12, color: Cinema.surface))
     }
 
     // MARK: - Series Season Switcher & Episode List
@@ -432,7 +417,7 @@ struct DetailPage: View {
                     .scrollIndicators(.hidden)
                     .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("季与剧集")
+                    Text("剧集")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Cinema.text)
                 }
@@ -489,10 +474,16 @@ struct DetailPage: View {
             }
 
             if model.episodes.isEmpty {
-                Text(model.loadingEpisodes ? "正在载入剧集……" : "本季暂无剧集")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Cinema.secondary)
-                    .padding(.vertical, 8)
+                if model.loadingEpisodes {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.vertical, 8)
+                } else {
+                    Text("暂无剧集")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Cinema.secondary)
+                        .padding(.vertical, 8)
+                }
             } else {
                 LazyVStack(spacing: 8) {
                     ForEach(model.episodes) { episode in
@@ -539,12 +530,12 @@ struct DetailPage: View {
         VStack(alignment: .leading, spacing: 14) {
             if model.sources.count > 1 {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("版本与片源")
+                    Text("版本")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Cinema.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            versionPill(title: "自动选择", tag: "")
+                            versionPill(title: "自动", tag: "")
                             ForEach(model.sources) { source in
                                 versionPill(title: source.name ?? source.container?.uppercased() ?? "媒体源", tag: source.id)
                             }
@@ -560,7 +551,7 @@ struct DetailPage: View {
             if let source = activeSource {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(item.isSeries ? "当前剧集规格" : "媒体规格")
+                        Text("规格")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Cinema.text)
                         if let container = source.container, !container.isEmpty {
@@ -631,9 +622,6 @@ struct DetailPage: View {
 
     func overviewSection(_ overview: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("剧情简介")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Cinema.text)
             Text(overview)
                 .font(.system(size: 13))
                 .foregroundStyle(Cinema.secondary)
@@ -668,7 +656,7 @@ struct DetailPage: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .help("点击编辑观影感想")
+        .help("编辑感想")
         .accessibilityLabel("我的观影感想：\(record.trimmedNote)")
     }
 

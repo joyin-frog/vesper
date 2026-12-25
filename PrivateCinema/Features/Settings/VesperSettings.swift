@@ -50,7 +50,7 @@ struct VesperSettings: View {
         .foregroundStyle(Cinema.text)
         .sheet(isPresented: $state.connect) { ConnectionView(store: store) }
         .confirmationDialog(
-            "断开当前 Jellyfin 服务器？",
+            "断开 Jellyfin？",
             isPresented: $state.confirmDisconnect,
             titleVisibility: .visible
         ) {
@@ -59,16 +59,18 @@ struct VesperSettings: View {
                 store.signOut()
                 state.message = nil
                 state.alternateLatency = nil
+                state.alternateUnreachable = false
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将停止当前播放，并清除此账户在本机的登录凭证与缓存。")
+            Text("将清除本机登录凭证与缓存。")
         }
         .onChange(of: store.settingsTab) { _, _ in
             state.message = nil
         }
         .onChange(of: store.session) { oldSession, newSession in
             state.alternateLatency = nil
+            state.alternateUnreachable = false
             if let oldSession,
                oldSession.serverID != newSession?.serverID || oldSession.userID != newSession?.userID {
                 player.close()
@@ -152,7 +154,6 @@ struct VesperSettings: View {
                         pillButton("恢复") {
                             Task {
                                 await store.restoreHiddenContinueWatching()
-                                state.message = "已恢复所有隐藏项。"
                             }
                         }
                     }
@@ -303,6 +304,10 @@ struct VesperSettings: View {
                             Text("\(ping) ms")
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(Cinema.secondary)
+                        } else if state.alternateUnreachable {
+                            Text("不可达")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Cinema.amber)
                         }
                         pillButton(state.probing ? "测速中…" : "测速") {
                             probeAlternate(alternate)
@@ -386,14 +391,14 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "播完自动连播下一集") {
-                    obsidianToggle(label: "播完自动连播下一集", isOn: $player.autoPlayNextEpisode)
+                settingsRow(title: "自动连播下一集") {
+                    obsidianToggle(label: "自动连播下一集", isOn: $player.autoPlayNextEpisode)
                 }
 
                 cardDivider
 
-                settingsRow(title: "切换音频设备自动暂停") {
-                    obsidianToggle(label: "切换音频设备自动暂停", isOn: $player.pauseOnAudioOutputChange)
+                settingsRow(title: "切换音频设备时暂停") {
+                    obsidianToggle(label: "切换音频设备时暂停", isOn: $player.pauseOnAudioOutputChange)
                 }
             }
         }
@@ -527,8 +532,8 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "宽屏允许落入下黑边") {
-                    obsidianToggle(label: "宽屏允许落入下黑边", isOn: $player.subtitleUseMargins)
+                settingsRow(title: "字幕落入下黑边") {
+                    obsidianToggle(label: "字幕落入下黑边", isOn: $player.subtitleUseMargins)
                 }
 
                 cardDivider
@@ -539,8 +544,8 @@ struct VesperSettings: View {
 
                 cardDivider
 
-                settingsRow(title: "保留特效字幕原排版") {
-                    obsidianToggle(label: "保留特效字幕原排版", isOn: $player.preserveSubtitleStyle)
+                settingsRow(title: "保留特效原排版") {
+                    obsidianToggle(label: "保留特效原排版", isOn: $player.preserveSubtitleStyle)
                 }
 
                 cardDivider

@@ -99,14 +99,10 @@ struct IOSYearReviewView: View {
                 }
 
                 if model.loading && model.summary == nil {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("正在读取 Jellyfin 观影记录…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Cinema.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 80)
+                    ProgressView()
+                        .accessibilityLabel("正在载入")
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 80)
                 } else if let error = model.error {
                     ContentUnavailableView {
                         Label("无法载入年度回顾", systemImage: "exclamationmark.circle")
@@ -119,7 +115,7 @@ struct IOSYearReviewView: View {
                     .padding(.top, 56)
                 } else if let summary = model.summary {
                     if summary.isEmpty {
-                        ContentUnavailableView("\(String(summary.year)) 年暂无已看记录", systemImage: "sparkles.rectangle.stack")
+                        ContentUnavailableView("暂无观影记录", systemImage: "sparkles.rectangle.stack")
                             .padding(.top, 64)
                     } else {
                         exportActionsRow(summary)
@@ -176,21 +172,15 @@ struct IOSYearReviewView: View {
             .buttonStyle(IOSPrimaryCTAStyle())
             .disabled(model.exporting)
 
-            if let url = model.exportedURL {
-                ShareLink(item: url) {
-                    Label("分享海报", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(IOSSecondaryCTAStyle())
-            } else {
-                Button {
-                    IOSHaptics.light()
-                    Task { await renderExport(summary: summary, saveToPhotos: false) }
-                } label: {
-                    Label("生成分享图", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(IOSSecondaryCTAStyle())
-                .disabled(model.exporting)
+            Button {
+                IOSHaptics.light()
+                Task { await renderExport(summary: summary, saveToPhotos: false) }
+            } label: {
+                Label("分享海报", systemImage: "square.and.arrow.up")
             }
+            .buttonStyle(IOSSecondaryCTAStyle())
+            .disabled(model.exporting)
+
             Spacer(minLength: 0)
         }
     }
@@ -198,9 +188,9 @@ struct IOSYearReviewView: View {
     private func statsGrid(_ summary: YearReviewSummary) -> some View {
         let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         return LazyVGrid(columns: columns, spacing: 10) {
-            statCard(title: "看过电影", value: "\(summary.movies.count)", unit: "部")
-            statCard(title: "看过剧集", value: "\(summary.series.count)", unit: "部")
-            statCard(title: "累计单集", value: "\(summary.totalEpisodesWatched)", unit: "集")
+            statCard(title: "电影", value: "\(summary.movies.count)", unit: "部")
+            statCard(title: "剧集", value: "\(summary.series.count)", unit: "部")
+            statCard(title: "单集", value: "\(summary.totalEpisodesWatched)", unit: "集")
             statCard(title: "偏爱类型", value: summary.topGenres.first?.name ?? "多元", unit: "")
         }
     }
@@ -229,7 +219,7 @@ struct IOSYearReviewView: View {
 
     private func topRatedSection(_ entries: [YearReviewEntry], hasPersonal: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(hasPersonal ? "年度挚爱" : "年度高分精选")
+            Text(hasPersonal ? "挚爱" : "高分")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
 
@@ -252,7 +242,7 @@ struct IOSYearReviewView: View {
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(RatingPalette.starActive)
                                 } else if let rating = entry.item.communityRating {
-                                    Text("评分 \(rating.formatted(.number.precision(.fractionLength(1))))")
+                                    Text("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced).monospacedDigit())
                                         .foregroundStyle(Cinema.secondary)
                                 }
@@ -272,7 +262,7 @@ struct IOSYearReviewView: View {
 
     private func personalNotesSection(_ notes: [PersonalRatingRecord]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("年度影评摘录")
+            Text("影评")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Cinema.text)
 
@@ -311,23 +301,20 @@ struct IOSYearReviewView: View {
         default: summary.allEntries
         }
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("年度海报墙")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Cinema.text)
+            HStack(spacing: 10) {
+                Picker("筛选类型", selection: $model.filterIndex) {
+                    Text("全部").tag(0)
+                    Text("电影").tag(1)
+                    Text("剧集").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 260)
+
                 Spacer()
                 Text("\(entries.count) 部")
                     .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(Cinema.muted)
             }
-
-            Picker("筛选类型", selection: $model.filterIndex) {
-                Text("全部").tag(0)
-                Text("电影").tag(1)
-                Text("剧集").tag(2)
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 320)
 
             LazyVGrid(columns: IOSGridLayout.posterColumns(isRegular: isRegular), spacing: 16) {
                 ForEach(entries) { entry in
@@ -385,7 +372,7 @@ struct IOSYearReviewView: View {
         }
 
         guard let client = store.client else {
-            model.error = "请先连接 Jellyfin 服务器以读取年度观影记录。"
+            model.error = "未连接服务器"
             return
         }
         do {
@@ -409,6 +396,11 @@ struct IOSYearReviewView: View {
         model.statusMessage = nil
         defer { model.exporting = false }
 
+        if !saveToPhotos, let existingURL = model.exportedURL, FileManager.default.fileExists(atPath: existingURL.path) {
+            presentShareSheet(for: existingURL)
+            return
+        }
+
         var posters: [String: PlatformImage] = [:]
         for entry in summary.allEntries.prefix(24) {
             let item = entry.item
@@ -427,7 +419,7 @@ struct IOSYearReviewView: View {
         let renderer = ImageRenderer(content: canvas)
         renderer.scale = 2.0
         guard let uiImage = renderer.uiImage, let pngData = uiImage.vesperPNGData() else {
-            model.statusMessage = "生成图像失败，请稍后重试。"
+            model.statusMessage = "生成失败"
             return
         }
 
@@ -443,14 +435,39 @@ struct IOSYearReviewView: View {
                 if let error {
                     stateModel.statusMessage = "保存失败：\(error.localizedDescription)"
                 } else {
-                    stateModel.statusMessage = "已保存年度观影长图到系统相册。"
+                    stateModel.statusMessage = "已保存到相册"
                 }
             }
             model.activePhotoSaver = saver
             saver.save(uiImage)
         } else {
-            model.statusMessage = "已生成分享图，点击「分享海报」即可发送。"
+            presentShareSheet(for: fileURL)
         }
+    }
+
+    private func presentShareSheet(for url: URL) {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first,
+              var topController = window.rootViewController else {
+            return
+        }
+        while let presented = topController.presentedViewController {
+            topController = presented
+        }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = topController.view
+            popover.sourceRect = CGRect(
+                x: topController.view.bounds.midX,
+                y: topController.view.bounds.midY,
+                width: 1,
+                height: 1
+            )
+            popover.permittedArrowDirections = []
+        }
+        topController.present(activity, animated: true)
     }
 }
 
@@ -465,21 +482,11 @@ private struct IOSYearReviewExportCanvas: View {
         }
 
         VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text("VESPER · ANNUAL ARCHIVE")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(0.60)) // cinema-dark-surface
-                Spacer()
-                Text(String(summary.year))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(Color.white.opacity(0.80)) // cinema-dark-surface
-            }
-
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(String(summary.year)) 年度观影回顾")
+                Text("\(String(summary.year)) 年度回顾")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(Color.white) // cinema-dark-surface
-                Text("共点亮 \(summary.allEntries.count) 部 · \(summary.movies.count) 部电影 · \(summary.series.count) 部剧集（\(summary.totalEpisodesWatched) 集）")
+                Text("\(summary.movies.count) 部电影 · \(summary.series.count) 部剧集 · \(summary.totalEpisodesWatched) 集")
                     .font(.system(size: 13, weight: .medium).monospacedDigit())
                     .foregroundStyle(Color.white.opacity(0.72)) // cinema-dark-surface
             }
@@ -509,7 +516,7 @@ private struct IOSYearReviewExportCanvas: View {
                 }
             }
 
-            Text("Generated by Vesper for Jellyfin")
+            Text("Vesper")
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundStyle(Color.white.opacity(0.42)) // cinema-dark-surface
         }
